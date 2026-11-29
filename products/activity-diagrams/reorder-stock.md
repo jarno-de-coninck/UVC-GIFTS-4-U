@@ -14,7 +14,7 @@ Covers the full Warehouse organisation process (per Mike's FDS update): order re
 
 ## Reorder Stock (Detailed Swimlanes)
 
-Shows the reorder stock flow across the GIFTS-4-U Employee, Warehouse service and Hong Kong Novelty Goods swimlanes, including seasonal minimums, the 2-week lead time, manual extra restock (`CT-FR018`), delays and partial deliveries.
+Shows the reorder stock flow across the GIFTS-4-U Employee, Warehouse service, Hong Kong Novelty Goods and DHL swimlanes, including seasonal minimums, the 2-week lead time, manual extra restock (`CT-FR018`), delays and partial deliveries.
 
 ![Reorder Stock Activity Diagram](../images/activity-reorder-stock.png)
 
