@@ -1,0 +1,461 @@
+# API Specification
+
+This document describes the REST API of each microservice. The frontends call these endpoints through the API gateway. The services do not call each other's API: they communicate through RabbitMQ, see the [API Message Design](api-message-design.md).
+
+## General
+
+- Base URL through the gateway: `http://localhost:3000/api/<service>`, for example `GET /api/webshop/products`.
+- Requests and responses are JSON. Field names are `snake_case`. Types and shared objects (`Address`, `OrderLine`, `Personalisation`, `Parcel`) are the same as in the message design.
+- Lists support `page` and `page_size` and return `{ "data": [...], "page": 1, "page_size": 25, "total": 140 }`.
+- Endpoints that only send a message to RabbitMQ return `202 Accepted`.
+- Webshop endpoints with `JWT` in the Auth column need a login token. The other frontends are internal and have no login.
+- The priority of each endpoint comes from the requirement it is needed for.
+
+Every service section has the same parts:
+
+- **Endpoints:** all endpoints with their success status and the resource they return.
+- **Resources:** which [ERD](erd.md) table each resource is based on. A resource that is a copy of one table only lists the differences. A resource that combines several tables has its own field table.
+- **Request bodies:** the fields of every request with a body.
+- **Errors:** errors that are specific for the service.
+
+Errors always have this format:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_FAILED",
+    "message": "The delivery address is incomplete."
+  }
+}
+```
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `VALIDATION_FAILED` | Invalid input |
+| 401 | `UNAUTHENTICATED` | Not logged in |
+| 404 | `NOT_FOUND` | Not found |
+| 409 | `CONFLICT` | Not possible in the current state |
+| 422 | `BUSINESS_RULE_VIOLATED` | Breaks a business rule |
+
+## Services
+
+| Service | Port | Gateway prefix |
+|---|---|---|
+| api-gateway-service | 3000 | |
+| webshop-service | 4002 | `/api/webshop` |
+| warehouse-service | 4003 | `/api/warehouse` |
+| printz-service | 4004 | `/api/printz` |
+| dhl-service | 4005 | `/api/dhl` |
+| hk-export-service | 4006 | `/api/hk-export` |
+| control-tower-service | 4007 | `/api/control-tower` |
+
+The paths below are without the gateway prefix.
+
+## API gateway
+
+The gateway forwards every request to the right service and checks the login token for the webshop. It has one own endpoint:
+
+| Method | Path | Description | Success |
+|---|---|---|---|
+| GET | `/health` | Shows which services are reachable | 200 |
+
+## Webshop
+
+### Endpoints
+
+| Method | Path | Auth | Description | Success | Priority |
+|---|---|---|---|---|---|
+| POST | `/customers` | | Create an account | 201 Customer | Should Have |
+| POST | `/customers/login` | | Log in | 200 Login | Should Have |
+| GET | `/customers/me` | JWT | Current customer | 200 Customer | Should Have |
+| GET | `/products` | | All products with stock and delivery time | 200 Product[] | Must Have |
+| GET | `/products/{sku}` | | One product | 200 Product | Must Have |
+| POST | `/uploads` | | Upload a photo or logo | 201 Upload | Must Have |
+| POST | `/orders` | JWT or guest | Place an order | 201 Order | Must Have |
+| GET | `/orders` | JWT | My orders | 200 Order[] | Should Have |
+| GET | `/orders/{order_id}` | JWT | One order with status and history | 200 Order | Should Have |
+| POST | `/orders/{order_id}/returns` | JWT | Request a return | 201 Return | Should Have |
+
+### Resources
+
+| Resource | Based on | Notes |
+|---|---|---|
+| Customer | `CUSTOMER` | Without `password_hash` |
+| Login | | `token` (string, JWT) and `customer` (Customer) |
+| Product | `PRODUCT` | `cached_stock_level` is returned as `stock_level`. Adds `in_stock` and `expected_delivery_days` (6 when in stock, more when out of stock). |
+| Upload | | `asset_url` (string), used in `personalisation.asset_url` |
+| Order | `ORDER`, `ORDER_ITEM` | See below |
+| Return | `RETURN_REQUEST` | |
+
+**Order**
+
+| Field | Type | Notes |
+|---|---|---|
+| `order_id` | uuid | |
+| `order_number` | string | |
+| `status` | string | Same statuses as in the Control Tower |
+| `is_priority` | boolean | True for B2B |
+| `payment_status` | string | `PAID` or `FAILED` |
+| `total` | decimal | Calculated from the items |
+| `promised_delivery_date` | timestamp | `ORDER.estimated_delivery_date` |
+| `delivery_warning` | string | Filled when a product can't be delivered within 6 days |
+| `delivery_address` | Address | |
+| `items` | OrderLine[] | |
+| `history` | object[] | `status` and `occurred_at` per step, only in `GET /orders/{order_id}` |
+
+### Request bodies
+
+**POST /customers**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `email` | string | yes | |
+| `password` | string | yes | At least 8 characters |
+| `full_name` | string | yes | |
+| `customer_type` | CustomerType | yes | |
+| `company_name` | string | no | Required for B2B |
+
+**POST /customers/login**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `email` | string | yes | |
+| `password` | string | yes | |
+
+**POST /uploads**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `file` | file | yes | `multipart/form-data`, PNG or JPG |
+
+**POST /orders**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `items` | OrderLine[] | yes | Without `order_item_id` |
+| `delivery_address` | Address | yes | All fields required |
+| `payment_method` | string | yes | `IDEAL`, `CREDIT_CARD` or `INVOICE` |
+| `simulate_payment` | string | no | `SUCCESS` (default) or `FAILED` |
+| `guest` | object | no | `email` and `full_name`, only without a token |
+
+**POST /orders/{order_id}/returns**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `order_item_id` | uuid | yes | |
+| `quantity` | int | yes | |
+| `reason` | ReturnReason | yes | |
+| `customer_notes` | string | no | |
+
+### Errors
+
+| Endpoint | Status | When |
+|---|---|---|
+| `POST /customers` | 409 | Email already in use |
+| `POST /customers/login` | 401 | Wrong email or password |
+| `POST /orders` | 400 | Address incomplete or unknown SKU |
+| `POST /orders` | 402 | Payment failed. The order is saved with `payment_status` `FAILED` and no message is sent. |
+| `POST /orders/{order_id}/returns` | 409 | Order is not delivered yet |
+
+## Warehouse
+
+### Endpoints
+
+| Method | Path | Description | Success | Priority |
+|---|---|---|---|---|
+| GET | `/inventory` | Stock and reorder point per SKU | 200 InventoryItem[] | Must Have |
+| GET | `/inventory/{sku}` | One SKU | 200 InventoryItem | Must Have |
+| PATCH | `/inventory/{sku}` | Change reorder point, batch size or minimum store stock | 200 InventoryItem | Should Have |
+| GET | `/seasonal-thresholds` | All seasonal minimum stock levels | 200 SeasonalThreshold[] | Should Have |
+| POST | `/seasonal-thresholds` | Add a seasonal minimum stock level | 201 SeasonalThreshold | Should Have |
+| PUT | `/seasonal-thresholds/{threshold_id}` | Change a seasonal minimum stock level | 200 SeasonalThreshold | Should Have |
+| DELETE | `/seasonal-thresholds/{threshold_id}` | Delete a seasonal minimum stock level | 204 | Should Have |
+| GET | `/restock-orders` | Restock orders to Hong Kong | 200 RestockOrder[] | Should Have |
+
+The stock itself can't be changed through the API. It only changes through messages (orders, restocks and returns).
+
+### Resources
+
+| Resource | Based on | Notes |
+|---|---|---|
+| InventoryItem | `INVENTORY_ITEM` | Adds `quantity_reserved`, `quantity_available`, `reorder_point` (the active one, including a seasonal threshold) and `is_below_reorder_point` |
+| SeasonalThreshold | `SEASONAL_THRESHOLD` | |
+| RestockOrder | `RESTOCK_ORDER` | |
+
+### Request bodies
+
+**PATCH /inventory/{sku}**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `default_reorder_point` | int | no | 0 or higher |
+| `default_batch_size` | int | no | 1 or higher |
+| `physical_store_min_stock` | int | no | 0 or higher |
+
+**POST /seasonal-thresholds** and **PUT /seasonal-thresholds/{threshold_id}**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `sku` | string | yes | |
+| `label` | string | yes | For example `Christmas 2026` |
+| `min_stock_level` | int | yes | 0 or higher |
+| `batch_size` | int | yes | 1 or higher |
+| `start_date` | date | yes | |
+| `end_date` | date | yes | After `start_date` |
+
+### Errors
+
+| Endpoint | Status | When |
+|---|---|---|
+| `POST /seasonal-thresholds` | 409 | Overlaps with another threshold for the same SKU |
+| `PUT /seasonal-thresholds/{threshold_id}` | 409 | Overlaps with another threshold for the same SKU |
+
+## PRINTZ
+
+### Endpoints
+
+| Method | Path | Description | Success | Priority |
+|---|---|---|---|---|
+| GET | `/print-jobs` | Print queue, B2B first | 200 PrintJob[] | Should Have |
+| GET | `/print-jobs/{print_job_id}` | One print job | 200 PrintJob | Should Have |
+| POST | `/print-jobs/{print_job_id}/advance` | Move the job to the next status and send the event | 200 PrintJob | Must Have |
+| POST | `/scenarios/machine-breakdown` | Simulate a machine breakdown | 202 ScenarioResult | Must Have |
+| POST | `/print-jobs/{print_job_id}/scenarios/print-failed` | Simulate a failed print | 202 ScenarioResult | Must Have |
+| GET | `/capacity` | Capacity per day | 200 DailyCapacity[] | Could Have |
+| PUT | `/capacity/{capacity_date}` | Set the capacity of a day | 200 DailyCapacity | Could Have |
+
+### Resources
+
+| Resource | Based on | Notes |
+|---|---|---|
+| PrintJob | `PRINT_JOB` | The `personalisation_*` columns are returned as one `personalisation` object. `status` is `WAITING_FOR_BLANKS`, `QUEUED`, `PRINTING`, `PRINTED` or `READY_TO_SHIP`. |
+| ScenarioResult | | `affected_order_ids` (uuid[]): the orders that got an exception |
+| DailyCapacity | `DAILY_CAPACITY` | Adds `planned_jobs` |
+
+### Request bodies
+
+**POST /scenarios/machine-breakdown**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `reason` | string | yes | |
+| `delay_hours` | int | yes | 1 or higher |
+
+**POST /print-jobs/{print_job_id}/scenarios/print-failed**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `reason` | string | yes | |
+
+**PUT /capacity/{capacity_date}**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `max_jobs_per_day` | int | yes | 0 or higher |
+
+### Errors
+
+| Endpoint | Status | When |
+|---|---|---|
+| `POST /print-jobs/{print_job_id}/advance` | 409 | Job is waiting for blanks or already ready to ship |
+| `POST /print-jobs/{print_job_id}/scenarios/print-failed` | 409 | Job is already ready to ship |
+
+## DHL
+
+### Endpoints
+
+| Method | Path | Description | Success | Priority |
+|---|---|---|---|---|
+| GET | `/shipments` | All shipments, filter on `leg` and `status` | 200 Shipment[] | Must Have |
+| GET | `/shipments/{tracking_number}` | One shipment with its history | 200 Shipment | Must Have |
+| POST | `/shipments/{tracking_number}/advance` | Move to the next status and send the event | 200 Shipment | Must Have |
+| POST | `/shipments/{tracking_number}/scenarios` | Simulate an exception | 202 Shipment | Must Have |
+
+### Resources
+
+| Resource | Based on | Notes |
+|---|---|---|
+| Shipment | `SHIPMENT`, `SHIPMENT_EVENT` | Adds `van_type` and `van_count` (calculated from weight and volume) and `history` with the `SHIPMENT_EVENT` rows. `status` is `REGISTERED`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `DELAYED` or `FAILED`. |
+
+### Request bodies
+
+**POST /shipments/{tracking_number}/scenarios**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `exception_type` | ExceptionType | yes | One of the DHL exception types from the message design |
+| `reason` | string | yes | |
+| `delay_days` | int | no | Required for `CUSTOMS_DELAY`, `VEHICLE_SHORTAGE` and `STAFF_UNAVAILABLE` |
+
+### Errors
+
+| Endpoint | Status | When |
+|---|---|---|
+| `POST /shipments/{tracking_number}/advance` | 409 | Shipment is already delivered |
+| `POST /shipments/{tracking_number}/scenarios` | 409 | Shipment is already delivered |
+| `POST /shipments/{tracking_number}/scenarios` | 422 | `CUSTOMS_DELAY` on a shipment from the Netherlands |
+
+## HK Export
+
+### Endpoints
+
+| Method | Path | Description | Success | Priority |
+|---|---|---|---|---|
+| GET | `/restock-orders` | Incoming restock orders | 200 SupplierRestockOrder[] | Must Have |
+| GET | `/restock-orders/{restock_order_id}` | One restock order with its exceptions | 200 SupplierRestockOrder | Must Have |
+| POST | `/restock-orders/{restock_order_id}/dispatch` | Dispatch the order | 200 SupplierRestockOrder | Must Have |
+| POST | `/restock-orders/{restock_order_id}/scenarios/delay` | Simulate a delay | 202 SupplierRestockOrder | Must Have |
+
+New restock orders are confirmed automatically when they arrive, so there is no endpoint for that.
+
+### Resources
+
+| Resource | Based on | Notes |
+|---|---|---|
+| SupplierRestockOrder | `SUPPLIER_RESTOCK_ORDER`, `DISPATCH_EXCEPTION` | Adds `exceptions` with the `DISPATCH_EXCEPTION` rows |
+
+### Request bodies
+
+**POST /restock-orders/{restock_order_id}/dispatch**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `quantity_dispatched` | int | yes | 1 or higher. Lower than ordered is a partial delivery. |
+
+**POST /restock-orders/{restock_order_id}/scenarios/delay**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `reason` | string | yes | |
+| `problem_dimension` | ProblemDimension | yes | |
+| `delay_days` | int | yes | 1 or higher |
+
+### Errors
+
+| Endpoint | Status | When |
+|---|---|---|
+| `POST /restock-orders/{restock_order_id}/dispatch` | 409 | Order is already fully dispatched |
+| `POST /restock-orders/{restock_order_id}/dispatch` | 422 | `quantity_dispatched` is higher than what is still open |
+
+## Control Tower
+
+### Endpoints
+
+| Method | Path | Description | Success | Priority |
+|---|---|---|---|---|
+| GET | `/orders` | Open orders, filter on `status`, `is_priority` and `sku`. B2B first. | 200 TrackedOrder[] | Must Have |
+| GET | `/orders/{order_id}` | One order with its exceptions | 200 TrackedOrder | Must Have |
+| GET | `/orders/{order_id}/events` | Timeline of the order | 200 OrderEvent[] | Must Have |
+| PATCH | `/orders/{order_id}` | Change the priority | 200 TrackedOrder | Should Have |
+| POST | `/orders/{order_id}/flag` | Flag the order and send an email | 200 TrackedOrder | Should Have |
+| POST | `/orders/{order_id}/messages` | Send a message to a partner | 202 | Could Have |
+| GET | `/exceptions` | All exceptions | 200 OrderException[] | Must Have |
+| PATCH | `/exceptions/{exception_id}` | Assign an exception or change its follow-up status | 200 OrderException | Could Have |
+| GET | `/notifications` | Notifications | 200 Notification[] | Should Have |
+| PATCH | `/notifications/{notification_id}` | Mark as read | 200 Notification | Should Have |
+| GET | `/stock` | Stock per SKU with stock risk | 200 StockItem[] | Must Have |
+| GET | `/stock/{sku}/affected-orders` | Open orders with this SKU | 200 TrackedOrder[] | Must Have |
+| GET | `/restock-orders` | Restock orders with delays | 200 RestockOverview[] | Must Have |
+| POST | `/actions` | Start an action at a partner | 202 PartnerAction | Must Have |
+| GET | `/actions` | Actions and their status | 200 PartnerAction[] | Must Have |
+| GET | `/trends` | Orders and stock per SKU per week | 200 StockTrend[] | Should Have |
+| GET | `/kpis` | KPI overview | 200 Kpi[] | Could Have |
+| POST | `/customer-updates` | Send an update to the customers of several orders | 202 | Could Have |
+
+### Resources
+
+| Resource | Based on | Notes |
+|---|---|---|
+| TrackedOrder | `TRACKED_ORDER`, `TRACKED_ORDER_ITEM`, `ORDER_EXCEPTION` | See below |
+| OrderEvent | `ORDER_EVENT` | `partner_id` is returned as the partner name in `producer` |
+| OrderException | `ORDER_EXCEPTION` | |
+| Notification | `NOTIFICATION` | |
+| StockItem | `STOCK_SNAPSHOT` | Adds `is_stock_risk` (true when `current_stock` is below `reorder_point`) |
+| RestockOverview | `RESTOCK_OVERVIEW` | |
+| PartnerAction | `PARTNER_ACTION` | |
+| StockTrend | `STOCK_TREND_WEEKLY` | |
+| Kpi | | `name` (`ON_TIME_PERCENTAGE`, `OPEN_EXCEPTIONS` or `AVERAGE_LEAD_TIME_DAYS`), `value` (decimal) and `status` (`OK`, `WARNING` for orange or `CRITICAL` for red) |
+
+**TrackedOrder**
+
+| Field | Type | Notes |
+|---|---|---|
+| `order_id` | uuid | |
+| `order_number` | string | |
+| `customer_type` | CustomerType | |
+| `is_priority` | boolean | |
+| `skus` | string[] | From `TRACKED_ORDER_ITEM` |
+| `current_status` | string | See the status table in the message design |
+| `promised_delivery_date` | timestamp | |
+| `responsible_partner` | Partner | |
+| `open_exceptions` | OrderException[] | Exceptions that are not resolved |
+| `is_flagged` | boolean | |
+| `last_updated_at` | timestamp | |
+
+### Request bodies
+
+**PATCH /orders/{order_id}**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `is_priority` | boolean | yes | Sends `order.priority_changed` |
+
+**POST /orders/{order_id}/flag**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `issue` | string | yes | |
+| `responsible_partner` | Partner | yes | |
+
+**POST /orders/{order_id}/messages**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `recipient` | Partner | yes | Sends `partner.message.sent` |
+| `body` | string | yes | |
+
+**PATCH /exceptions/{exception_id}**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `assigned_to_user_id` | uuid | no | |
+| `follow_up_status` | string | no | `OPEN`, `IN_PROGRESS` or `RESOLVED` |
+
+**PATCH /notifications/{notification_id}**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `is_read` | boolean | yes | |
+
+**POST /actions**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `action_type` | string | yes | `REPRINT`, `REDELIVERY` or `EXTRA_RESTOCK` |
+| `order_id` | uuid | no | Required for `REPRINT` and `REDELIVERY` |
+| `order_item_id` | uuid | no | Required for `REPRINT` |
+| `tracking_number` | string | no | Required for `REDELIVERY` |
+| `new_address` | Address | no | Only for `REDELIVERY` |
+| `sku` | string | no | Required for `EXTRA_RESTOCK` |
+| `quantity` | int | no | Required for `REPRINT` and `EXTRA_RESTOCK` |
+| `reason` | string | yes | |
+
+| action_type | Sends |
+|---|---|
+| `REPRINT` | `reprint.requested` |
+| `REDELIVERY` | `shipment.redelivery.requested` |
+| `EXTRA_RESTOCK` | `restock.extra.requested` |
+
+**POST /customer-updates**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `order_ids` | uuid[] | yes | Sends `customer.update.requested` |
+| `message` | string | yes | |
+
+### Errors
+
+| Endpoint | Status | When |
+|---|---|---|
+| `POST /actions` | 400 | A field that is required for the `action_type` is missing |
+| `POST /actions` | 409 | `REDELIVERY` for a shipment that is already delivered |
