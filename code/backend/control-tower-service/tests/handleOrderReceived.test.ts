@@ -32,9 +32,10 @@ const event: OrderReceivedEvent = {
     order_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
     order_number: 'G4U-2026-000123',
     customer_type: 'B2B',
+    // SKU format: <product>-<colour>-<size>-<number>
     items: [
-      { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'MUG-001' },
-      { order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'TSHIRT-001' },
+      { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001' },
+      { order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'TSH-BLK-L-001' },
     ],
   },
 };
@@ -65,14 +66,14 @@ describe('handleOrderReceived', () => {
     await handleOrderReceived(event);
 
     expect(await prisma.trackedOrderItem.findMany({ orderBy: { sku: 'asc' } })).toEqual([
-      { id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', orderId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', sku: 'MUG-001' },
-      { id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', orderId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', sku: 'TSHIRT-001' },
+      { id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', orderId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', sku: 'TSH-BLK-L-001' },
+      { id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', orderId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', sku: 'TSH-WHT-M-001' },
     ]);
   });
 
   it('AC2: does not save the order if one of its items cannot be saved', async () => {
     // Two items with the same id: the second one can't be saved
-    const item = { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'MUG-001' };
+    const item = { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001' };
 
     await expect(handleOrderReceived({ data: { ...event.data, items: [item, item] } })).rejects.toThrow();
 

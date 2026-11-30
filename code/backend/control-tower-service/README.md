@@ -1,6 +1,6 @@
 # control-tower-service
 
-The Control Tower follows every order through the supply chain. For now it receives `order.received` events from the webshop over RabbitMQ and saves each order with status `ORDER_RECEIVED`. See [products/api-message-design.md](../../../products/api-message-design.md) for the messages and [products/erd.md](../../../products/erd.md) for the database.
+The Control Tower follows every order through the supply chain. For now it receives `order.received` events from the webshop over RabbitMQ and saves each order with its customer type, its SKUs and status `ORDER_RECEIVED`. See [products/api-message-design.md](../../../products/api-message-design.md) for the messages and [products/erd.md](../../../products/erd.md) for the database.
 
 ## Quick Start
 
