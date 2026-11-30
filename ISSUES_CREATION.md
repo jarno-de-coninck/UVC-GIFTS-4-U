@@ -4,14 +4,15 @@ This document explains how to turn your project work — both analysis/design pr
 
 A user story or a product from [products/products.md](products/products.md) is a **requirement**, not a unit of work. Your job is to break it down into issues that are each independently completable, reviewable, and closeable.
 
-## Two kinds of issues
+## Three kinds of issues
 
-You will create two categories of issues over the course of the project:
+There is an issue template for each kind under **Issues > New issue**:
 
-1. **Analysis/design issues** — produce one of the products listed in [products/products.md](products/products.md) (persona, system context diagram, use case specification, ERD, component diagram, API specification, UXD test plan, etc.). The deliverable is a document or diagram committed to the `products/` folder.
-2. **Coding issues** — implement part of a user story. The deliverable is working code in `code/`, merged via a PR.
+1. **Product Issue** — produce one of the products listed in [products/products.md](products/products.md) (persona, system context diagram, use case specification, ERD, component diagram, API specification, UXD test plan, etc.). The deliverable is a document or diagram committed to the `products/` folder.
+2. **User Story** — one user need from [products/requirements.md](products/requirements.md). It is not built in one go: it is the parent of the coding issues that build it.
+3. **Coding Issue** — implement one acceptance criterion of a user story. The deliverable is working code in `code/`, merged via a PR.
 
-Both kinds follow the same rules: small, independently mergeable, and reviewable in one PR. A 20-page requirements document dumped in one PR is exactly as unreviewable as a 2,000-line code PR — split both the same way.
+Product and coding issues follow the same rules: small, independently mergeable, and reviewable in one PR. A 20-page requirements document dumped in one PR is exactly as unreviewable as a 2,000-line code PR — split both the same way.
 
 Analysis/design issues usually come first (they inform the stories), and coding issues follow once the story and its acceptance criteria are clear. In practice the two interleave: you might open a design issue for the reset-password sequence diagram, and only once that's merged can you correctly split the coding issues for that story.
 
@@ -37,7 +38,7 @@ Rule of thumb: if you can't finish the artifact in a few hours and describe what
 
 ### 2. What the issue must contain
 
-- **Title**: `[Product] Subject`, e.g. `[Persona] Frontdesk employee`, `[Use case] Reset password`.
+- **Title**: `[Product] Subject`, e.g. `[Persona] Supply chain director`, `[Use case] Reorder stock`.
 - **Description**: what needs to be produced and why (link the story or requirement it supports).
 - **Definition of done**: e.g. "Diagram committed as `products/erd.md` (Mermaid), reviewed by one teammate, terminology matches the glossary."
 - **Links**: the story/epic this supports, and any prerequisite issue (e.g. the persona issue that this use case depends on).
@@ -48,9 +49,16 @@ Commit products as text where possible (Markdown, Mermaid, PlantUML) so diffs ar
 
 ## Part B — Coding issues
 
-### 1. Start from acceptance criteria
+### 1. Start from a user story with acceptance criteria
 
-Every user story needs acceptance criteria (Given/When/Then or plain bullets) before you split it into issues. No acceptance criteria means you're guessing at scope — write them first, as part of the requirements/use case product, not as an afterthought in the issue.
+Every coding issue belongs to a **User Story** issue. Open the story first:
+
+- **Title**: `[US-<service>-<nr>] <short goal>`, e.g. `[US-CT-04] See all open orders in one overview`. Service codes: `CT` Control Tower, `WS` Webshop, `DHL` DHL, `WH` Warehouse, `PZ` PRINTZ, `HK` Hong Kong Novelty Goods, `XS` cross-service.
+- **Requirement IDs**: prefix them with the service, because IDs repeat across the sections of [requirements.md](products/requirements.md), e.g. `CT-FR001, DHL-NFR004`.
+- **Story**: `As a <role>, I want <goal>, so that <benefit>.`
+- **Acceptance criteria**: one line per criterion, in Given / When / Then form. Each criterion becomes one coding issue.
+
+No acceptance criteria means you're guessing at scope — write them first, not as an afterthought in the coding issue.
 
 ### 2. Decompose as vertical slices
 
@@ -102,7 +110,7 @@ If you can't describe it in one sentence plus a short checklist, it's still a st
 
 ## Traceability (applies to both kinds)
 
-- Use GitHub issue-linking (`Closes #12`) in every PR description.
+- Use GitHub issue-linking (`Closes #12`) in every PR description. Branch names and commit messages follow the conventions in the [README](README.md#how-we-work).
 - Track each user story as a parent issue (epic) with the analysis and coding issues linked as sub-issues, or listed as a checklist in the parent issue body.
 - If you're not using epics, label every issue with the story ID (e.g. `story-3`).
 - Keep the sequence diagram (if you made one) in the parent issue so task issues can reference it by step instead of repeating context.
@@ -113,4 +121,4 @@ If you can't describe it in one sentence plus a short checklist, it's still a st
 - **Splitting too finely** (e.g. "create button" separate from "wire button to endpoint") — creates PR noise without teaching anything about scope.
 - **Splitting an error path by component** instead of keeping it as one issue for the whole `alt` branch.
 - **Forcing a non-sequential concern (logging, sanitization) through a sequence diagram** — use a checklist instead.
-- **Writing acceptance criteria inside the issue instead of the requirements/use case product** — the story should already have them; the issue just implements one.
+- **Writing acceptance criteria inside the coding issue** — the user story should already have them; the coding issue just implements one.
