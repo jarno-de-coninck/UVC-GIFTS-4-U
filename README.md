@@ -1,46 +1,59 @@
-# Project Template
+# GIFTS-4-U Supply Chain Platform
 
-This repository is a starting point for a project. Fill in your own case, produce the analysis/design products, and build the implementation — all tracked through GitHub issues and pull requests.
+GIFTS-4-U sells personalised gifts to businesses (B2B) and consumers (B2C). An order passes through several partners before it reaches the customer: the webshop takes the order, the warehouse reserves stock, Hong Kong Novelty Goods restocks it, PRINTZ prints it and DHL delivers it.
+
+This project connects those partners through a set of microservices and a message broker, and gives the supply chain director one place to follow every order: the **Control Tower**. When an order gets stuck (out of stock, a broken print machine, a delay in customs) the Control Tower shows it straight away, together with the partner that is responsible.
+
+## Repository layout
+
+| Folder | Contents |
+| --- | --- |
+| [products/](products/) | Analysis and design deliverables: persona, requirements, diagrams, use cases, API design, prototype and test plan. See [products/products.md](products/products.md) for the full list |
+| [code/backend/](code/backend/) | The microservices and the `docker-compose.yml` that runs them. See [code/backend/README.md](code/backend/README.md) |
+| [code/frontend/](code/frontend/) | The frontends (not started yet) |
+| [.github/](.github/) | Issue templates and the CI workflows |
 
 ## Getting started
 
-1. Create your own repository from this template.
-2. Describe your case in [assignment/assignment.md](assignment/assignment.md) and add your stakeholder interviews to [assignment/interviews.md](assignment/interviews.md). Both files contain placeholders (`[...]`) to replace.
-3. Read [ISSUES_CREATION.md](ISSUES_CREATION.md) and open your first issues.
+You need Docker. From the backend folder:
 
-## Folders
+```bash
+cd code/backend
+docker compose up --build
+```
 
-1. [assignment/](assignment/) — the case brief and interview material (templates to fill in)
-2. [products/](products/) — your analysis/design deliverables (persona, diagrams, specs, prototype, test plan)
-3. [code/](code/) — the implementation
+This starts RabbitMQ and all services that have code so far. The API gateway runs on `http://localhost:3000` and the RabbitMQ management UI on `http://localhost:15672` (`guest` / `guest`). See [code/backend/README.md](code/backend/README.md) for ports, tests and linting per service.
 
-## Process
+## How we work
 
-All work — analysis/design products and code alike — must be tracked through GitHub issues and resolved through pull requests. This is not optional: it's how you and your teammates stay able to follow what changed, why, and who reviewed it.
+All work, both products and code, goes through issue, branch, pull request and review. This keeps it possible to trace what was built, why, and who signed off on it.
 
-1. **Every piece of work starts as an issue.** Before you touch `products/` or `code/`, open an issue using one of the templates under **Issues → New issue**:
-   - **Product Issue** — for analysis/design work (persona, diagrams, specs, prototype, UXD test plan, ...). One issue per deliverable, or per slice of a deliverable — see [ISSUES_CREATION.md](ISSUES_CREATION.md), Part A.
-   - **Coding Issue** — for implementation work. One issue per acceptance criterion (vertical slice), or per sequence-diagram step/branch for cross-cutting concerns — see [ISSUES_CREATION.md](ISSUES_CREATION.md), Part B.
+1. **Start with an issue.** Pick the right template under **Issues > New issue**: *User Story*, *Product Issue* or *Coding Issue*. Read [ISSUES_CREATION.md](ISSUES_CREATION.md) first: it explains how to split work into issues that fit in one pull request.
+2. **Create a branch from `develop`**, named after the issue: `<type>/<issue-number>-<short-description>`.
 
-   Read [ISSUES_CREATION.md](ISSUES_CREATION.md) before opening issues — it explains how to split a story or product into issues that are small enough to review in one PR, and the size checks both templates ask you to confirm.
+   | Prefix | Used for |
+   | --- | --- |
+   | `products/` | Analysis and design deliverables |
+   | `feature/` | New code or CI work |
+   | `docs/` | Documentation such as READMEs |
+   | `hotfix/` | Fixing a bug that is already on `develop` |
 
-2. **No direct commits to the main branch.** All changes — product documents and code — are made on a branch and merged via a pull request. Never push straight to the main branch, even for "small" fixes.
+   Example: `products/227-use-case-dispatch-restock-order`.
+3. **Write commit messages** as `type(#issue): description`, in the past tense, for example `docs(#234): added activity diagram description`. Types: `feat`, `fix`, `refactor`, `style`, `docs`, `test`, `chore`.
+4. **Open a pull request to `develop`** with `Closes #<issue-number>` in the description, so the issue closes on merge.
+5. **Get a review before merging.** Never merge your own pull request without a review, and never push straight to `develop` or `master`.
 
-3. **One issue → one branch → one pull request.** Name the branch after the issue, and reference the issue in the PR description with `Closes #<issue-number>` so the link shows up automatically and the issue closes on merge.
+CI lints, builds and tests every service on pushes to `develop` and on pull requests, and posts the result to Discord.
 
-4. **Every pull request gets reviewed before merging.** A teammate (or, for product PRs, the reviewing pair using the **Peer Feedback** template) reviews the diff and leaves feedback on the issue/PR before it's merged. Don't merge your own PR without a review.
+## Team
 
-5. **Traceability is the point.** Because every change is: issue → branch → PR → review → merge, anyone (a teammate or us) can look at the issue tracker and reconstruct what was built, in what order, and who signed off on it. Skipping the process breaks that chain — it's the first thing we check when a milestone looks unclear.
+| | Name | GitHub |
+| --- | --- | --- |
+| <img src="https://github.com/jarno-de-coninck.png" width="48" alt=""> | Jarno de Coninck | [@jarno-de-coninck](https://github.com/jarno-de-coninck) |
+| <img src="https://github.com/NathanGrs00.png" width="48" alt=""> | Nathan Geers | [@NathanGrs00](https://github.com/NathanGrs00) |
+| <img src="https://github.com/ellemaj.png" width="48" alt=""> | Elmar van Loenhout | [@ellemaj](https://github.com/ellemaj) |
+| <img src="https://github.com/LyamJN.png" width="48" alt=""> | Lyam Noordijk | [@LyamJN](https://github.com/LyamJN) |
+| <img src="https://github.com/LuukMeulmeester08.png" width="48" alt=""> | Luuk Meulmeester | [@LuukMeulmeester08](https://github.com/LuukMeulmeester08) |
+| <img src="https://github.com/RenzoMoretti.png" width="48" alt=""> | Renzo Moretti | [@RenzoMoretti](https://github.com/RenzoMoretti) |
 
-## Case
-
-See [assignment/assignment.md](assignment/assignment.md) for the case brief and [assignment/interviews.md](assignment/interviews.md) for the interview material it's based on.
-
-## Products
-
-See [products/products.md](products/products.md) for the list of analysis/design deliverables you need to produce, and [ISSUES_CREATION.md](ISSUES_CREATION.md) for how to turn each one into issues.
-
-## Code
-
-- [code/backend/](code/backend/) — an **example** microservice backend (auth service, catalog service and API gateway). It shows the expected setup and conventions; adapt, rename or replace the services to fit your own case. See [code/backend/README.md](code/backend/README.md) for how to run it.
-- [code/frontend/](code/frontend/) — empty; add your frontend here.
+Project template by [@rimmertzelle](https://github.com/rimmertzelle).
