@@ -106,11 +106,11 @@ If you can't describe it in one sentence plus a short checklist, it's still a st
 - **Title**: short, action-oriented, e.g. `Send password reset email`.
 - **Description**: which acceptance criterion (or sequence diagram step) this implements.
 - **Checklist**: concrete sub-tasks if any.
-- **Links**: `Closes #<parent story/epic>`.
+- **Links**: `Part of #<parent story>`. Don't use `Closes` here: the story stays open until all its coding issues are done. The PR that implements the coding issue uses `Closes #<coding issue>`.
 
 ## Traceability (applies to both kinds)
 
-- Use GitHub issue-linking (`Closes #12`) in every PR description. Branch names and commit messages follow the conventions in the [README](README.md#how-we-work).
+- Use GitHub issue-linking in every PR description: `Closes #<issue>` for the issue the PR resolves, `Part of #<story>` for its parent. Branch names and commit messages follow the conventions in the [README](README.md#how-we-work).
 - Track each user story as a parent issue (epic) with the analysis and coding issues linked as sub-issues, or listed as a checklist in the parent issue body.
 - If you're not using epics, label every issue with the story ID (e.g. `story-3`).
 - Keep the sequence diagram (if you made one) in the parent issue so task issues can reference it by step instead of repeating context.
