@@ -1,7 +1,8 @@
 /**
  * Unit tests for the order consumer in `server.ts`.
  *
- * `amqplib` is replaced by a fake, so no RabbitMQ server is needed. Importing
+ * `amqplib` and `handleOrderReceived` are replaced by fakes, so no RabbitMQ
+ * server or database is needed. Importing
  * `server.ts` runs its setup once against the fake. The tests simulate
  * RabbitMQ delivering a message by calling the callback registered with
  * `channel.consume`.
@@ -9,24 +10,29 @@
  * @module tests/server
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
-import type { Channel, ConsumeMessage } from 'amqplib';
+import type { Channel, ConsumeMessage, Replies } from 'amqplib';
 
-/** Signature of the callback passed to `channel.consume`. */
-type OnMessage = (msg: ConsumeMessage | null) => void;
+/** Signature of the callback passed to `channel.consume`; the server's callback is async. */
+type OnMessage = (msg: ConsumeMessage | null) => Promise<void>;
 
 /** Fake AMQP channel recording every call the server makes. */
 const channel = {
   assertExchange: jest.fn<Channel['assertExchange']>(),
   assertQueue: jest.fn<Channel['assertQueue']>(),
   bindQueue: jest.fn<Channel['bindQueue']>(),
-  consume: jest.fn<Channel['consume']>(),
+  // Typed with the async callback the server passes in, so the tests can await it
+  consume: jest.fn<(queue: string, onMessage: OnMessage) => Promise<Replies.Consume>>(),
   ack: jest.fn<Channel['ack']>(),
 };
 /** Fake `amqp.connect`, resolving to a connection that hands out the fake channel. */
 const connect = jest.fn(async () => ({ createChannel: async () => channel }));
 jest.unstable_mockModule('amqplib', () => ({ default: { connect } }));
 
-const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+/** Fake handler, so these tests don't need a database. */
+const handleOrderReceived = jest.fn<(event: unknown) => Promise<void>>();
+jest.unstable_mockModule('../src/handleOrderReceived.js', () => ({ handleOrderReceived }));
+
+jest.spyOn(console, 'log').mockImplementation(() => {});
 // dotenv never overwrites a variable that is already set, so a local .env can't change this
 process.env.RABBITMQ_URL = 'amqp://test';
 
@@ -58,29 +64,42 @@ describe('startup', () => {
 
 /** Tests for what happens when RabbitMQ delivers an order. */
 describe('receiving an order', () => {
+  /** An order.received event as described in products/api-message-design.md. */
+  const event = { data: { order_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', order_number: 'G4U-2026-000123' } };
+
   beforeEach(() => {
     channel.ack.mockClear();
-    log.mockClear();
+    handleOrderReceived.mockReset();
   });
 
-  it('logs the order as a parsed object', () => {
-    deliver(fakeMessage({ id: '123', product: 'Printed mug', quantity: 2 }));
+  // The consume callback is async, so each test awaits it
 
-    expect(log).toHaveBeenCalledWith('Received order:', { id: '123', product: 'Printed mug', quantity: 2 });
+  it('passes the parsed event to handleOrderReceived', async () => {
+    await deliver(fakeMessage(event));
+
+    expect(handleOrderReceived).toHaveBeenCalledWith(event);
   });
 
-  it('acknowledges the message', () => {
-    const msg = fakeMessage({ id: '123' });
+  it('acknowledges the message after the order is handled', async () => {
+    const msg = fakeMessage(event);
 
-    deliver(msg);
+    await deliver(msg);
 
     expect(channel.ack).toHaveBeenCalledWith(msg);
+    expect(handleOrderReceived.mock.invocationCallOrder[0]).toBeLessThan(channel.ack.mock.invocationCallOrder[0]);
   });
 
-  it('ignores a null message (consumer cancelled by RabbitMQ)', () => {
-    deliver(null);
+  it('does not acknowledge the message if saving fails, so RabbitMQ keeps it', async () => {
+    handleOrderReceived.mockRejectedValue(new Error('database is down'));
 
-    expect(log).not.toHaveBeenCalled();
+    await expect(deliver(fakeMessage(event))).rejects.toThrow('database is down');
+    expect(channel.ack).not.toHaveBeenCalled();
+  });
+
+  it('ignores a null message (consumer cancelled by RabbitMQ)', async () => {
+    await deliver(null);
+
+    expect(handleOrderReceived).not.toHaveBeenCalled();
     expect(channel.ack).not.toHaveBeenCalled();
   });
 });

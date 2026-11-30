@@ -1,13 +1,14 @@
 /**
  * Entry point for the control-tower-service.
  *
- * Receives the orders the webshop publishes and logs them.
+ * Receives the orders the webshop publishes and saves them.
  *
  * @module server
  */
 // Must be the first import: the code below reads process.env
 import 'dotenv/config';
 import amqp from 'amqplib';
+import { handleOrderReceived } from './handleOrderReceived.js';
 
 /** Fanout exchange the webshop publishes orders to. */
 const ORDERS_EXCHANGE = 'orders';
@@ -22,10 +23,11 @@ await channel.assertExchange(ORDERS_EXCHANGE, 'fanout', { durable: true });
 await channel.assertQueue(ORDERS_QUEUE, { durable: true });
 await channel.bindQueue(ORDERS_QUEUE, ORDERS_EXCHANGE, '');
 
-await channel.consume(ORDERS_QUEUE, (msg) => {
+await channel.consume(ORDERS_QUEUE, async (msg) => {
   // RabbitMQ sends null when the consumer is cancelled, e.g. the queue was deleted
   if (!msg) return;
-  console.log('Received order:', JSON.parse(msg.content.toString()));
+  await handleOrderReceived(JSON.parse(msg.content.toString()));
+  // Only ack once the order is saved, so RabbitMQ keeps the message if saving fails
   channel.ack(msg);
 });
 console.log(`Waiting for orders on queue "${ORDERS_QUEUE}"`);
