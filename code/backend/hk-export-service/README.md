@@ -30,6 +30,16 @@ npm run build
 npm start
 ```
 
+### Docker
+
+From `code/backend`, start HK together with only the services it depends on (RabbitMQ):
+
+```bash
+docker compose up --build hk-export-service
+```
+
+The `Dockerfile` is a multi-stage build on `node:24-bookworm-slim`, the same as the other services; the final image only contains the compiled `dist/` and production `node_modules`. In Docker Compose, `RABBITMQ_URL` points to the `rabbitmq` service name instead of `localhost`, because inside a container `localhost` is the container itself.
+
 ---
 
 ## Project Structure
