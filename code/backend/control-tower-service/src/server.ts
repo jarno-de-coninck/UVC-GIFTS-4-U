@@ -26,8 +26,13 @@ await channel.bindQueue(ORDERS_QUEUE, ORDERS_EXCHANGE, '');
 await channel.consume(ORDERS_QUEUE, async (msg) => {
   // RabbitMQ sends null when the consumer is cancelled, e.g. the queue was deleted
   if (!msg) return;
-  await handleOrderReceived(JSON.parse(msg.content.toString()));
-  // Only ack once the order is saved, so RabbitMQ keeps the message if saving fails
-  channel.ack(msg);
+  try {
+    await handleOrderReceived(JSON.parse(msg.content.toString()));
+    channel.ack(msg);
+  } catch (error) {
+    // Reject without requeueing, so one broken message can't crash the service again and again
+    console.error('Could not save order, message rejected:', error);
+    channel.nack(msg, false, false);
+  }
 });
 console.log(`Waiting for orders on queue "${ORDERS_QUEUE}"`);

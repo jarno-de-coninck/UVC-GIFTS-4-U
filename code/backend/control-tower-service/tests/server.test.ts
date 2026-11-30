@@ -23,6 +23,7 @@ const channel = {
   // Typed with the async callback the server passes in, so the tests can await it
   consume: jest.fn<(queue: string, onMessage: OnMessage) => Promise<Replies.Consume>>(),
   ack: jest.fn<Channel['ack']>(),
+  nack: jest.fn<Channel['nack']>(),
 };
 /** Fake `amqp.connect`, resolving to a connection that hands out the fake channel. */
 const connect = jest.fn(async () => ({ createChannel: async () => channel }));
@@ -33,6 +34,7 @@ const handleOrderReceived = jest.fn<(event: unknown) => Promise<void>>();
 jest.unstable_mockModule('../src/handleOrderReceived.js', () => ({ handleOrderReceived }));
 
 jest.spyOn(console, 'log').mockImplementation(() => {});
+jest.spyOn(console, 'error').mockImplementation(() => {});
 // dotenv never overwrites a variable that is already set, so a local .env can't change this
 process.env.RABBITMQ_URL = 'amqp://test';
 
@@ -69,6 +71,7 @@ describe('receiving an order', () => {
 
   beforeEach(() => {
     channel.ack.mockClear();
+    channel.nack.mockClear();
     handleOrderReceived.mockReset();
   });
 
@@ -89,11 +92,23 @@ describe('receiving an order', () => {
     expect(handleOrderReceived.mock.invocationCallOrder[0]).toBeLessThan(channel.ack.mock.invocationCallOrder[0]);
   });
 
-  it('does not acknowledge the message if saving fails, so RabbitMQ keeps it', async () => {
-    handleOrderReceived.mockRejectedValue(new Error('database is down'));
+  it('rejects the message without requeueing if saving fails, so the service keeps running', async () => {
+    handleOrderReceived.mockRejectedValue(new Error('duplicate order number'));
+    const msg = fakeMessage(event);
 
-    await expect(deliver(fakeMessage(event))).rejects.toThrow('database is down');
+    await deliver(msg);
+
+    expect(channel.nack).toHaveBeenCalledWith(msg, false, false);
     expect(channel.ack).not.toHaveBeenCalled();
+  });
+
+  it('rejects a message that is not valid JSON', async () => {
+    const msg = { content: Buffer.from('not json') } as ConsumeMessage;
+
+    await deliver(msg);
+
+    expect(handleOrderReceived).not.toHaveBeenCalled();
+    expect(channel.nack).toHaveBeenCalledWith(msg, false, false);
   });
 
   it('ignores a null message (consumer cancelled by RabbitMQ)', async () => {
@@ -101,5 +116,6 @@ describe('receiving an order', () => {
 
     expect(handleOrderReceived).not.toHaveBeenCalled();
     expect(channel.ack).not.toHaveBeenCalled();
+    expect(channel.nack).not.toHaveBeenCalled();
   });
 });
