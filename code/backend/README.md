@@ -14,7 +14,7 @@ The backend of the GIFTS-4-U supply chain platform: one microservice per partner
 | [control-tower-service](control-tower-service/) | | Not started | Live overview of all orders, exceptions and stock risks |
 | [printz-service](printz-service/) | | Not started | Print jobs at PRINTZ |
 | [dhl-service](dhl-service/) | | Not started | Shipments and deliveries by DHL |
-| [hk-export-service](hk-export-service/) | | Not started | Restock orders at Hong Kong Novelty Goods |
+| [hk-export-service](hk-export-service/) | 4006 | In progress | Restock orders at Hong Kong Novelty Goods |
 
 The services that are not started yet only contain an `eslint.config.js`. CI skips a service until it has a `package.json`.
 
