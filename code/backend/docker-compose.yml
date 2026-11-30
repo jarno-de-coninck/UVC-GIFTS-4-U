@@ -76,6 +76,17 @@ services:
     ports:
       - "4003:4003"
 
+  hk-export-service:
+    build: ./hk-export-service
+    environment:
+      PORT: 4006
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "4006:4006"
+
 volumes:
   car-data:
   auth-data:
