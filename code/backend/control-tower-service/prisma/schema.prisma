@@ -27,6 +27,18 @@ model TrackedOrder {
   orderNumber   String       @unique @map("order_number")
   customerType  CustomerType @map("customer_type")
   currentStatus OrderStatus  @map("current_status")
+  items         TrackedOrderItem[]
 
   @@map("tracked_order")
+}
+
+/// TRACKED_ORDER_ITEM from the Control Tower ERD: one row per product in an order.
+model TrackedOrderItem {
+  /// Same id as the order item in the webshop
+  id      String       @id
+  orderId String       @map("order_id")
+  sku     String
+  order   TrackedOrder @relation(fields: [orderId], references: [orderId])
+
+  @@map("tracked_order_item")
 }
