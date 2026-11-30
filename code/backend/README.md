@@ -11,7 +11,7 @@ The backend of the GIFTS-4-U supply chain platform: one microservice per partner
 | [auth-service](auth-service/) | 4001 | From the starter | JWT auth API: register, login and me. See [auth-service/README.md](auth-service/README.md) |
 | [webshop-service](webshop-service/) | 4002 | Proof of concept | `POST /orders` publishes the order to the `orders` exchange in RabbitMQ |
 | [warehouse-service](warehouse-service/) | 4003 | Proof of concept | Consumes orders from the `orders` exchange (queue `warehouse.orders`) |
-| [control-tower-service](control-tower-service/) | | Not started | Live overview of all orders, exceptions and stock risks |
+| [control-tower-service](control-tower-service/) | | In progress | Saves orders from the `orders` exchange (queue `control-tower.orders`) |
 | [printz-service](printz-service/) | | Not started | Print jobs at PRINTZ |
 | [dhl-service](dhl-service/) | | Not started | Shipments and deliveries by DHL |
 | [hk-export-service](hk-export-service/) | 4006 | In progress | Restock orders at Hong Kong Novelty Goods |
