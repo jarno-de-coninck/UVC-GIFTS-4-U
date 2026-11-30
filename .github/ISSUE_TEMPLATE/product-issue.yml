@@ -60,7 +60,7 @@ body:
     id: parent
     attributes:
       label: Parent story/epic
-      description: "Link with e.g. Closes #12 or Relates to #12"
+      description: "Link with e.g. Part of #12 or Relates to #12. Don't use Closes: that closes the parent when this issue is done"
     validations:
       required: true
 
