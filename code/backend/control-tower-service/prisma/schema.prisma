@@ -25,9 +25,10 @@ enum CustomerType {
 model TrackedOrder {
   orderId       String       @id @map("order_id")
   orderNumber   String       @unique @map("order_number")
-  customerType  CustomerType @map("customer_type")
-  currentStatus OrderStatus  @map("current_status")
-  items         TrackedOrderItem[]
+  customerType         CustomerType @map("customer_type")
+  currentStatus        OrderStatus  @map("current_status")
+  promisedDeliveryDate DateTime     @map("promised_delivery_date")
+  items                TrackedOrderItem[]
 
   @@map("tracked_order")
 }

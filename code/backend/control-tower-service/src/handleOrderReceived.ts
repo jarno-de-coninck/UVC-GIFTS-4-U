@@ -15,6 +15,8 @@ export interface OrderReceivedEvent {
     order_number: string;
     customer_type: 'B2B' | 'B2C';
     items: { order_item_id: string; sku: string }[];
+    /** ISO 8601 timestamp, for example `2026-12-02T17:00:00Z` */
+    promised_delivery_date: string;
   };
 }
 
@@ -31,6 +33,7 @@ export async function handleOrderReceived(event: OrderReceivedEvent): Promise<vo
       orderNumber: event.data.order_number,
       customerType: event.data.customer_type,
       currentStatus: 'ORDER_RECEIVED',
+      promisedDeliveryDate: new Date(event.data.promised_delivery_date),
       // Nested create: the order and its items are saved together, or not at all
       items: { create: event.data.items.map((item) => ({ id: item.order_item_id, sku: item.sku })) },
     },
