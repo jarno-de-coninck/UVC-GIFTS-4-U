@@ -1,0 +1,27 @@
+{
+  "name": "control-tower-service",
+  "version": "1.0.0",
+  "description": "Control Tower service - follows every order through the supply chain",
+  "type": "module",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "lint": "eslint ."
+  },
+  "license": "MIT",
+  "dependencies": {
+    "amqplib": "^0.10.4",
+    "dotenv": "^16.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/amqplib": "^0.10.5",
+    "@types/node": "^24.19.0",
+    "eslint": "^10.15.0",
+    "tsx": "^4.23.0",
+    "typescript": "^5.3.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}
