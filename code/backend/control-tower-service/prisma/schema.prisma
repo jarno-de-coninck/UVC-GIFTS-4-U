@@ -15,11 +15,18 @@ enum OrderStatus {
   ORDER_RECEIVED
 }
 
+/// CustomerType from products/api-message-design.md.
+enum CustomerType {
+  B2B
+  B2C
+}
+
 /// TRACKED_ORDER from the Control Tower ERD. More columns are added per acceptance criterion.
 model TrackedOrder {
-  orderId       String      @id @map("order_id")
-  orderNumber   String      @unique @map("order_number")
-  currentStatus OrderStatus @map("current_status")
+  orderId       String       @id @map("order_id")
+  orderNumber   String       @unique @map("order_number")
+  customerType  CustomerType @map("customer_type")
+  currentStatus OrderStatus  @map("current_status")
 
   @@map("tracked_order")
 }

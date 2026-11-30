@@ -13,6 +13,7 @@ export interface OrderReceivedEvent {
   data: {
     order_id: string;
     order_number: string;
+    customer_type: 'B2B' | 'B2C';
   };
 }
 
@@ -23,6 +24,11 @@ export interface OrderReceivedEvent {
  */
 export async function handleOrderReceived(event: OrderReceivedEvent): Promise<void> {
   await prisma.trackedOrder.create({
-    data: { orderId: event.data.order_id, orderNumber: event.data.order_number, currentStatus: 'ORDER_RECEIVED' },
+    data: {
+      orderId: event.data.order_id,
+      orderNumber: event.data.order_number,
+      customerType: event.data.customer_type,
+      currentStatus: 'ORDER_RECEIVED',
+    },
   });
 }
