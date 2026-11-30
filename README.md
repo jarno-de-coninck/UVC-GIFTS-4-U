@@ -51,8 +51,9 @@ CI lints, builds and tests every service on pushes to `develop` and on pull requ
 | --- | --- | --- |
 | <img src="https://github.com/jarno-de-coninck.png" width="48" alt=""> | Jarno de Coninck | [@jarno-de-coninck](https://github.com/jarno-de-coninck) |
 | <img src="https://github.com/NathanGrs00.png" width="48" alt=""> | Nathan Geers | [@NathanGrs00](https://github.com/NathanGrs00) |
-| <img src="https://github.com/ellemaj.png" width="48" alt=""> | Elmar Vloenhout | [@ellemaj](https://github.com/ellemaj) |
-| <img src="https://github.com/LyamJN.png" width="48" alt=""> | Lyam | [@LyamJN](https://github.com/LyamJN) |
+| <img src="https://github.com/ellemaj.png" width="48" alt=""> | Elmar van Loenhout | [@ellemaj](https://github.com/ellemaj) |
+| <img src="https://github.com/LyamJN.png" width="48" alt=""> | Lyam Noordijk | [@LyamJN](https://github.com/LyamJN) |
 | <img src="https://github.com/LuukMeulmeester08.png" width="48" alt=""> | Luuk Meulmeester | [@LuukMeulmeester08](https://github.com/LuukMeulmeester08) |
+| <img src="https://github.com/RenzoMoretti.png" width="48" alt=""> | Renzo Moretti | [@RenzoMoretti](https://github.com/RenzoMoretti) |
 
 Project template by [@rimmertzelle](https://github.com/rimmertzelle).
