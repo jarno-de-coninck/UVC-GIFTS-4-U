@@ -67,4 +67,12 @@ describe('partner', () => {
       prisma.partner.create({ data: { partnerId: '2e7a1d8f-3b5c-4d9e-8f1a-2b3c4d5e6f7a', name: 'TEST_PARTNER' } }),
     ).rejects.toMatchObject({ code: 'P2002' });
   });
+
+  it('contains the six partners from the shared event contract', async () => {
+    const partners = await prisma.partner.findMany({ orderBy: { name: 'asc' } });
+
+    expect(partners.map((partner) => partner.name)).toEqual([
+      'CONTROL_TOWER', 'DHL', 'HK_EXPORT', 'PRINTZ', 'WAREHOUSE', 'WEBSHOP',
+    ]);
+  });
 });
