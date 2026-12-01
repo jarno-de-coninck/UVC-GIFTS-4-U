@@ -1,6 +1,7 @@
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { defineConfig } from 'vite';
+import { svelteTesting } from '@testing-library/svelte/vite';
+import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
 	plugins: [
@@ -13,6 +14,13 @@ export default defineConfig({
 
 			// Single-page app: every route falls back to index.html, the data comes from the API in the browser
 			adapter: adapter({ fallback: 'index.html' })
-		})
-	]
+		}),
+		// svelteTesting makes Svelte 5 components mount in the browser build and cleans up after every test
+		svelteTesting()
+	],
+	test: {
+		environment: 'jsdom',
+		setupFiles: ['./tests/vitest-setup.ts'],
+		include: ['tests/**/*.test.ts']
+	}
 });
