@@ -41,6 +41,7 @@ describe('tracked_order', () => {
       orderNumber: 'G4U-2026-000123',
       customerType: 'B2C',
       currentStatus: 'ORDER_RECEIVED',
+      responsiblePartnerId: null,
     });
   });
 
@@ -51,6 +52,25 @@ describe('tracked_order', () => {
     await expect(
       prisma.trackedOrder.create({ data: { ...order, orderId: '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12' } }),
     ).rejects.toMatchObject({ code: 'P2002' });
+  });
+
+  it('links an order to its responsible partner by name', async () => {
+    await prisma.trackedOrder.create({
+      data: {
+        orderId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
+        orderNumber: 'G4U-2026-000123',
+        customerType: 'B2C',
+        currentStatus: 'ORDER_RECEIVED',
+        responsiblePartner: { connect: { name: 'DHL' } },
+      },
+    });
+
+    const saved = await prisma.trackedOrder.findUnique({
+      where: { orderId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21' },
+      include: { responsiblePartner: true },
+    });
+
+    expect(saved?.responsiblePartner?.name).toBe('DHL');
   });
 });
 
