@@ -4,6 +4,7 @@ import express from 'express';
 import cors from 'cors';
 import { carsProxy, CARS_PATHS } from './routes/cars.js';
 import { authProxy, AUTH_PATHS } from './routes/auth.js';
+import { controlTowerProxy } from './routes/controlTower.js';
 import { errorHandler } from './middleware/errorHandling.js';
 
 const PORT = process.env.PORT || 3000;
@@ -26,6 +27,7 @@ app.get('/health', (_req, res) => {
   });
 });
 
+app.use(controlTowerProxy);
 app.use(authProxy);
 app.use(carsProxy);
 
