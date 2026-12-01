@@ -1,9 +1,14 @@
-import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase } from '../helpers/testDatabase.js';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
 
-createTestDatabase('test-prisma');
+let prisma: PrismaClient;
 
-const { prisma } = await import('../../src/lib/prisma.js');
+beforeAll(async () => {
+  createTestDatabase('test-prisma');
+  const mod = await import('../../src/lib/prisma.js');
+  prisma = mod.prisma;
+});
 
 beforeEach(async () => {
   await prisma.outboxEvent.deleteMany();
