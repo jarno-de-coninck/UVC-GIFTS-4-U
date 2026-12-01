@@ -6,7 +6,7 @@
  *
  * @module tests/lib/prisma
  */
-import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { describe, it, expect, beforeEach, afterEach, afterAll } from '@jest/globals';
 import { createTestDatabase } from '../helpers/testDatabase.js';
 
 createTestDatabase('test-prisma');
@@ -50,6 +50,21 @@ describe('tracked_order', () => {
 
     await expect(
       prisma.trackedOrder.create({ data: { ...order, orderId: '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12' } }),
+    ).rejects.toMatchObject({ code: 'P2002' });
+  });
+});
+
+/** Tests for the partner table. */
+describe('partner', () => {
+  afterEach(async () => {
+    await prisma.partner.deleteMany({ where: { name: 'TEST_PARTNER' } });
+  });
+
+  it('rejects a second partner with the same name', async () => {
+    await prisma.partner.create({ data: { partnerId: '1d6f0c7e-2a4b-4c8d-9e0f-1a2b3c4d5e6f', name: 'TEST_PARTNER' } });
+
+    await expect(
+      prisma.partner.create({ data: { partnerId: '2e7a1d8f-3b5c-4d9e-8f1a-2b3c4d5e6f7a', name: 'TEST_PARTNER' } }),
     ).rejects.toMatchObject({ code: 'P2002' });
   });
 });
