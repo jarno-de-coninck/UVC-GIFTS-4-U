@@ -1,56 +1,25 @@
-# sv
+# control-tower
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+The Control Tower frontend: the page where the team follows every order through the supply chain. It is a SvelteKit (Svelte 5) single-page app that runs only in the browser and will get its data from `control-tower-service` through the API gateway. For now it shows an empty Orders page. See [products/requirements.md](../../../products/requirements.md) for the Control Tower requirements and [products/prototype.md](../../../products/prototype.md) for the design it follows.
 
-## Creating a project
+## Quick Start
 
-If you're seeing this, you've probably already done this step. Congrats!
+Needs Node.js 24.
 
-```sh
-# create a new project
-npx sv create my-app
-```
-
-To recreate this project with the same configuration:
-
-```sh
-# recreate this project
-npx sv@1.7.1 create --template minimal --types ts --install npm control-tower
-```
-
-## Adding features
-
-Add features to your project with `sv add`:
-
-```sh
-npx sv add
-```
-
-For example, to add Tailwind CSS:
-
-```sh
-npx sv add tailwindcss
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
+```bash
+npm install
 npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
 ```
 
-## Building
+Then open http://localhost:5173.
 
-To create a production version of your app:
+## Scripts
 
-```sh
-npm run build
+```bash
+npm run dev      # Start with hot reload on http://localhost:5173
+npm run build    # Build the static app into build/
+npm run preview  # Serve the build locally
+npm test         # Run the Vitest tests in tests/
+npm run lint     # Run ESLint
+npm run check    # Run svelte-check: types and Svelte warnings of every component
 ```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
