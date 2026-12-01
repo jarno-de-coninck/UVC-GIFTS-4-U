@@ -42,3 +42,12 @@ model TrackedOrderItem {
 
   @@map("tracked_order_item")
 }
+
+/// PARTNER from the Control Tower ERD: one row per company in the supply chain.
+model Partner {
+  partnerId String @id @map("partner_id")
+  /// A value of the Partner enum in products/api-message-design.md, e.g. WAREHOUSE
+  name      String @unique
+
+  @@map("partner")
+}
