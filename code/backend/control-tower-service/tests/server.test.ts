@@ -1,8 +1,8 @@
 /**
  * Unit tests for the order consumer in `server.ts`.
  *
- * `amqplib` and `handleOrderReceived` are replaced by fakes, so no RabbitMQ
- * server or database is needed. Importing
+ * `amqplib`, `handleOrderReceived` and the Express app are replaced by fakes, so no RabbitMQ
+ * server, database or open port is needed. Importing
  * `server.ts` runs its setup once against the fake. The tests simulate
  * RabbitMQ delivering a message by calling the callback registered with
  * `channel.consume`.
@@ -32,6 +32,9 @@ jest.unstable_mockModule('amqplib', () => ({ default: { connect } }));
 /** Fake handler, so these tests don't need a database. */
 const handleOrderReceived = jest.fn<(event: unknown) => Promise<void>>();
 jest.unstable_mockModule('../src/handleOrderReceived.js', () => ({ handleOrderReceived }));
+
+/** Fake app, so importing server.ts doesn't open a port. */
+jest.unstable_mockModule('../src/app.js', () => ({ app: { listen: jest.fn() } }));
 
 jest.spyOn(console, 'log').mockImplementation(() => {});
 jest.spyOn(console, 'error').mockImplementation(() => {});
