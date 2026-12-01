@@ -37,6 +37,7 @@ const event: OrderReceivedEvent = {
       { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001' },
       { order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'TSH-BLK-L-001' },
     ],
+    promised_delivery_date: '2026-12-02T17:00:00Z',
   },
 };
 
@@ -79,5 +80,13 @@ describe('handleOrderReceived', () => {
 
     expect(await prisma.trackedOrder.count()).toBe(0);
     expect(await prisma.trackedOrderItem.count()).toBe(0);
+  });
+
+  it('AC3: saves the promised delivery date of the order', async () => {
+    await handleOrderReceived(event);
+
+    expect(await prisma.trackedOrder.findUnique({ where: { orderId: event.data.order_id } })).toMatchObject({
+      promisedDeliveryDate: new Date('2026-12-02T17:00:00Z'),
+    });
   });
 });

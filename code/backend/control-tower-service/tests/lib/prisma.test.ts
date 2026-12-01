@@ -24,13 +24,14 @@ afterAll(async () => {
 
 /** Tests for saving orders in the tracked_order table. */
 describe('tracked_order', () => {
-  it('saves an order with its order number, customer type and status ORDER_RECEIVED', async () => {
+  it('saves an order with its order number, customer type, status and promised delivery date', async () => {
     await prisma.trackedOrder.create({
       data: {
         orderId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
         orderNumber: 'G4U-2026-000123',
         customerType: 'B2C',
         currentStatus: 'ORDER_RECEIVED',
+        promisedDeliveryDate: new Date('2026-12-02T17:00:00Z'),
       },
     });
 
@@ -41,11 +42,17 @@ describe('tracked_order', () => {
       orderNumber: 'G4U-2026-000123',
       customerType: 'B2C',
       currentStatus: 'ORDER_RECEIVED',
+      promisedDeliveryDate: new Date('2026-12-02T17:00:00Z'),
     });
   });
 
   it('rejects a second order with the same order number', async () => {
-    const order = { orderNumber: 'G4U-2026-000123', customerType: 'B2C', currentStatus: 'ORDER_RECEIVED' } as const;
+    const order = {
+      orderNumber: 'G4U-2026-000123',
+      customerType: 'B2C',
+      currentStatus: 'ORDER_RECEIVED',
+      promisedDeliveryDate: new Date('2026-12-02T17:00:00Z'),
+    } as const;
     await prisma.trackedOrder.create({ data: { ...order, orderId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21' } });
 
     await expect(
