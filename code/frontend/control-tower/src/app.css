@@ -1,0 +1,24 @@
+:root {
+  --ink: #111;
+  --page: #f4f4f0;
+  --yellow: #ffe600;
+  --blue: #00aeef;
+  --magenta: #ec008c;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.5 'IBM Plex Sans', sans-serif;
+}
+
+h1 {
+  margin: 0 0 16px;
+  font: 400 34px/1.2 'Archivo Black', sans-serif;
+}
+
+.material-icons {
+  font-size: 18px;
+  vertical-align: middle;
+}
