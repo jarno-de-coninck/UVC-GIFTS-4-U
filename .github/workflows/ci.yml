@@ -80,3 +80,34 @@ jobs:
           else
             npx jest
           fi
+
+  control-tower-frontend:
+    runs-on: ubuntu-latest
+    name: control-tower-frontend
+    defaults:
+      run:
+        working-directory: code/frontend/control-tower
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: code/frontend/control-tower/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # svelte-check: types and Svelte 5 warnings of every component
+      - name: Check
+        run: npm run check
+
+      - name: Run Vitest tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
