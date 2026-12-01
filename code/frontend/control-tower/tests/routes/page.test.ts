@@ -9,9 +9,9 @@ import Page from '../../src/routes/+page.svelte';
 
 /** Tests for the overview page. */
 describe('overview page', () => {
-	it('shows the Orders heading', () => {
-		render(Page);
+  it('shows the Orders heading', () => {
+    render(Page);
 
-		expect(screen.getByRole('heading', { name: 'Orders' })).toBeInTheDocument();
-	});
+    expect(screen.getByRole('heading', { name: 'Orders' })).toBeInTheDocument();
+  });
 });
