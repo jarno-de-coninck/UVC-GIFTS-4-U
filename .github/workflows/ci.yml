@@ -102,6 +102,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Lint
+        run: npm run lint
+
       # svelte-check: types and Svelte 5 warnings of every component
       - name: Check
         run: npm run check
