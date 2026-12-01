@@ -9,6 +9,7 @@
 import 'dotenv/config';
 import amqp from 'amqplib';
 import { handleOrderReceived } from './handleOrderReceived.js';
+import { app } from './app.js';
 
 /** Fanout exchange the webshop publishes orders to. */
 const ORDERS_EXCHANGE = 'orders';
@@ -36,3 +37,6 @@ await channel.consume(ORDERS_QUEUE, async (msg) => {
   }
 });
 console.log(`Waiting for orders on queue "${ORDERS_QUEUE}"`);
+
+const PORT = process.env.PORT || 4007;
+app.listen(PORT, () => console.log(`Control Tower API running at http://localhost:${PORT}`));
