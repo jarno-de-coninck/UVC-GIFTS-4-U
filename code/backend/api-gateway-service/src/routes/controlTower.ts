@@ -3,11 +3,13 @@ import type { ServerResponse } from 'http';
 
 const target = process.env.CONTROL_TOWER_SERVICE_URL || 'http://localhost:4007';
 
+export const CONTROL_TOWER_PATHS = ['/api/control-tower'];
+
 /** Everything under /api/control-tower goes to the Control Tower, without that prefix (products/api-specification.md). */
 export const controlTowerProxy = createProxyMiddleware({
   target,
   changeOrigin: true,
-  pathFilter: '/api/control-tower',
+  pathFilter: CONTROL_TOWER_PATHS,
   pathRewrite: { '^/api/control-tower': '' },
   on: {
     // express.json() already read the body; send it again, or PATCH requests arrive empty
