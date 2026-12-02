@@ -1,0 +1,18 @@
+/**
+ * Express app for the control-tower-service (products/api-specification.md, Control Tower).
+ *
+ * Kept separate from `server.ts` so tests can import the app without connecting to RabbitMQ or opening a port.
+ *
+ * @module app
+ */
+import express from 'express';
+
+/** The configured Express app with all routes mounted. */
+export const app = express();
+
+app.use(express.json());
+
+/** `GET /health` - liveness check used to see if the service is up. */
+app.get('/health', (_req, res) => {
+  res.json({ status: 'ok', service: 'control-tower-service' });
+});

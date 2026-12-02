@@ -8,6 +8,7 @@ The service for Hong Kong Novelty Goods, the supplier that restocks the warehous
 
 - Node.js 24 (current LTS)
 - npm
+- RabbitMQ, for example `docker compose up rabbitmq` in `code/backend`. The service also starts without it, see [Startup and RabbitMQ](#startup-and-rabbitmq)
 
 ### Installation
 
@@ -45,9 +46,14 @@ The `Dockerfile` is a multi-stage build on `node:24-bookworm-slim`, the same as 
 ```text
 src/
 ├── app.ts                  # Express app with /health, kept separate so tests can import it
-└── server.ts               # Loads .env and starts the HTTP server
+├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ
+└── lib/
+    ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
+    └── rabbitmq.ts             # The shared connection instance
 tests/
-└── app.test.ts             # Jest + supertest tests for the app
+├── app.test.ts             # Jest + supertest tests for the app
+└── lib/
+    └── RabbitMQConnection.test.ts  # Retry and reconnect tests with a fake broker
 
 tsconfig.json               # TypeScript config (ESM, NodeNext, src/ → dist/)
 jest.config.js              # Jest config for ESM + TypeScript
@@ -65,11 +71,23 @@ HK only talks to other services through its own API and RabbitMQ. It has no HTTP
 
 ---
 
+## Startup and RabbitMQ
+
+HK starts without any other service running (US-HK-12). The HTTP server starts first, then the service connects to RabbitMQ in the background:
+
+- When RabbitMQ is not reachable yet, HK does not crash but retries with a growing wait: 1s, 2s, 4s, ... up to 30s between attempts.
+- When an open connection is lost, HK starts reconnecting the same way.
+- `/health` keeps responding the whole time and shows the connection in `broker`.
+
+RabbitMQ can take around 30 seconds to start, so a few failed attempts in the log right after `docker compose up` are normal.
+
+---
+
 ## Endpoints
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/health` | Returns `200` with `{ "status": "ok", "service": "hk-export-service", "environment": "development" }` |
+| `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "hk-export-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while HK is (re)connecting to RabbitMQ |
 
 ---
 
@@ -83,6 +101,7 @@ cp .env.example .env
 
 | Variable | Description | Default if unset |
 | --- | --- | --- |
+| `RABBITMQ_URL` | AMQP URL of the message broker | `amqp://guest:guest@localhost:5672` |
 | `PORT` | Port the service listens on | `4006` |
 | `NODE_ENV` | Runtime environment | `development` |
 

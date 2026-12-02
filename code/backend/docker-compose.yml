@@ -68,8 +68,12 @@ services:
   warehouse-service:
     build: ./warehouse-service
     environment:
+      DATABASE_URL: file:/data/database.sqlite
       PORT: 4003
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      SEED_DATABASE: "true"
+    volumes:
+      - warehouse-data:/data
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -90,3 +94,4 @@ services:
 volumes:
   car-data:
   auth-data:
+  warehouse-data:
