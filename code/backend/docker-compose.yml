@@ -83,8 +83,11 @@ services:
   hk-export-service:
     build: ./hk-export-service
     environment:
+      DATABASE_URL: file:/data/database.sqlite
       PORT: 4006
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    volumes:
+      - hk-export-data:/data
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -95,3 +98,4 @@ volumes:
   car-data:
   auth-data:
   warehouse-data:
+  hk-export-data:
