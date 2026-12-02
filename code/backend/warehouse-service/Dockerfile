@@ -11,9 +11,10 @@ COPY tsconfig.json ./
 COPY src/ ./src/
 RUN npm run build
 
-# Keep prisma CLI at runtime so entrypoint.sh can run `prisma migrate deploy`
+# Keep prisma CLI (for migrate deploy) and tsx (for optional seed) at runtime
 RUN npm prune --omit=dev --ignore-scripts && npm install --no-save --ignore-scripts \
-    prisma@$(node -p "require('./package-lock.json').packages['node_modules/prisma'].version")
+    prisma@$(node -p "require('./package-lock.json').packages['node_modules/prisma'].version") \
+    tsx@$(node -p "require('./package-lock.json').packages['node_modules/tsx'].version")
 
 FROM node:24-bookworm-slim
 
@@ -24,6 +25,8 @@ COPY --from=build /app/package.json /app/prisma.config.ts ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/dist ./dist
+# prisma/seed.ts imports the generated Prisma client source
+COPY --from=build /app/src/generated ./src/generated
 COPY entrypoint.sh ./
 RUN chmod +x entrypoint.sh && mkdir -p /data
 
