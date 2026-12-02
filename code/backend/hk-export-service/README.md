@@ -50,6 +50,17 @@ On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server s
 src/
 ├── app.ts                  # Express app with /health, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ
+├── lib/
+│   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
+│   └── rabbitmq.ts             # The shared connection instance, declares the topology on connect
+└── messaging/
+    └── topology.ts         # All exchange, queue and routing key names, and declareTopology()
+tests/
+├── app.test.ts             # Jest + supertest tests for the app
+├── lib/
+│   └── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
+└── messaging/
+    └── topology.test.ts    # Declare tests with a mocked channel
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
 └── lib/
     ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
@@ -83,6 +94,17 @@ This service uses native ESM, so relative imports end in `.js` (TypeScript resol
 
 HK only talks to other services through its own API and RabbitMQ. It has no HTTP client and never calls another service directly (US-HK-14). This keeps HK independent: it starts and keeps working when the warehouse, PRINTZ or DHL is down.
 
+### RabbitMQ topology
+
+Following the RabbitMQ setup in the API Message Design ([products/api-message-design.md](../../../products/api-message-design.md#rabbitmq-setup)), all services share one `topic` exchange, `gifts4u.events`, with the `event_type` as routing key. Every service declares its own queues and only binds the messages it needs. All names live in [src/messaging/topology.ts](src/messaging/topology.ts).
+
+| Direction | Routing key | Queue |
+| --- | --- | --- |
+| Receives from the warehouse | `restock.ordered` | `hk-export.restock-orders` (durable) |
+| Publishes | `restock.confirmed`, `restock.dispatched`, `restock.delayed`, `transport.requested` | None: each receiving service declares its own queue |
+
+HK declares the exchange, its queue and the binding after every (re)connect. Declaring is safe to repeat: it only creates what is missing, so the topology comes back after RabbitMQ restarts without its data.
+
 ---
 
 ## Startup and RabbitMQ
@@ -91,6 +113,7 @@ HK starts without any other service running (US-HK-12). The HTTP server starts f
 
 - When RabbitMQ is not reachable yet, HK does not crash but retries with a growing wait: 1s, 2s, 4s, ... up to 30s between attempts.
 - When an open connection is lost, HK starts reconnecting the same way.
+- After connecting, HK declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)). If that fails, the attempt counts as failed and HK retries.
 - `/health` keeps responding the whole time and shows the connection in `broker`.
 
 RabbitMQ can take around 30 seconds to start, so a few failed attempts in the log right after `docker compose up` are normal.
