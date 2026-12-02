@@ -2,8 +2,6 @@
 
 The service for Hong Kong Novelty Goods, the supplier that restocks the warehouse. It will receive restock orders, confirm them with an expected delivery date and dispatch them. See the HK Export section of [products/api-specification.md](../../../products/api-specification.md) for the planned endpoints and events.
 
-> For now the service only has a health endpoint. RabbitMQ, the database and Docker are added in later issues.
-
 ## Quick Start
 
 ### Prerequisites
