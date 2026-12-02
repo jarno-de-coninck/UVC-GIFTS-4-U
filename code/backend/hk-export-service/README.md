@@ -16,7 +16,8 @@ The service for Hong Kong Novelty Goods, the supplier that restocks the warehous
 # Create your local environment file
 cp .env.example .env
 
-npm install
+npm install            # also generates the Prisma client
+npm run prisma:migrate # creates data/database.sqlite with the tables
 npm run dev
 ```
 
@@ -39,6 +40,8 @@ docker compose up --build hk-export-service
 
 The `Dockerfile` is a multi-stage build on `node:24-bookworm-slim`, the same as the other services; the final image only contains the compiled `dist/` and production `node_modules`. In Docker Compose, `RABBITMQ_URL` points to the `rabbitmq` service name instead of `localhost`, because inside a container `localhost` is the container itself.
 
+On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server starts. The database lives in the named volume `hk-export-data`, so it survives restarts; `docker compose down -v` removes it.
+
 ---
 
 ## Project Structure
@@ -58,7 +61,25 @@ tests/
 │   └── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 └── messaging/
     └── topology.test.ts    # Declare tests with a mocked channel
+├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
+└── lib/
+    ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
+    ├── rabbitmq.ts             # The shared connection instance
+    └── prisma.ts               # The shared Prisma client for the HK database
+prisma/
+├── schema.prisma           # Database models, see "Database" below
+└── migrations/             # SQL migrations, applied with prisma migrate
+tests/
+├── app.test.ts             # Jest + supertest tests for the app
+├── helpers/
+│   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
+└── lib/
+    ├── RabbitMQConnection.test.ts  # Retry and reconnect tests with a fake broker
+    └── prisma.test.ts      # Tests that the migrations create the tables from the HK ERD
 
+data/                       # Local SQLite databases (git-ignored)
+entrypoint.sh               # Docker start: runs the migrations, then the server
+prisma.config.ts            # Prisma config: schema, migrations and DATABASE_URL
 tsconfig.json               # TypeScript config (ESM, NodeNext, src/ → dist/)
 jest.config.js              # Jest config for ESM + TypeScript
 eslint.config.js            # ESLint config, identical in every service
@@ -99,6 +120,22 @@ RabbitMQ can take around 30 seconds to start, so a few failed attempts in the lo
 
 ---
 
+## Database
+
+HK has its own SQLite database (US-HK-13), managed with Prisma. No other service connects to it: they get HK's data through its API and events. The tables follow the HK ERD ([products/erd.md](../../../products/erd.md)):
+
+| Table | Contents |
+| --- | --- |
+| `supplier_restock_order` | Restock orders received from the warehouse. `restock_order_id` comes from the `restock.ordered` event, so the same order can't be stored twice |
+| `dispatch_exception` | Simulated dispatch delays per restock order, with the reason, problem dimension and revised delivery date |
+| `outbox_event` | Events waiting to be published to RabbitMQ (outbox pattern), so none are lost when the broker is down |
+
+A restock order is `CONFIRMED` as soon as it arrives, then `PARTIALLY_DISPATCHED` or `DISPATCHED`. A delay is not a status but a `dispatch_exception` row, because a delayed order can still be dispatched.
+
+After changing `prisma/schema.prisma`, create a new migration with `npm run prisma:migrate -- --name <short-description>`.
+
+---
+
 ## Endpoints
 
 | Method | Path | Description |
@@ -117,6 +154,7 @@ cp .env.example .env
 
 | Variable | Description | Default if unset |
 | --- | --- | --- |
+| `DATABASE_URL` | The HK SQLite database. The only database HK connects to | `file:./data/database.sqlite` |
 | `RABBITMQ_URL` | AMQP URL of the message broker | `amqp://guest:guest@localhost:5672` |
 | `PORT` | Port the service listens on | `4006` |
 | `NODE_ENV` | Runtime environment | `development` |
@@ -134,6 +172,9 @@ npm start             # Run compiled build
 npm run type-check    # TypeScript check of src/ and tests/ without building
 npm test              # Run the Jest tests
 npm run lint          # Run ESLint
+npm run prisma:migrate   # Apply migrations, or create one after a schema change
+npm run prisma:generate  # Regenerate the Prisma client
+npm run prisma:studio    # Browse the database in the browser
 ```
 
 ---
