@@ -9,12 +9,36 @@ describe('StockTable', () => {
     expect(screen.getByText('No stock items loaded yet.')).toBeInTheDocument();
   });
 
-  it('renders stock rows with calculated availability and status badges', () => {
+  it('renders stock rows using the API fields and status badges', () => {
     render(StockTable, {
       items: [
-        { sku: 'TSH-001', name: 'White T-Shirt', quantity: 100, reserved: 10, reorderPoint: 30 },
-        { sku: 'MUG-001', name: 'Ceramic Mug', quantity: 25, reserved: 10, reorderPoint: 20 },
-        { sku: 'DUV-001', name: 'Duvet Cover', quantity: 5, reserved: 5, reorderPoint: 10 }
+        {
+          sku: 'TSH-001',
+          product_name: 'White T-Shirt',
+          quantity_on_hand: 100,
+          quantity_reserved: 10,
+          quantity_available: 90,
+          reorder_point: 30,
+          is_below_reorder_point: false
+        },
+        {
+          sku: 'MUG-001',
+          product_name: 'Ceramic Mug',
+          quantity_on_hand: 25,
+          quantity_reserved: 10,
+          quantity_available: 15,
+          reorder_point: 20,
+          is_below_reorder_point: true
+        },
+        {
+          sku: 'DUV-001',
+          product_name: 'Duvet Cover',
+          quantity_on_hand: 5,
+          quantity_reserved: 5,
+          quantity_available: 0,
+          reorder_point: 10,
+          is_below_reorder_point: true
+        }
       ]
     });
 

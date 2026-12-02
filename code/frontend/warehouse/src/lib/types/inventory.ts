@@ -1,29 +1,29 @@
 export type StockStatus = 'ok' | 'low' | 'out';
 
+/**
+ * Matches the `InventoryItem` resource returned by `GET /inventory`
+ * in `products/api-specification.md`.
+ */
 export interface InventoryItem {
   sku: string;
-  name: string;
-  quantity: number;
-  reserved: number;
-  reorderPoint: number;
+  product_name: string;
+  quantity_on_hand: number;
+  quantity_reserved: number;
+  quantity_available: number;
+  reorder_point: number;
+  is_below_reorder_point: boolean;
 }
 
 /**
- * Returns the number of unreserved units available to allocate.
+ * Derives the display badge status from the API's availability and reorder flag.
  */
-export function getAvailableQuantity(item: Pick<InventoryItem, 'quantity' | 'reserved'>): number {
-  return Math.max(0, item.quantity - item.reserved);
-}
-
-/**
- * Derives the display status for a SKU based on available stock vs. reorder point.
- */
-export function getStockStatus(item: Pick<InventoryItem, 'quantity' | 'reserved' | 'reorderPoint'>): StockStatus {
-  const available = getAvailableQuantity(item);
-  if (available === 0) {
+export function getStockStatus(
+  item: Pick<InventoryItem, 'quantity_available' | 'is_below_reorder_point'>
+): StockStatus {
+  if (item.quantity_available <= 0) {
     return 'out';
   }
-  if (available < item.reorderPoint) {
+  if (item.is_below_reorder_point) {
     return 'low';
   }
   return 'ok';

@@ -10,7 +10,15 @@ describe('warehouseApi', () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => [
-        { sku: 'TSH-001', name: 'T-Shirt', quantity: 50, reserved: 5, reorderPoint: 20 }
+        {
+          sku: 'TSH-001',
+          product_name: 'T-Shirt',
+          quantity_on_hand: 50,
+          quantity_reserved: 5,
+          quantity_available: 45,
+          reorder_point: 20,
+          is_below_reorder_point: false
+        }
       ]
     });
 

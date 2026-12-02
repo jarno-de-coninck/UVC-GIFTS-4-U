@@ -1,6 +1,6 @@
 <script lang="ts">
   import StatusBadge from '../atoms/StatusBadge.svelte';
-  import { getAvailableQuantity, getStockStatus, type InventoryItem } from '#lib/types/inventory.js';
+  import { getStockStatus, type InventoryItem } from '#lib/types/inventory.js';
 
   interface Props {
     item: InventoryItem;
@@ -8,17 +8,16 @@
 
   let { item }: Props = $props();
 
-  const available = $derived(getAvailableQuantity(item));
   const status = $derived(getStockStatus(item));
 </script>
 
 <tr class="row row-{status}">
   <td class="sku">{item.sku}</td>
-  <td class="name">{item.name}</td>
-  <td class="num">{item.quantity}</td>
-  <td class="num muted">{item.reserved}</td>
-  <td class="num strong">{available}</td>
-  <td class="num muted">{item.reorderPoint}</td>
+  <td class="name">{item.product_name}</td>
+  <td class="num">{item.quantity_on_hand}</td>
+  <td class="num muted">{item.quantity_reserved}</td>
+  <td class="num strong">{item.quantity_available}</td>
+  <td class="num muted">{item.reorder_point}</td>
   <td><StatusBadge {status} /></td>
 </tr>
 
