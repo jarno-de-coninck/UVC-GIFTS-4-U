@@ -50,22 +50,15 @@ On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server s
 src/
 ├── app.ts                  # Express app with /health, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ
+├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
-│   └── rabbitmq.ts             # The shared connection instance, declares the topology on connect
+│   ├── rabbitmq.ts             # The shared connection instance, declares the topology on connect
+│   └── prisma.ts               # The shared Prisma client for the HK database
 └── messaging/
-    └── topology.ts         # All exchange, queue and routing key names, and declareTopology()
-tests/
-├── app.test.ts             # Jest + supertest tests for the app
-├── lib/
-│   └── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
-└── messaging/
-    └── topology.test.ts    # Declare tests with a mocked channel
-├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
-└── lib/
-    ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
-    ├── rabbitmq.ts             # The shared connection instance
-    └── prisma.ts               # The shared Prisma client for the HK database
+    ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
+    ├── schemas.ts          # zod schemas of the events HK publishes (the shared event contract)
+    └── EventPublisher.ts   # Validates every event against the schemas before sending it
 prisma/
 ├── schema.prisma           # Database models, see "Database" below
 └── migrations/             # SQL migrations, applied with prisma migrate
@@ -73,9 +66,14 @@ tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── helpers/
 │   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
-└── lib/
-    ├── RabbitMQConnection.test.ts  # Retry and reconnect tests with a fake broker
-    └── prisma.test.ts      # Tests that the migrations create the tables from the HK ERD
+├── lib/
+│   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
+│   └── prisma.test.ts      # Tests that the migrations create the tables from the HK ERD
+└── messaging/
+    ├── fixtures.ts         # A valid example of every HK event
+    ├── topology.test.ts    # Declare tests with a mocked channel
+    ├── schemas.test.ts     # Valid events pass, missing or wrong fields fail
+    └── EventPublisher.test.ts  # Invalid events are logged and not sent
 
 data/                       # Local SQLite databases (git-ignored)
 entrypoint.sh               # Docker start: runs the migrations, then the server
@@ -104,6 +102,22 @@ Following the RabbitMQ setup in the API Message Design ([products/api-message-de
 | Publishes | `restock.confirmed`, `restock.dispatched`, `restock.delayed`, `transport.requested` | None: each receiving service declares its own queue |
 
 HK declares the exchange, its queue and the binding after every (re)connect. Declaring is safe to repeat: it only creates what is missing, so the topology comes back after RabbitMQ restarts without its data.
+
+### Event contract
+
+Every event HK publishes is checked against the shared event contract from the API Message Design before it is sent (US-HK-14 AC2). The contract is written as [zod](https://zod.dev) schemas in [src/messaging/schemas.ts](src/messaging/schemas.ts): the envelope (`event_id`, `event_type`, `event_version`, `occurred_at`, `producer`, `correlation_id`, `causation_id`, `data`) and the `data` of each HK event.
+
+Where the design fixes a value for HK, the schemas check it too: `producer` is `HK_EXPORT`, a delay is a `DISPATCH_DELAY` with a `revised_date`, transport is always `SUPPLIER_TO_WAREHOUSE` for a `RESTOCK_ORDER`, and `correlation_id` is the restock order the event is about.
+
+`EventPublisher.publish()` sends a valid event to `gifts4u.events` with its `event_type` as routing key. An invalid event is not published; HK logs it with every field that is wrong:
+
+```text
+Not publishing restock.delayed: it does not match the event contract
+✖ Invalid input: expected "HK_EXPORT"
+  → at producer
+```
+
+When the API Message Design changes, update the schemas and the examples in `tests/messaging/fixtures.ts` together.
 
 ---
 
