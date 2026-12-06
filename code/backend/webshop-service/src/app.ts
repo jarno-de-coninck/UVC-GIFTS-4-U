@@ -9,6 +9,7 @@
 import express from 'express';
 import cors from 'cors';
 import { ordersRouter } from './routes/orders.js';
+import { productsRouter } from './routes/products.js';
 
 /** The configured Express app with all routes mounted. */
 export const app = express();
@@ -22,3 +23,4 @@ app.get('/health', (_req, res) => {
 });
 
 app.use('/orders', ordersRouter);
+app.use('/products', productsRouter);

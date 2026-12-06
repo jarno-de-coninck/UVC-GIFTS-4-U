@@ -89,7 +89,7 @@
                 <StockStatus {product} />
               </div>
               <div class="product-bottom">
-                <p class="price">{formatPrice(product.price)}</p>
+                <p class="price">{formatPrice(product.unit_price)}</p>
                 <span class="view-label">GIFTS-4-U</span>
               </div>
             </div>

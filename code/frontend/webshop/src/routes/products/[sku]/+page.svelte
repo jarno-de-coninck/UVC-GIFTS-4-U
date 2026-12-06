@@ -50,7 +50,7 @@
       <div class="detail-info">
         <p class="sku">{product.sku}</p>
         <h1>{product.name}</h1>
-        <p class="price">{formatPrice(product.price)}</p>
+        <p class="price">{formatPrice(product.unit_price)}</p>
         <div class="detail-stock">
           <StockStatus {product} showDelivery />
         </div>

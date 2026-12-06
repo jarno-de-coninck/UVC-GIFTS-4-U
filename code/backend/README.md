@@ -6,10 +6,10 @@ The backend of the GIFTS-4-U supply chain platform: one microservice per partner
 
 | Service | Port | Status | Description |
 | --- | --- | --- | --- |
-| [api-gateway-service](api-gateway-service/) | 3000 | From the starter | Single entry point. Proxies `/cars` to `car-service` and `/auth` to `auth-service`. See [api-gateway-service/README.md](api-gateway-service/README.md) |
+| [api-gateway-service](api-gateway-service/) | 3000 | From the starter | Single entry point. Proxies `/cars` to `car-service`, `/auth` to `auth-service` and `/api/webshop` to `webshop-service`. See [api-gateway-service/README.md](api-gateway-service/README.md) |
 | [car-service](car-service/) | 4000 | From the starter | Example Express + Prisma/SQLite API with `GET /cars`. See [car-service/README.md](car-service/README.md) |
 | [auth-service](auth-service/) | 4001 | From the starter | JWT auth API: register, login and me. See [auth-service/README.md](auth-service/README.md) |
-| [webshop-service](webshop-service/) | 4002 | Proof of concept | `POST /orders` publishes the order to the `orders` exchange in RabbitMQ |
+| [webshop-service](webshop-service/) | 4002 | Proof of concept | `POST /orders` publishes the order to the `orders` exchange in RabbitMQ; `GET /products` and `GET /products/{sku}` return the catalogue with stock status and expected delivery time (in-memory catalogue, reachable through the gateway as `/api/webshop/products`) |
 | [warehouse-service](warehouse-service/) | 4003 | Proof of concept | Consumes orders from the `orders` exchange (queue `warehouse.orders`) |
 | [control-tower-service](control-tower-service/) | | In progress | Saves orders from the `orders` exchange (queue `control-tower.orders`) |
 | [printz-service](printz-service/) | | Not started | Print jobs at PRINTZ |
@@ -38,7 +38,8 @@ This starts RabbitMQ and all services in [docker-compose.yml](docker-compose.yml
 | URL | What |
 | --- | --- |
 | `http://localhost:3000` | API gateway, try `GET /cars` or `POST /auth/register` |
-| `http://localhost:4002` | Webshop service, try `POST /orders` |
+| `http://localhost:3000/api/webshop/products` | Product catalogue through the gateway |
+| `http://localhost:4002` | Webshop service, try `POST /orders` or `GET /products` |
 | `http://localhost:15672` | RabbitMQ management UI (`guest` / `guest`) |
 
 Every service also has a `GET /health` endpoint.

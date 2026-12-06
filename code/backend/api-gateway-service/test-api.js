@@ -4,7 +4,7 @@
  * API GATEWAY SMOKE TEST
  *
  * Run the gateway first: npm run dev
- * Make sure car-service (port 4000) and auth-service (port 4001) are also running.
+ * Make sure car-service (port 4000), auth-service (port 4001) and webshop-service (port 4002) are also running.
  * Then run: npm run test:api
  *
  * Targets http://localhost:$PORT (default 3000), or BASE_URL if set.
@@ -42,6 +42,8 @@ const tests = [
   },
   { name: 'POST /auth/login with the same credentials', expect: 200, fn: () => request('POST', '/auth/login', { body: { email, password } }) },
   { name: 'GET /auth/me with token', expect: 200, fn: () => request('GET', '/auth/me', { token }) },
+  { name: 'GET /api/webshop/products -> webshop-service (prefix is stripped)', expect: 200, fn: () => request('GET', '/api/webshop/products') },
+  { name: 'GET /api/webshop/products/NOPE-999 -> 404 from webshop-service', expect: 404, fn: () => request('GET', '/api/webshop/products/NOPE-999') },
   { name: 'Unknown route', expect: 404, fn: () => request('GET', '/does-not-exist') },
 ];
 

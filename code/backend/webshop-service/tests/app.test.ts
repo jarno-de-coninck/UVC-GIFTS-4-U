@@ -19,3 +19,37 @@ describe('GET /health', () => {
     expect(res.body).toMatchObject({ status: 'ok', service: 'webshop-service' });
   });
 });
+
+/** The real catalogue, without mocks: the route, service and repository work together. */
+describe('GET /products (integration)', () => {
+  it('lists the six products with stock status and delivery time', async () => {
+    const res = await request(app).get('/products');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(6);
+    expect(res.body[0]).toEqual(
+      expect.objectContaining({
+        sku: expect.any(String),
+        name: expect.any(String),
+        unit_price: expect.any(Number),
+        stock_level: expect.any(Number),
+        in_stock: expect.any(Boolean),
+        expected_delivery_days: expect.any(Number),
+      }),
+    );
+  });
+
+  it('returns one product by SKU', async () => {
+    const res = await request(app).get('/products/MUG-001');
+
+    expect(res.status).toBe(200);
+    expect(res.body.sku).toBe('MUG-001');
+  });
+
+  it('returns 404 for an unknown SKU', async () => {
+    const res = await request(app).get('/products/NOPE-999');
+
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
+  });
+});

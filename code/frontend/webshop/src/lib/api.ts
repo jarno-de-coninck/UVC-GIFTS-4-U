@@ -2,7 +2,8 @@
 export type Product = {
   sku: string;
   name: string;
-  price: number;
+  description: string;
+  unit_price: number;
   stock_level: number;
   in_stock: boolean;
   /** 6 when in stock, longer when out of stock. */

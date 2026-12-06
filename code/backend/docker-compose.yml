@@ -48,9 +48,11 @@ services:
       # Service names resolve on the compose network; localhost would point at the gateway container itself
       CAR_SERVICE_URL: http://car-service:4000
       AUTH_SERVICE_URL: http://auth-service:4001
+      WEBSHOP_SERVICE_URL: http://webshop-service:4002
     depends_on:
       - car-service
       - auth-service
+      - webshop-service
     ports:
       - "3000:3000"
 

@@ -13,7 +13,10 @@ import request from 'supertest';
 const placedOrder = { id: '123', product: 'Printed mug', quantity: 2, createdAt: '2026-11-18T12:00:00.000Z' };
 /** Fake order service, standing in for the real one in `services/index.ts`. */
 const orderService = { placeOrder: jest.fn(() => placedOrder) };
-jest.unstable_mockModule('../../src/services/index.js', () => ({ orderService }));
+jest.unstable_mockModule('../../src/services/index.js', () => ({
+  orderService,
+  productService: { listProducts: jest.fn(), getProduct: jest.fn() },
+}));
 
 // ESM mocks only apply to modules imported after the mock is registered
 const { app } = await import('../../src/app.js');
