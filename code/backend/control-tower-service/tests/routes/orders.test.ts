@@ -66,7 +66,7 @@ describe('GET /orders', () => {
       ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'),
       items: [
         { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001' },
-        { order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'MUG-001' },
+        { order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'MUG-WHT-330ML-001' },
       ],
     });
 
@@ -77,7 +77,7 @@ describe('GET /orders', () => {
       expect.objectContaining({ order_number: 'G4U-2026-000123', skus: [] }),
       expect.objectContaining({
         order_number: 'G4U-2026-000124',
-        skus: expect.arrayContaining(['TSH-WHT-M-001', 'MUG-001']),
+        skus: expect.arrayContaining(['TSH-WHT-M-001', 'MUG-WHT-330ML-001']),
       }),
     ]);
   });

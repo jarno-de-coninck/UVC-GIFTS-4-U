@@ -29,9 +29,9 @@ describe('OrdersTable', () => {
   });
 
   it('AC3: shows every SKU of the order', () => {
-    render(OrdersTable, { props: { orders: [order({ skus: ['TSH-WHT-M-001', 'MUG-001'] })] } });
+    render(OrdersTable, { props: { orders: [order({ skus: ['TSH-WHT-M-001', 'MUG-WHT-330ML-001'] })] } });
 
     expect(screen.getByRole('columnheader', { name: 'SKU' })).toBeInTheDocument();
-    expect(screen.getByText('TSH-WHT-M-001, MUG-001')).toBeInTheDocument();
+    expect(screen.getByText('TSH-WHT-M-001, MUG-WHT-330ML-001')).toBeInTheDocument();
   });
 });

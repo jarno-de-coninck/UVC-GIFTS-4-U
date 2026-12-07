@@ -54,7 +54,7 @@ describe('handleEvent', () => {
   });
 
   it('AC5: saves an event that is not about a known order without an order', async () => {
-    const data = { restock_order_id: '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', sku: 'MUG-001' };
+    const data = { restock_order_id: '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', sku: 'MUG-WHT-330ML-001' };
     const event = envelope('restock.ordered', data, 'WAREHOUSE', data.restock_order_id);
 
     await handleEvent(event);
