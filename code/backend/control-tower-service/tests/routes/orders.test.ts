@@ -8,8 +8,7 @@
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
 import { createTestDatabase } from '../helpers/testDatabase.js';
-// Type-only import: it is removed when compiled, so it doesn't load the Prisma client before the test database exists
-import type { OrderReceivedEvent } from '../../src/handleOrderReceived.js';
+import type { OrderReceived } from '../../src/events.js';
 
 createTestDatabase('test-orders-api');
 
@@ -18,15 +17,13 @@ const { prisma } = await import('../../src/lib/prisma.js');
 const { handleOrderReceived } = await import('../../src/handleOrderReceived.js');
 const { app } = await import('../../src/app.js');
 
-/** An order.received event as described in products/api-message-design.md, with its own id and order number. */
-const orderReceived = (orderId: string, orderNumber: string): OrderReceivedEvent => ({
-  data: {
-    order_id: orderId,
-    order_number: orderNumber,
-    customer_type: 'B2C',
-    items: [],
-    promised_delivery_date: '2026-12-02T17:00:00Z',
-  },
+/** The data of an order.received event as described in products/api-message-design.md, with its own id and order number. */
+const orderReceived = (orderId: string, orderNumber: string): OrderReceived => ({
+  order_id: orderId,
+  order_number: orderNumber,
+  customer_type: 'B2C',
+  items: [],
+  promised_delivery_date: '2026-12-02T17:00:00Z',
 });
 
 beforeEach(async () => {
