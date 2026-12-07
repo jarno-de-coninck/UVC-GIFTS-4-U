@@ -6,8 +6,7 @@ The backend of the GIFTS-4-U supply chain platform: one microservice per partner
 
 | Service | Port | Status | Description |
 | --- | --- | --- | --- |
-| [api-gateway-service](api-gateway-service/) | 3000 | From the starter | Single entry point. Proxies `/cars` to `car-service`, `/auth` to `auth-service` and `/api/webshop` to `webshop-service`. See [api-gateway-service/README.md](api-gateway-service/README.md) |
-| [api-gateway-service](api-gateway-service/) | 3000 | From the starter | Single entry point. Proxies `/cars` to `car-service`, `/auth` to `auth-service` and `/api/control-tower` to `control-tower-service`. See [api-gateway-service/README.md](api-gateway-service/README.md) |
+| [api-gateway-service](api-gateway-service/) | 3000 | From the starter | Single entry point. Proxies `/cars` to `car-service`, `/auth` to `auth-service`, `/api/webshop` to `webshop-service` and `/api/control-tower` to `control-tower-service`. See [api-gateway-service/README.md](api-gateway-service/README.md) |
 | [car-service](car-service/) | 4000 | From the starter | Example Express + Prisma/SQLite API with `GET /cars`. See [car-service/README.md](car-service/README.md) |
 | [auth-service](auth-service/) | 4001 | From the starter | JWT auth API: register, login and me. See [auth-service/README.md](auth-service/README.md) |
 | [webshop-service](webshop-service/) | 4002 | Proof of concept | `POST /orders` publishes the order to the `orders` exchange in RabbitMQ; `GET /products` and `GET /products/{sku}` return the catalogue with stock status and expected delivery time (in-memory catalogue, reachable through the gateway as `/api/webshop/products`) |
@@ -43,7 +42,6 @@ This starts RabbitMQ, all services in [docker-compose.yml](docker-compose.yml) a
 | `http://localhost:4002` | Webshop service, try `POST /orders` or `GET /products` |
 | `http://localhost:3000/api/control-tower/health` | Control Tower service, through the gateway |
 | `http://localhost:8080` | Control Tower frontend |
-| `http://localhost:4002` | Webshop service, try `POST /orders` |
 | `http://localhost:15672` | RabbitMQ management UI (`guest` / `guest`) |
 
 Every service also has a `GET /health` endpoint.
