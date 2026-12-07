@@ -52,7 +52,7 @@ src/
 ├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
 ├── consumers/
-│   ├── RestockOrderConsumer.ts # Saves restock.ordered messages as confirmed restock orders
+│   ├── RestockOrderConsumer.ts # Validates restock.ordered messages and saves them as confirmed restock orders
 │   └── index.ts                # The consumer instances, wired to the HK database
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
@@ -61,7 +61,7 @@ src/
 ├── messaging/
 │   ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
 │   ├── consume.ts          # Reads a queue and acks each message only after it is handled
-│   ├── schemas.ts          # zod schemas of the events HK publishes (the shared event contract)
+│   ├── schemas.ts          # zod schemas of the events HK receives and publishes (the shared event contract)
 │   └── EventPublisher.ts   # Validates every event against the schemas before sending it
 └── restock/
     └── deliveryDate.ts     # Expected delivery date: order date + 14 days
@@ -74,12 +74,12 @@ tests/
 ├── helpers/
 │   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
 ├── consumers/
-│   └── RestockOrderConsumer.test.ts  # AUTOMATIC and MANUAL orders are saved as CONFIRMED, duplicates ignored
+│   └── RestockOrderConsumer.test.ts  # Valid orders saved as CONFIRMED, invalid ones logged and not saved, duplicates ignored
 ├── lib/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 │   └── prisma.test.ts      # Tests that the migrations create the tables from the HK ERD
 ├── messaging/
-│   ├── fixtures.ts         # A valid example of every HK event
+│   ├── fixtures.ts         # A valid example of every event HK receives and publishes
 │   ├── topology.test.ts    # Declare tests with a mocked channel
 │   ├── consume.test.ts     # Ack after handling, drop failed or non-JSON messages
 │   ├── schemas.test.ts     # Valid events pass, missing or wrong fields fail
@@ -142,22 +142,30 @@ When the API Message Design changes, update the schemas and the examples in `tes
 
 HK consumes `restock.ordered` from its queue `hk-export.restock-orders` (US-HK-01). Extra restock orders from the Control Tower arrive the same way: the Control Tower sends `restock.extra.requested` to the warehouse, which answers with a `restock.ordered` with `trigger_type` `MANUAL`.
 
-For every message `RestockOrderConsumer` saves a `supplier_restock_order`:
+`RestockOrderConsumer` first checks every message against `RestockOrderedEvent` in [src/messaging/schemas.ts](src/messaging/schemas.ts): the full envelope with `producer` `WAREHOUSE`, a `sku`, a whole `quantity_ordered` of at least 1, a `trigger_type`, a `requested_delivery_date`, an `action_id` when the order is `MANUAL`, and `correlation_id` = `restock_order_id`. For a valid message it saves a `supplier_restock_order`:
 
 - status `CONFIRMED`, because HK confirms an order as soon as it arrives (HK-FR002)
 - `expected_delivery_date` = the moment HK received it + 14 days, calculated in `src/restock/deliveryDate.ts`
 
-The message is acknowledged only after it is saved, so it is not lost when HK stops halfway; RabbitMQ then delivers it again. A message that can't be handled (not JSON, or saving fails) is logged and dropped instead of requeued, because it would fail again on every retry. A restock order that arrives twice is ignored: `restock_order_id` is the primary key.
+An invalid message is not saved (US-HK-01 AC3). HK logs its `event_id`, `restock_order_id` and every field that is wrong:
+
+```text
+Rejected restock order (event_id 5f0c3a52-..., restock_order_id aaaaaaaa-...): it does not match the event contract
+✖ Too small: expected number to be >=1
+  → at data.quantity_ordered
+```
+
+The message is acknowledged only after it is saved, so it is not lost when HK stops halfway; RabbitMQ then delivers it again. An invalid message is acknowledged too, and a message that can't be handled (not JSON, or saving fails) is logged and dropped instead of requeued, because both would fail again on every retry. A restock order that arrives twice is ignored: `restock_order_id` is the primary key.
 
 **Try it yourself.** The warehouse does not publish `restock.ordered` on `gifts4u.events` yet, so publish one by hand. Start HK and RabbitMQ (`docker compose up --build hk-export-service` in `code/backend`), then:
 
 ```bash
 docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routing_key=restock.ordered \
-  payload='{"event_id":"5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11","event_type":"restock.ordered","data":{"restock_order_id":"aaaaaaaa-1111-4111-8111-111111111111","sku":"MUG-001","quantity_ordered":50,"trigger_type":"AUTOMATIC"}}'
+  payload='{"event_id":"5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11","event_type":"restock.ordered","event_version":1,"occurred_at":"2026-12-02T10:00:00Z","producer":"WAREHOUSE","correlation_id":"aaaaaaaa-1111-4111-8111-111111111111","data":{"restock_order_id":"aaaaaaaa-1111-4111-8111-111111111111","sku":"MUG-001","quantity_ordered":50,"trigger_type":"AUTOMATIC","requested_delivery_date":"2026-12-16T10:00:00Z"}}'
 docker compose logs hk-export-service
 ```
 
-The log shows `Restock order aaaaaaaa-... saved as CONFIRMED (AUTOMATIC, 50 × MUG-001)`. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `restock.ordered`.
+The log shows `Restock order aaaaaaaa-... saved as CONFIRMED (AUTOMATIC, 50 × MUG-001)`. Change `quantity_ordered` to `0` (and the IDs, or it is ignored as a duplicate) to see an order being rejected. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `restock.ordered`.
 
 ---
 
