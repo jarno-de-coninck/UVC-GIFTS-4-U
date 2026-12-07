@@ -36,4 +36,41 @@ describe('handleEvent', () => {
   it('skips an event type without a handler', async () => {
     await expect(handleEvent(envelope('shipment.registered', {}, 'DHL'))).resolves.toBeUndefined();
   });
+
+  it('AC5: saves the event with its type, time and reporting partner', async () => {
+    const event = envelope('order.received', orderReceived);
+
+    await handleEvent(event);
+
+    expect(
+      await prisma.orderEvent.findUnique({ where: { eventId: event.event_id }, include: { partner: true } }),
+    ).toMatchObject({
+      orderId: ORDER_ID,
+      eventType: 'order.received',
+      category: 'ORDER',
+      occurredAt: new Date('2026-11-26T14:03:00Z'),
+      partner: { name: 'WEBSHOP' },
+    });
+  });
+
+  it('AC5: saves an event that is not about a known order without an order', async () => {
+    const data = { restock_order_id: '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', sku: 'MUG-001' };
+    const event = envelope('restock.ordered', data, 'WAREHOUSE', data.restock_order_id);
+
+    await handleEvent(event);
+
+    expect(await prisma.orderEvent.findUnique({ where: { eventId: event.event_id } })).toMatchObject({
+      orderId: null,
+      category: 'RESTOCK',
+      payload: data,
+    });
+  });
+
+  it('rejects an event type whose prefix is not an event category', async () => {
+    await expect(handleEvent(envelope('invoice.sent', {}))).rejects.toThrow(
+      'Unknown event category for event type "invoice.sent"',
+    );
+
+    expect(await prisma.orderEvent.count()).toBe(0);
+  });
 });
