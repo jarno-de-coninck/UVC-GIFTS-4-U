@@ -44,7 +44,21 @@ describe('GET /orders', () => {
     const res = await request(app).get('/orders');
 
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual([{ order_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', order_number: 'G4U-2026-000123' }]);
+    // objectContaining: every later AC adds a field to TrackedOrder without breaking this test
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ order_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', order_number: 'G4U-2026-000123' }),
+    ]);
+  });
+
+  it('AC2: returns the customer type of every order', async () => {
+    await handleOrderReceived({ ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'), customer_type: 'B2B' });
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ order_number: 'G4U-2026-000123', customer_type: 'B2C' }),
+      expect.objectContaining({ order_number: 'G4U-2026-000124', customer_type: 'B2B' }),
+    ]);
   });
 
   it('returns the first page of 25 orders when no page is asked for', async () => {
@@ -60,7 +74,7 @@ describe('GET /orders', () => {
     const res = await request(app).get('/orders?page=2&page_size=2');
 
     expect(res.body).toEqual({
-      data: [{ order_id: '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', order_number: 'G4U-2026-000125' }],
+      data: [expect.objectContaining({ order_id: '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', order_number: 'G4U-2026-000125' })],
       page: 2,
       page_size: 2,
       total: 3,

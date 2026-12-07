@@ -20,4 +20,11 @@ describe('OrdersTable', () => {
     expect(screen.getByText('G4U-1')).toBeInTheDocument();
     expect(screen.getByText('G4U-2')).toBeInTheDocument();
   });
+
+  it('AC2: shows the customer type', () => {
+    render(OrdersTable, { props: { orders: [order({ customer_type: 'B2B' })] } });
+
+    expect(screen.getByRole('columnheader', { name: 'Customer' })).toBeInTheDocument();
+    expect(screen.getByText('B2B')).toBeInTheDocument();
+  });
 });

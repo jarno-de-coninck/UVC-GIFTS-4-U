@@ -2,4 +2,5 @@
 export type TrackedOrder = {
   order_id: string;
   order_number: string;
+  customer_type: 'B2B' | 'B2C';
 };
