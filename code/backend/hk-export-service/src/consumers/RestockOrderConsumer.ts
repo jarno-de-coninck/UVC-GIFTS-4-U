@@ -3,9 +3,11 @@
  *
  * @module consumers/RestockOrderConsumer
  */
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
 import { RestockOrderedEvent } from '../messaging/schemas.js';
+import { RoutingKey } from '../messaging/topology.js';
 import { expectedDeliveryDate } from '../restock/deliveryDate.js';
 
 /**
@@ -33,7 +35,8 @@ export class RestockOrderConsumer {
 
   /**
    * Validates one `restock.ordered` message and saves it with status
-   * `CONFIRMED` and an expected delivery date of order date + 14 days.
+   * `CONFIRMED` and an expected delivery date of order date + 14 days,
+   * plus a `restock.confirmed` event in the outbox (US-HK-02 AC2).
    *
    * An invalid message is logged and not saved (US-HK-01 AC3). It resolves
    * normally, so the message is acked and not redelivered: it would fail the
@@ -52,21 +55,55 @@ export class RestockOrderConsumer {
     await this.save(result.data);
   }
 
-  /** Saves a valid restock order; a duplicate `restock_order_id` is ignored. */
-  private async save({ data }: RestockOrderedEvent): Promise<void> {
+  /**
+   * Saves a valid restock order together with its `restock.confirmed` event
+   * in the outbox; a duplicate `restock_order_id` is ignored.
+   *
+   * Both rows are written in one transaction, so there is never a confirmed
+   * order without its event or the other way around. The outbox relay
+   * publishes the event later.
+   */
+  private async save({ event_id: orderedEventId, data }: RestockOrderedEvent): Promise<void> {
     const orderDate = new Date();
+    const deliveryDate = expectedDeliveryDate(orderDate);
+    const confirmed = {
+      event_id: randomUUID(),
+      event_type: RoutingKey.RESTOCK_CONFIRMED,
+      event_version: 1,
+      occurred_at: orderDate.toISOString(),
+      producer: 'HK_EXPORT',
+      correlation_id: data.restock_order_id,
+      causation_id: orderedEventId,
+      data: {
+        restock_order_id: data.restock_order_id,
+        sku: data.sku,
+        quantity_ordered: data.quantity_ordered,
+        expected_delivery_date: deliveryDate.toISOString(),
+      },
+    } as const;
 
     try {
-      await this.db.supplierRestockOrder.create({
-        data: {
-          restockOrderId: data.restock_order_id,
-          sku: data.sku,
-          quantityOrdered: data.quantity_ordered,
-          status: 'CONFIRMED',
-          createdAt: orderDate,
-          expectedDeliveryDate: expectedDeliveryDate(orderDate),
-        },
-      });
+      await this.db.$transaction([
+        this.db.supplierRestockOrder.create({
+          data: {
+            restockOrderId: data.restock_order_id,
+            sku: data.sku,
+            quantityOrdered: data.quantity_ordered,
+            status: 'CONFIRMED',
+            createdAt: orderDate,
+            expectedDeliveryDate: deliveryDate,
+          },
+        }),
+        this.db.outboxEvent.create({
+          data: {
+            eventId: confirmed.event_id,
+            eventType: confirmed.event_type,
+            correlationId: confirmed.correlation_id,
+            payload: JSON.stringify(confirmed),
+            createdAt: orderDate,
+          },
+        }),
+      ]);
     } catch (error) {
       // restock_order_id is the primary key: a duplicate means this order was already saved
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
