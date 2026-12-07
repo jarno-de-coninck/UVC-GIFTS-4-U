@@ -9,4 +9,6 @@ export type TrackedOrder = {
   skus: string[];
   /** The latest happy flow step of the order */
   current_status: OrderStatus;
+  /** ISO 8601 timestamp, for example `2026-12-02T17:00:00.000Z` */
+  promised_delivery_date: string;
 };
