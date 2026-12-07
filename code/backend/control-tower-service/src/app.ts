@@ -6,6 +6,8 @@
  * @module app
  */
 import express from 'express';
+import { ordersRouter } from './routes/orders.js';
+import { errorHandler } from './middleware/errorHandling.js';
 
 /** The configured Express app with all routes mounted. */
 export const app = express();
@@ -16,3 +18,8 @@ app.use(express.json());
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'control-tower-service' });
 });
+
+app.use('/orders', ordersRouter);
+
+// Last, so it catches the errors of every route above
+app.use(errorHandler);

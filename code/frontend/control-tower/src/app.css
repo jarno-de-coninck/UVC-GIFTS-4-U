@@ -1,21 +1,24 @@
-:root {
-  --ink: #111;
-  --page: #f4f4f0;
-  --yellow: #ffe600;
-  --blue: #00aeef;
-  --magenta: #ec008c;
+@import 'tailwindcss';
+
+/* Prototype colours and fonts, available as Tailwind classes such as bg-page, text-ink and font-display */
+@theme {
+  --color-ink: #111;
+  --color-page: #f4f4f0;
+  --color-yellow: #ffe600;
+  --color-blue: #00aeef;
+  --color-magenta: #ec008c;
+  --font-sans: 'IBM Plex Sans', sans-serif;
+  --font-display: 'Archivo Black', sans-serif;
 }
 
-body {
-  margin: 0;
-  background: var(--page);
-  color: var(--ink);
-  font: 16px/1.5 'IBM Plex Sans', sans-serif;
-}
+@layer base {
+  body {
+    @apply bg-page font-sans text-ink;
+  }
 
-h1 {
-  margin: 0 0 16px;
-  font: 400 34px/1.2 'Archivo Black', sans-serif;
+  h1 {
+    @apply mb-4 font-display text-[34px] leading-tight;
+  }
 }
 
 .material-icons {
