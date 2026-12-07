@@ -41,7 +41,7 @@ jest.unstable_mockModule('../src/handleEvent.js', () => ({ handleEvent }));
 jest.unstable_mockModule('../src/app.js', () => ({ app: { listen: jest.fn() } }));
 
 jest.spyOn(console, 'log').mockImplementation(() => {});
-jest.spyOn(console, 'error').mockImplementation(() => {});
+const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
 // dotenv never overwrites a variable that is already set, so a local .env can't change this
 process.env.RABBITMQ_URL = 'amqp://test';
 
@@ -124,5 +124,31 @@ describe('receiving an order', () => {
     expect(handleEvent).not.toHaveBeenCalled();
     expect(channel.ack).not.toHaveBeenCalled();
     expect(channel.nack).not.toHaveBeenCalled();
+  });
+});
+
+/** Tests for US-CT-43 AC2: Docker restarts the service when RabbitMQ goes away. */
+describe('losing the RabbitMQ connection', () => {
+  beforeEach(() => {
+    consoleError.mockClear();
+  });
+
+  it('AC2: stops with exit code 1 when the connection closes, so Docker restarts it', () => {
+    // A fake exit, so the test run itself keeps going
+    const exit = jest.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+
+    connection.emit('close');
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(consoleError).toHaveBeenCalledWith('RabbitMQ connection closed, stopping so the service is restarted');
+    exit.mockRestore();
+  });
+
+  it('logs a connection error instead of crashing on it', () => {
+    const error = new Error('Connection reset by peer');
+
+    // An 'error' event without a listener would crash Node with an unhandled error
+    expect(() => connection.emit('error', error)).not.toThrow();
+    expect(consoleError).toHaveBeenCalledWith('RabbitMQ connection error:', error);
   });
 });
