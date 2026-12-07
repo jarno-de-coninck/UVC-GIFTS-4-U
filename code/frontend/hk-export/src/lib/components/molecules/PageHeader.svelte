@@ -7,21 +7,9 @@
   let { title, subtitle }: Props = $props();
 </script>
 
-<div class="page-header">
+<div class="mb-5">
   <h1>{title}</h1>
   {#if subtitle}
-    <p class="subtitle">{subtitle}</p>
+    <p class="mt-1 text-[15px] text-muted">{subtitle}</p>
   {/if}
 </div>
-
-<style>
-  .page-header {
-    margin-bottom: 20px;
-  }
-
-  .subtitle {
-    margin: 4px 0 0;
-    color: var(--muted);
-    font-size: 15px;
-  }
-</style>

@@ -1,68 +1,13 @@
-<header class="app-header">
-  <div class="inner">
-    <div class="brand">
-      <span class="logo">
-        <b>GIFTS-4-U</b><i>HK EXPORT</i>
+<header class="border-b-2 border-ink bg-page">
+  <div class="mx-auto flex max-w-[1200px] items-center justify-between gap-4 px-6 py-3">
+    <div class="flex flex-wrap items-center gap-6">
+      <span class="inline-flex border-2 border-ink font-display text-sm shadow-[3px_3px_0_var(--color-ink)]">
+        <b class="bg-ink px-2.5 py-[5px] font-normal text-white">GIFTS-4-U</b>
+        <i class="bg-yellow px-2.5 py-[5px] text-ink not-italic">HK EXPORT</i>
       </span>
       <nav aria-label="Primary">
-        <span class="nav-link active" aria-current="page">Restock orders</span>
+        <span class="border-b-4 border-ink px-1.5 py-1 font-semibold" aria-current="page">Restock orders</span>
       </nav>
     </div>
   </div>
 </header>
-
-<style>
-  .app-header {
-    background: var(--page);
-    border-bottom: 2px solid var(--ink);
-  }
-
-  .inner {
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 12px 24px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-  }
-
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 24px;
-    flex-wrap: wrap;
-  }
-
-  .logo {
-    display: inline-flex;
-    font-family: 'Archivo Black', sans-serif;
-    font-size: 14px;
-    border: 2px solid var(--ink);
-    box-shadow: 3px 3px 0 var(--ink);
-  }
-
-  .logo b {
-    padding: 5px 10px;
-    font-weight: 400;
-    background: var(--ink);
-    color: #fff;
-  }
-
-  .logo i {
-    padding: 5px 10px;
-    font-style: normal;
-    background: var(--yellow);
-    color: var(--ink);
-  }
-
-  .nav-link {
-    font-weight: 600;
-    padding: 4px 6px;
-    border-bottom: 4px solid transparent;
-  }
-
-  .nav-link.active {
-    border-color: var(--ink);
-  }
-</style>
