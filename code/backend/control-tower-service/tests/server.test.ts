@@ -1,7 +1,7 @@
 /**
  * Unit tests for the order consumer in `server.ts`.
  *
- * `amqplib`, `handleOrderReceived` and the Express app are replaced by fakes, so no RabbitMQ
+ * `amqplib`, `handleEvent` and the Express app are replaced by fakes, so no RabbitMQ
  * server, database or open port is needed. Importing
  * `server.ts` runs its setup once against the fake. The tests simulate
  * RabbitMQ delivering a message by calling the callback registered with
@@ -11,6 +11,7 @@
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import type { Channel, ConsumeMessage, Replies } from 'amqplib';
+import { envelope, orderReceived } from './helpers/events.js';
 
 /** Signature of the callback passed to `channel.consume`; the server's callback is async. */
 type OnMessage = (msg: ConsumeMessage | null) => Promise<void>;
@@ -30,8 +31,8 @@ const connect = jest.fn(async () => ({ createChannel: async () => channel }));
 jest.unstable_mockModule('amqplib', () => ({ default: { connect } }));
 
 /** Fake handler, so these tests don't need a database. */
-const handleOrderReceived = jest.fn<(event: unknown) => Promise<void>>();
-jest.unstable_mockModule('../src/handleOrderReceived.js', () => ({ handleOrderReceived }));
+const handleEvent = jest.fn<(event: unknown) => Promise<void>>();
+jest.unstable_mockModule('../src/handleEvent.js', () => ({ handleEvent }));
 
 /** Fake app, so importing server.ts doesn't open a port. */
 jest.unstable_mockModule('../src/app.js', () => ({ app: { listen: jest.fn() } }));
@@ -69,21 +70,21 @@ describe('startup', () => {
 
 /** Tests for what happens when RabbitMQ delivers an order. */
 describe('receiving an order', () => {
-  /** An order.received event as described in products/api-message-design.md. */
-  const event = { data: { order_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', order_number: 'G4U-2026-000123' } };
+  /** An order.received message as described in products/api-message-design.md. */
+  const event = envelope('order.received', orderReceived);
 
   beforeEach(() => {
     channel.ack.mockClear();
     channel.nack.mockClear();
-    handleOrderReceived.mockReset();
+    handleEvent.mockReset();
   });
 
   // The consume callback is async, so each test awaits it
 
-  it('passes the parsed event to handleOrderReceived', async () => {
+  it('passes the parsed event to handleEvent', async () => {
     await deliver(fakeMessage(event));
 
-    expect(handleOrderReceived).toHaveBeenCalledWith(event);
+    expect(handleEvent).toHaveBeenCalledWith(event);
   });
 
   it('acknowledges the message after the order is handled', async () => {
@@ -92,11 +93,11 @@ describe('receiving an order', () => {
     await deliver(msg);
 
     expect(channel.ack).toHaveBeenCalledWith(msg);
-    expect(handleOrderReceived.mock.invocationCallOrder[0]).toBeLessThan(channel.ack.mock.invocationCallOrder[0]);
+    expect(handleEvent.mock.invocationCallOrder[0]).toBeLessThan(channel.ack.mock.invocationCallOrder[0]);
   });
 
   it('rejects the message without requeueing if saving fails, so the service keeps running', async () => {
-    handleOrderReceived.mockRejectedValue(new Error('duplicate order number'));
+    handleEvent.mockRejectedValue(new Error('duplicate order number'));
     const msg = fakeMessage(event);
 
     await deliver(msg);
@@ -110,14 +111,14 @@ describe('receiving an order', () => {
 
     await deliver(msg);
 
-    expect(handleOrderReceived).not.toHaveBeenCalled();
+    expect(handleEvent).not.toHaveBeenCalled();
     expect(channel.nack).toHaveBeenCalledWith(msg, false, false);
   });
 
   it('ignores a null message (consumer cancelled by RabbitMQ)', async () => {
     await deliver(null);
 
-    expect(handleOrderReceived).not.toHaveBeenCalled();
+    expect(handleEvent).not.toHaveBeenCalled();
     expect(channel.ack).not.toHaveBeenCalled();
     expect(channel.nack).not.toHaveBeenCalled();
   });
