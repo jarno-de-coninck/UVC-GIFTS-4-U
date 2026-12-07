@@ -9,6 +9,7 @@
   <thead>
     <tr>
       <th class="border-b-2 border-ink p-2 text-left">Order</th>
+      <th class="border-b-2 border-ink p-2 text-left">Customer</th>
     </tr>
   </thead>
   <tbody>
