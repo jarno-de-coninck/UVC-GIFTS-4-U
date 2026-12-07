@@ -1,6 +1,6 @@
 # hk-export
 
-The HK Export frontend for GIFTS-4-U, for Hong Kong Novelty Goods, the supplier that restocks the warehouse. It is a SvelteKit (Svelte 5, TypeScript) single-page app (HK-TR001) with the same setup and style as the warehouse frontend. It only talks to `hk-export-service` through the API gateway (`/api/hk-export`).
+The HK Export frontend for GIFTS-4-U, for Hong Kong Novelty Goods, the supplier that restocks the warehouse. It is a SvelteKit (Svelte 5, TypeScript) single-page app (HK-TR001), styled with Tailwind CSS v4 like the Control Tower frontend. It only talks to `hk-export-service` through the API gateway (`/api/hk-export`).
 
 For now it shows an empty "Restock orders" page; the table with the restock orders follows in CODE-HK-19.
 
@@ -32,7 +32,7 @@ cp .env.example .env
 ```text
 src/
 ├── app.html                # HTML shell with the fonts
-├── app.css                 # CSS variables and base styles, the same as the warehouse frontend
+├── app.css                 # Tailwind import, the prototype colours and fonts (@theme) and base styles
 ├── lib/
 │   ├── api/hkApi.ts        # getHkApiBase(): the HK Export API base URL
 │   ├── assets/favicon.svg
@@ -49,6 +49,8 @@ tests/
 ├── lib/hkApi.test.ts       # Default gateway path, configured URL, trailing slashes
 └── routes/page.test.ts     # The Restock orders heading
 ```
+
+Style components with Tailwind classes, not `<style>` blocks. The prototype colours and fonts from `@theme` in `app.css` are available as classes such as `bg-page`, `text-ink`, `text-muted`, `bg-yellow` and `font-display`.
 
 New components go in `src/lib/components/atoms/` (basic building blocks), `molecules/` (small combinations) or `organisms/` (full page sections). Their tests mirror that path in `tests/components/`.
 
