@@ -1,0 +1,198 @@
+/**
+ * Tests for {@link OutboxRelay} (US-HK-02 AC2).
+ *
+ * Uses a real, migrated SQLite test database and a fake sender, so the tests
+ * prove which outbox rows are published and marked, without RabbitMQ.
+ *
+ * @module tests/messaging/OutboxRelay
+ */
+import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
+import { createTestDatabase } from '../helpers/testDatabase.js';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { EventPublisher, type MessageSender } from '../../src/messaging/EventPublisher.js';
+import { OutboxRelay } from '../../src/messaging/OutboxRelay.js';
+import { RestockOrderConsumer } from '../../src/consumers/RestockOrderConsumer.js';
+import { restockConfirmed, restockOrdered } from './fixtures.js';
+
+let prisma: PrismaClient;
+let sender: { send: jest.Mock<MessageSender['send']> };
+let relay: OutboxRelay;
+let errorLog: jest.SpiedFunction<typeof console.error>;
+
+/** Puts an event in the outbox the way HK does, with a given creation time. */
+const addToOutbox = async (event: ReturnType<typeof restockConfirmed>, createdAt = new Date()) => {
+  await prisma.outboxEvent.create({
+    data: {
+      eventId: event.event_id,
+      eventType: event.event_type,
+      correlationId: event.correlation_id,
+      payload: JSON.stringify(event),
+      createdAt,
+    },
+  });
+};
+
+const unpublished = () => prisma.outboxEvent.count({ where: { publishedAt: null } });
+
+const brokerDown = () => {
+  sender.send.mockImplementation(() => {
+    throw new Error('No open RabbitMQ channel');
+  });
+};
+
+beforeAll(async () => {
+  createTestDatabase('test-outbox-relay');
+  // Imported after the test database is created, because prisma.ts reads DATABASE_URL on load
+  prisma = (await import('../../src/lib/prisma.js')).prisma;
+});
+
+beforeEach(async () => {
+  await prisma.outboxEvent.deleteMany();
+  await prisma.supplierRestockOrder.deleteMany();
+  sender = { send: jest.fn<MessageSender['send']>() };
+  relay = new OutboxRelay(prisma, new EventPublisher(sender));
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+  errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  relay.stop();
+  jest.restoreAllMocks();
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
+describe('OutboxRelay', () => {
+  it('publishes an unpublished event on gifts4u.events with its event_type as routing key', async () => {
+    await addToOutbox(restockConfirmed());
+
+    await relay.runOnce();
+
+    expect(sender.send).toHaveBeenCalledWith('gifts4u.events', 'restock.confirmed', restockConfirmed());
+  });
+
+  it('marks a published event with published_at', async () => {
+    await addToOutbox(restockConfirmed());
+
+    await relay.runOnce();
+
+    const row = await prisma.outboxEvent.findUniqueOrThrow({ where: { eventId: restockConfirmed().event_id } });
+    expect(row.publishedAt).toBeInstanceOf(Date);
+  });
+
+  it('does not publish an event again in the next round', async () => {
+    await addToOutbox(restockConfirmed());
+
+    await relay.runOnce();
+    await relay.runOnce();
+
+    expect(sender.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('publishes the oldest event first', async () => {
+    const newer = { ...restockConfirmed(), event_id: '22222222-2222-4222-8222-222222222222' };
+    const older = { ...restockConfirmed(), event_id: '11111111-1111-4111-8111-111111111111' };
+    await addToOutbox(newer, new Date('2026-12-02T10:00:01Z'));
+    await addToOutbox(older, new Date('2026-12-02T10:00:00Z'));
+
+    await relay.runOnce();
+
+    expect(sender.send.mock.calls.map(([, , event]) => event.event_id)).toEqual([older.event_id, newer.event_id]);
+  });
+});
+
+describe('OutboxRelay while RabbitMQ is down', () => {
+  it('leaves the event unpublished in the outbox', async () => {
+    brokerDown();
+    await addToOutbox(restockConfirmed());
+
+    await expect(relay.runOnce()).resolves.toBe(0);
+
+    expect(await unpublished()).toBe(1);
+  });
+
+  it('publishes the event in a later round once RabbitMQ is back', async () => {
+    brokerDown();
+    await addToOutbox(restockConfirmed());
+    await relay.runOnce();
+
+    sender.send.mockReset();
+    await relay.runOnce();
+
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    expect(await unpublished()).toBe(0);
+  });
+
+  it('logs only the first failed round', async () => {
+    brokerDown();
+    await addToOutbox(restockConfirmed());
+
+    await relay.runOnce();
+    await relay.runOnce();
+
+    expect(errorLog).toHaveBeenCalledTimes(1);
+    expect(errorLog.mock.calls[0]?.[0]).toContain('No open RabbitMQ channel');
+  });
+});
+
+describe('OutboxRelay with an event that breaks the contract', () => {
+  it('does not publish it and leaves it in the outbox', async () => {
+    const event = restockConfirmed();
+    event.data.quantity_ordered = 0;
+    await addToOutbox(event);
+
+    await relay.runOnce();
+
+    expect(sender.send).not.toHaveBeenCalled();
+    expect(await unpublished()).toBe(1);
+  });
+
+  it('still publishes the valid events after it', async () => {
+    const invalid = restockConfirmed();
+    invalid.data.quantity_ordered = 0;
+    const valid = { ...restockConfirmed(), event_id: '33333333-3333-4333-8333-333333333333' };
+    await addToOutbox(invalid, new Date('2026-12-02T10:00:00Z'));
+    await addToOutbox(valid, new Date('2026-12-02T10:00:01Z'));
+
+    await expect(relay.runOnce()).resolves.toBe(1);
+
+    expect(sender.send).toHaveBeenCalledWith('gifts4u.events', 'restock.confirmed', valid);
+  });
+});
+
+describe('OutboxRelay with RestockOrderConsumer', () => {
+  it('publishes exactly one restock.confirmed for a consumed restock order', async () => {
+    const consumer = new RestockOrderConsumer(prisma);
+    const ordered = restockOrdered();
+
+    await consumer.handle(ordered);
+    await relay.runOnce();
+    await relay.runOnce();
+
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    const [, routingKey, event] = sender.send.mock.calls[0]!;
+    expect(routingKey).toBe('restock.confirmed');
+    expect(event).toMatchObject({
+      producer: 'HK_EXPORT',
+      correlation_id: ordered.data.restock_order_id,
+      causation_id: ordered.event_id,
+      data: { restock_order_id: ordered.data.restock_order_id, sku: 'MUG-001', quantity_ordered: 50 },
+    });
+    expect(await unpublished()).toBe(0);
+  });
+});
+
+describe('OutboxRelay.start', () => {
+  it('publishes waiting events in the background', async () => {
+    await addToOutbox(restockConfirmed());
+    relay = new OutboxRelay(prisma, new EventPublisher(sender), 10);
+
+    relay.start();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    expect(await unpublished()).toBe(0);
+  });
+});
