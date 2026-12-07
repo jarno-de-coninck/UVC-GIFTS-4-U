@@ -1,5 +1,5 @@
 /**
- * Tests for {@link RestockOrderConsumer} (US-HK-01 AC1 + AC2 + AC3, US-HK-02 AC1).
+ * Tests for {@link RestockOrderConsumer} (US-HK-01 AC1 + AC2 + AC3, US-HK-02 AC1 + AC2).
  *
  * Uses a real, migrated SQLite test database, so the tests prove the order
  * really ends up in the HK database.
@@ -10,6 +10,7 @@ import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll 
 import { createTestDatabase } from '../helpers/testDatabase.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { RestockOrderConsumer } from '../../src/consumers/RestockOrderConsumer.js';
+import { RestockConfirmedEvent } from '../../src/messaging/schemas.js';
 import { restockOrdered as validRestockOrdered } from '../messaging/fixtures.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -41,6 +42,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  await prisma.outboxEvent.deleteMany();
   await prisma.supplierRestockOrder.deleteMany();
   jest.spyOn(console, 'log').mockImplementation(() => {});
 });
@@ -97,6 +99,52 @@ describe('RestockOrderConsumer', () => {
   });
 });
 
+describe('RestockOrderConsumer outbox', () => {
+  const ORDER_ID = 'b7d2c1e4-3a5f-4c6d-9e8f-1a2b3c4d5e6f';
+
+  it('writes exactly one restock.confirmed to the outbox for a saved order', async () => {
+    await consumer.handle(restockOrdered(ORDER_ID));
+
+    const rows = await prisma.outboxEvent.findMany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ eventType: 'restock.confirmed', correlationId: ORDER_ID, publishedAt: null });
+  });
+
+  it('writes an event that matches the restock.confirmed contract', async () => {
+    await consumer.handle(restockOrdered(ORDER_ID));
+
+    const row = await prisma.outboxEvent.findFirstOrThrow();
+    const event = RestockConfirmedEvent.parse(JSON.parse(row.payload));
+    expect(event.event_id).toBe(row.eventId);
+  });
+
+  it('puts the restock_order_id, SKU, quantity and expected delivery date of the order in the event', async () => {
+    await consumer.handle(restockOrdered(ORDER_ID));
+
+    const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: ORDER_ID } });
+    const row = await prisma.outboxEvent.findFirstOrThrow();
+    expect(JSON.parse(row.payload)).toMatchObject({
+      correlation_id: ORDER_ID,
+      causation_id: EVENT_ID,
+      data: {
+        restock_order_id: ORDER_ID,
+        sku: 'MUG-001',
+        quantity_ordered: 50,
+        expected_delivery_date: order.expectedDeliveryDate.toISOString(),
+      },
+    });
+  });
+
+  it('does not write a second event when the same order arrives twice', async () => {
+    const message = restockOrdered(ORDER_ID);
+
+    await consumer.handle(message);
+    await consumer.handle(message);
+
+    expect(await prisma.outboxEvent.count()).toBe(1);
+  });
+});
+
 describe('RestockOrderConsumer with an invalid restock order', () => {
   const ORDER_ID = 'b7d2c1e4-3a5f-4c6d-9e8f-1a2b3c4d5e6f';
   const withData = (data: Record<string, unknown>) => {
@@ -125,6 +173,7 @@ describe('RestockOrderConsumer with an invalid restock order', () => {
     await consumer.handle(message);
 
     expect(await prisma.supplierRestockOrder.count()).toBe(0);
+    expect(await prisma.outboxEvent.count()).toBe(0);
   });
 
   it('logs the event_id, the restock_order_id and the wrong field', async () => {
