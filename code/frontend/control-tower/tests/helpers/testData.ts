@@ -11,5 +11,6 @@ export const order = (overrides: Partial<TrackedOrder> = {}): TrackedOrder => ({
   order_number: 'G4U-2026-000123',
   customer_type: 'B2C',
   skus: ['MUG-WHT-330ML-001'],
+  current_status: 'PRINTING',
   ...overrides
 });
