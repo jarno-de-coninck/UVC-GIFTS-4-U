@@ -7,7 +7,8 @@
  */
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
-import { createTestDatabase } from '../helpers/testDatabase.js';
+import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
+import { envelope } from '../helpers/events.js';
 import type { OrderReceived } from '../../src/events.js';
 
 createTestDatabase('test-orders-api');
@@ -15,6 +16,7 @@ createTestDatabase('test-orders-api');
 // Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
 const { prisma } = await import('../../src/lib/prisma.js');
 const { handleOrderReceived } = await import('../../src/handleOrderReceived.js');
+const { handleEvent } = await import('../../src/handleEvent.js');
 const { app } = await import('../../src/app.js');
 
 /** The data of an order.received event as described in products/api-message-design.md, with its own id and order number. */
@@ -27,9 +29,8 @@ const orderReceived = (orderId: string, orderNumber: string): OrderReceived => (
 });
 
 beforeEach(async () => {
-  // Items first, because they point to their order
-  await prisma.trackedOrderItem.deleteMany();
-  await prisma.trackedOrder.deleteMany();
+  // Also clears the event log, which the AC6 test writes to
+  await clearOrders(prisma);
   // Every test starts with one received order
   await handleOrderReceived(orderReceived('a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', 'G4U-2026-000123'));
 });
@@ -95,6 +96,17 @@ describe('GET /orders', () => {
     // An ISO 8601 string with milliseconds, as toISOString() writes it
     expect(res.body.data).toEqual([
       expect.objectContaining({ order_number: 'G4U-2026-000123', promised_delivery_date: '2026-12-02T17:00:00.000Z' }),
+    ]);
+  });
+
+  it('AC6: returns the time of the last update of every order', async () => {
+    // The envelope is about the order from beforeEach
+    await handleEvent({ ...envelope('shipment.picked_up', { leg: 'PRINTZ_TO_CUSTOMER' }, 'DHL'), occurred_at: '2026-11-29T09:00:00Z' });
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ order_number: 'G4U-2026-000123', last_updated_at: '2026-11-29T09:00:00.000Z' }),
     ]);
   });
 
