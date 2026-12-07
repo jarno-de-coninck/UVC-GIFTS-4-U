@@ -35,9 +35,7 @@ const addToOutbox = async (event: ReturnType<typeof restockConfirmed>, createdAt
 const unpublished = () => prisma.outboxEvent.count({ where: { publishedAt: null } });
 
 const brokerDown = () => {
-  sender.send.mockImplementation(() => {
-    throw new Error('No open RabbitMQ channel');
-  });
+  sender.send.mockRejectedValue(new Error('No open RabbitMQ channel'));
 };
 
 beforeAll(async () => {
@@ -49,7 +47,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await prisma.outboxEvent.deleteMany();
   await prisma.supplierRestockOrder.deleteMany();
-  sender = { send: jest.fn<MessageSender['send']>() };
+  sender = { send: jest.fn<MessageSender['send']>(async () => {}) };
   relay = new OutboxRelay(prisma, new EventPublisher(sender));
   jest.spyOn(console, 'log').mockImplementation(() => {});
   errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
@@ -118,11 +116,21 @@ describe('OutboxRelay while RabbitMQ is down', () => {
     await addToOutbox(restockConfirmed());
     await relay.runOnce();
 
-    sender.send.mockReset();
+    sender.send.mockReset().mockResolvedValue(undefined);
     await relay.runOnce();
 
     expect(sender.send).toHaveBeenCalledTimes(1);
     expect(await unpublished()).toBe(0);
+  });
+
+  it('does not mark the event as published when the connection drops before RabbitMQ confirms it', async () => {
+    sender.send.mockRejectedValue(new Error('channel closed'));
+    await addToOutbox(restockConfirmed());
+
+    await relay.runOnce();
+
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    expect(await unpublished()).toBe(1);
   });
 
   it('logs only the first failed round', async () => {

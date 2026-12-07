@@ -11,7 +11,8 @@ const DEFAULT_INTERVAL_MS = 1000;
 
 /**
  * Background job that sends every outbox event without `published_at` to
- * RabbitMQ, oldest first, and then marks it as published.
+ * RabbitMQ, oldest first, and marks it as published only after RabbitMQ has
+ * confirmed it.
  *
  * When the broker is not available, the round stops and the remaining events
  * stay in the outbox until a later round. An event that breaks the contract
@@ -60,7 +61,7 @@ export class OutboxRelay {
 
     for (const event of events) {
       try {
-        if (!this.publisher.publish(JSON.parse(event.payload))) continue;
+        if (!(await this.publisher.publish(JSON.parse(event.payload)))) continue;
       } catch (error) {
         // Log only the first failed round, not one line every second while the broker is down
         if (!this.brokerDown) {

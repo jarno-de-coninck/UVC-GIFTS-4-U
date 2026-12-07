@@ -18,8 +18,9 @@ export interface MessageSender {
    * @param exchange - Exchange to publish to.
    * @param routingKey - Routing key; for HK events this is the `event_type`.
    * @param message - The validated event.
+   * @returns Resolves once the broker has the message; rejects when it was not sent.
    */
-  send(exchange: string, routingKey: string, message: HkEvent): void;
+  send(exchange: string, routingKey: string, message: HkEvent): Promise<void>;
 }
 
 /**
@@ -31,7 +32,7 @@ export interface MessageSender {
  *
  * @example
  * const publisher = new EventPublisher(sender);
- * publisher.publish(restockConfirmedEvent); // true when sent
+ * await publisher.publish(restockConfirmedEvent); // true when sent
  */
 export class EventPublisher {
   /** @param sender - Where valid events are sent. */
@@ -44,8 +45,9 @@ export class EventPublisher {
    *
    * @param event - The event to publish.
    * @returns `true` when the event was valid and sent, `false` when it was rejected.
+   * @throws When the sender could not send it, e.g. while RabbitMQ is down.
    */
-  publish(event: unknown): boolean {
+  async publish(event: unknown): Promise<boolean> {
     const result = HkEvent.safeParse(event);
 
     if (!result.success) {
@@ -54,7 +56,7 @@ export class EventPublisher {
       return false;
     }
 
-    this.sender.send(EXCHANGE, result.data.event_type, result.data);
+    await this.sender.send(EXCHANGE, result.data.event_type, result.data);
     return true;
   }
 }

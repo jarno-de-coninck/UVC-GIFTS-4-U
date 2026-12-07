@@ -1,7 +1,8 @@
 /**
  * Unit tests for {@link ChannelSender}.
  *
- * A fake channel records what would be published to RabbitMQ.
+ * A fake confirm channel records what would be published to RabbitMQ and
+ * lets each test decide whether the broker confirms it.
  *
  * @module tests/messaging/ChannelSender
  */
@@ -12,24 +13,36 @@ import { ChannelSender } from '../../src/messaging/ChannelSender.js';
 import { RestockConfirmedEvent } from '../../src/messaging/schemas.js';
 import { restockConfirmed } from './fixtures.js';
 
-type FakeChannel = EventEmitter & { publish: jest.Mock<(exchange: string, routingKey: string, content: Buffer, options: object) => boolean> };
+type Confirm = (error: unknown) => void;
+type FakeChannel = EventEmitter & {
+  publish: jest.Mock<(exchange: string, routingKey: string, content: Buffer, options: object, confirm: Confirm) => boolean>;
+};
 
 let channel: FakeChannel;
 let sender: ChannelSender;
 
-const connection = () => ({ createChannel: async () => channel }) as unknown as ChannelModel;
+const connection = () => ({ createConfirmChannel: async () => channel }) as unknown as ChannelModel;
 const event = () => RestockConfirmedEvent.parse(restockConfirmed());
 
+/** Makes the fake broker answer every publish with `error` (`null` = confirmed). */
+const brokerAnswers = (error: Error | null) => {
+  channel.publish.mockImplementation((_exchange, _routingKey, _content, _options, confirm) => {
+    confirm(error);
+    return true;
+  });
+};
+
 beforeEach(() => {
-  channel = Object.assign(new EventEmitter(), { publish: jest.fn(() => true) }) as FakeChannel;
+  channel = Object.assign(new EventEmitter(), { publish: jest.fn() }) as FakeChannel;
   sender = new ChannelSender();
 });
 
 describe('ChannelSender', () => {
   it('publishes the event as persistent JSON with its event_id as message id', async () => {
+    brokerAnswers(null);
     await sender.open(connection());
 
-    sender.send('gifts4u.events', 'restock.confirmed', event());
+    await sender.send('gifts4u.events', 'restock.confirmed', event());
 
     const [exchange, routingKey, content, options] = channel.publish.mock.calls[0]!;
     expect(exchange).toBe('gifts4u.events');
@@ -38,16 +51,50 @@ describe('ChannelSender', () => {
     expect(options).toEqual({ persistent: true, contentType: 'application/json', messageId: restockConfirmed().event_id });
   });
 
-  it('throws before a channel is opened', () => {
-    expect(() => sender.send('gifts4u.events', 'restock.confirmed', event())).toThrow('No open RabbitMQ channel');
+  it('resolves only after RabbitMQ confirms the message', async () => {
+    let confirm: Confirm = () => {};
+    channel.publish.mockImplementation((_exchange, _routingKey, _content, _options, callback) => {
+      confirm = callback;
+      return true;
+    });
+    await sender.open(connection());
+
+    let resolved = false;
+    const sending = sender.send('gifts4u.events', 'restock.confirmed', event()).then(() => {
+      resolved = true;
+    });
+    await Promise.resolve();
+    expect(resolved).toBe(false);
+
+    confirm(null);
+    await sending;
+    expect(resolved).toBe(true);
   });
 
-  it('throws after the channel is closed, e.g. when RabbitMQ goes down', async () => {
+  it('rejects when the channel closes before RabbitMQ confirms the message', async () => {
+    brokerAnswers(new Error('channel closed'));
+    await sender.open(connection());
+
+    await expect(sender.send('gifts4u.events', 'restock.confirmed', event())).rejects.toThrow('channel closed');
+  });
+
+  it('rejects when RabbitMQ nacks the message', async () => {
+    brokerAnswers(new Error('message nacked'));
+    await sender.open(connection());
+
+    await expect(sender.send('gifts4u.events', 'restock.confirmed', event())).rejects.toThrow('message nacked');
+  });
+
+  it('rejects before a channel is opened', async () => {
+    await expect(sender.send('gifts4u.events', 'restock.confirmed', event())).rejects.toThrow('No open RabbitMQ channel');
+  });
+
+  it('rejects after the channel is closed, e.g. when RabbitMQ goes down', async () => {
     await sender.open(connection());
 
     channel.emit('close');
 
-    expect(() => sender.send('gifts4u.events', 'restock.confirmed', event())).toThrow('No open RabbitMQ channel');
+    await expect(sender.send('gifts4u.events', 'restock.confirmed', event())).rejects.toThrow('No open RabbitMQ channel');
     expect(channel.publish).not.toHaveBeenCalled();
   });
 });
