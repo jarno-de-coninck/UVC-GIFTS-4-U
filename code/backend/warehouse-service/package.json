@@ -1,7 +1,7 @@
 {
   "name": "warehouse-service",
   "version": "1.0.0",
-  "description": "Warehouse service - consumes order messages from RabbitMQ",
+  "description": "Warehouse service - manages inventory, reservations and restock orders",
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
@@ -10,27 +10,43 @@
     "start": "node dist/server.js",
     "type-check": "tsc --noEmit && tsc --noEmit -p tests",
     "test": "node --experimental-vm-modules --no-warnings=ExperimentalWarning node_modules/jest/bin/jest.js",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "check": "npm run lint && npm run type-check && npm run build && npm test",
+    "postinstall": "prisma generate",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:seed": "tsx prisma/seed.ts",
+    "prisma:studio": "prisma studio"
   },
   "license": "MIT",
   "dependencies": {
+    "@prisma/adapter-better-sqlite3": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "amqplib": "^0.10.4",
+    "better-sqlite3": "^12.11.1",
     "dotenv": "^16.3.1",
     "express": "^4.18.2"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/amqplib": "^0.10.5",
+    "@types/better-sqlite3": "^7.6.13",
     "@types/express": "^4.17.21",
     "@types/jest": "^29.5.14",
     "@types/node": "^24.19.0",
     "@types/supertest": "^6.0.3",
     "eslint": "^10.15.0",
     "jest": "^29.7.0",
+    "prisma": "^7.10.1",
     "supertest": "^7.3.2",
     "ts-jest": "^29.4.15",
     "tsx": "^4.23.0",
     "typescript": "^5.3.3",
     "typescript-eslint": "^8.74.0"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true,
+    "@prisma/engines@7.10.1": true,
+    "prisma@7.10.1": true
   }
 }

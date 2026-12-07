@@ -6,10 +6,11 @@ CREATE TABLE "new_tracked_order" (
     "order_number" TEXT NOT NULL,
     "customer_type" TEXT NOT NULL,
     "current_status" TEXT NOT NULL,
+    "promised_delivery_date" DATETIME NOT NULL,
     "responsible_partner_id" TEXT,
     CONSTRAINT "tracked_order_responsible_partner_id_fkey" FOREIGN KEY ("responsible_partner_id") REFERENCES "partner" ("partner_id") ON DELETE SET NULL ON UPDATE CASCADE
 );
-INSERT INTO "new_tracked_order" ("current_status", "customer_type", "order_id", "order_number") SELECT "current_status", "customer_type", "order_id", "order_number" FROM "tracked_order";
+INSERT INTO "new_tracked_order" ("current_status", "customer_type", "order_id", "order_number", "promised_delivery_date") SELECT "current_status", "customer_type", "order_id", "order_number", "promised_delivery_date" FROM "tracked_order";
 DROP TABLE "tracked_order";
 ALTER TABLE "new_tracked_order" RENAME TO "tracked_order";
 CREATE UNIQUE INDEX "tracked_order_order_number_key" ON "tracked_order"("order_number");

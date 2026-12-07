@@ -68,14 +68,34 @@ services:
   warehouse-service:
     build: ./warehouse-service
     environment:
+      DATABASE_URL: file:/data/database.sqlite
       PORT: 4003
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      SEED_DATABASE: "true"
+    volumes:
+      - warehouse-data:/data
     depends_on:
       rabbitmq:
         condition: service_healthy
     ports:
       - "4003:4003"
 
+  hk-export-service:
+    build: ./hk-export-service
+    environment:
+      DATABASE_URL: file:/data/database.sqlite
+      PORT: 4006
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    volumes:
+      - hk-export-data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "4006:4006"
+
 volumes:
   car-data:
   auth-data:
+  warehouse-data:
+  hk-export-data:
