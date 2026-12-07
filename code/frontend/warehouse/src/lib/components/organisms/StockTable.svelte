@@ -9,23 +9,23 @@
   let { items }: Props = $props();
 </script>
 
-<div class="table-wrap">
-  <table>
+<div class="overflow-x-auto border-2 border-ink bg-white shadow-[4px_4px_0_var(--color-ink)]">
+  <table class="w-full border-collapse text-left text-[15px]">
     <thead>
-      <tr>
-        <th>SKU</th>
-        <th>Product</th>
-        <th class="num">In stock</th>
-        <th class="num">Reserved</th>
-        <th class="num">Available</th>
-        <th class="num">Reorder point</th>
-        <th>Status</th>
+      <tr class="bg-ink text-xs tracking-wider text-white uppercase">
+        <th class="px-3.5 py-2.5 font-semibold">SKU</th>
+        <th class="px-3.5 py-2.5 font-semibold">Product</th>
+        <th class="px-3.5 py-2.5 text-right font-semibold">In stock</th>
+        <th class="px-3.5 py-2.5 text-right font-semibold">Reserved</th>
+        <th class="px-3.5 py-2.5 text-right font-semibold">Available</th>
+        <th class="px-3.5 py-2.5 text-right font-semibold">Reorder point</th>
+        <th class="px-3.5 py-2.5 font-semibold">Status</th>
       </tr>
     </thead>
     <tbody>
       {#if items.length === 0}
-        <tr class="empty-row">
-          <td colspan="7">No stock items loaded yet.</td>
+        <tr>
+          <td colspan="7" class="px-3.5 py-6 text-center text-muted">No stock items loaded yet.</td>
         </tr>
       {:else}
         {#each items as item (item.sku)}
@@ -35,42 +35,3 @@
     </tbody>
   </table>
 </div>
-
-<style>
-  .table-wrap {
-    background: var(--surface);
-    border: 2px solid var(--ink);
-    box-shadow: var(--shadow);
-    overflow-x: auto;
-  }
-
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    text-align: left;
-    font-size: 15px;
-  }
-
-  thead tr {
-    background: var(--ink);
-    color: #fff;
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-
-  th {
-    padding: 11px 14px;
-    font-weight: 600;
-  }
-
-  .num {
-    text-align: right;
-  }
-
-  .empty-row td {
-    padding: 24px 14px;
-    text-align: center;
-    color: var(--muted);
-  }
-</style>

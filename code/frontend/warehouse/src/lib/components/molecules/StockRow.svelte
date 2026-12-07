@@ -1,6 +1,6 @@
 <script lang="ts">
   import StatusBadge from '../atoms/StatusBadge.svelte';
-  import { getStockStatus, type InventoryItem } from '#lib/types/inventory.js';
+  import { getStockStatus, type InventoryItem, type StockStatus } from '#lib/types/inventory.js';
 
   interface Props {
     item: InventoryItem;
@@ -9,56 +9,20 @@
   let { item }: Props = $props();
 
   const status = $derived(getStockStatus(item));
+
+  const rowBg: Record<StockStatus, string> = {
+    ok: 'bg-white',
+    low: 'bg-low-bg',
+    out: 'bg-out-bg'
+  };
 </script>
 
-<tr class="row row-{status}">
-  <td class="sku">{item.sku}</td>
-  <td class="name">{item.product_name}</td>
-  <td class="num">{item.quantity_on_hand}</td>
-  <td class="num muted">{item.quantity_reserved}</td>
-  <td class="num strong">{item.quantity_available}</td>
-  <td class="num muted">{item.reorder_point}</td>
-  <td><StatusBadge {status} /></td>
+<tr class="border-t-2 border-ink {rowBg[status]}">
+  <td class="px-3.5 py-2.5 font-mono text-[13px] font-semibold">{item.sku}</td>
+  <td class="px-3.5 py-2.5 font-semibold">{item.product_name}</td>
+  <td class="px-3.5 py-2.5 text-right tabular-nums">{item.quantity_on_hand}</td>
+  <td class="px-3.5 py-2.5 text-right text-muted tabular-nums">{item.quantity_reserved}</td>
+  <td class="px-3.5 py-2.5 text-right font-semibold tabular-nums">{item.quantity_available}</td>
+  <td class="px-3.5 py-2.5 text-right text-muted tabular-nums">{item.reorder_point}</td>
+  <td class="px-3.5 py-2.5"><StatusBadge {status} /></td>
 </tr>
-
-<style>
-  .row td {
-    padding: 10px 14px;
-    border-top: 2px solid var(--ink);
-  }
-
-  .row-ok {
-    background: var(--surface);
-  }
-
-  .row-low {
-    background: var(--low-bg);
-  }
-
-  .row-out {
-    background: var(--out-bg);
-  }
-
-  .sku {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  .name {
-    font-weight: 600;
-  }
-
-  .num {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .muted {
-    color: var(--muted);
-  }
-
-  .strong {
-    font-weight: 600;
-  }
-</style>

@@ -12,34 +12,16 @@
     low: 'Low stock',
     out: 'Out of stock'
   };
+
+  const styles: Record<StockStatus, string> = {
+    ok: 'bg-ok-bg text-ok-ink',
+    low: 'bg-yellow text-ink',
+    out: 'bg-magenta text-white'
+  };
 </script>
 
-<span class="badge badge-{status}">{labels[status]}</span>
-
-<style>
-  .badge {
-    display: inline-block;
-    padding: 2px 10px;
-    border: 2px solid var(--ink);
-    font-size: 12px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    white-space: nowrap;
-  }
-
-  .badge-ok {
-    background: var(--ok-bg);
-    color: var(--ok-ink);
-  }
-
-  .badge-low {
-    background: var(--yellow);
-    color: var(--ink);
-  }
-
-  .badge-out {
-    background: var(--magenta);
-    color: #fff;
-  }
-</style>
+<span
+  class="badge inline-block border-2 border-ink px-2.5 py-0.5 text-xs font-semibold tracking-wide uppercase whitespace-nowrap {styles[status]}"
+>
+  {labels[status]}
+</span>
