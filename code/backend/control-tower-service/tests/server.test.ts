@@ -10,6 +10,7 @@
  * @module tests/server
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import { EventEmitter } from 'node:events';
 import type { Channel, ConsumeMessage, Replies } from 'amqplib';
 import { envelope, orderReceived } from './helpers/events.js';
 
@@ -26,8 +27,10 @@ const channel = {
   ack: jest.fn<Channel['ack']>(),
   nack: jest.fn<Channel['nack']>(),
 };
-/** Fake `amqp.connect`, resolving to a connection that hands out the fake channel. */
-const connect = jest.fn(async () => ({ createChannel: async () => channel }));
+/** Fake connection: an EventEmitter like amqplib's, so tests can emit 'close' and 'error'. */
+const connection = Object.assign(new EventEmitter(), { createChannel: async () => channel });
+/** Fake `amqp.connect`, resolving to the fake connection. */
+const connect = jest.fn(async () => connection);
 jest.unstable_mockModule('amqplib', () => ({ default: { connect } }));
 
 /** Fake handler, so these tests don't need a database. */
