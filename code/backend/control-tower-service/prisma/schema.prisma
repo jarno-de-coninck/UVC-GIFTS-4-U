@@ -29,6 +29,9 @@ model TrackedOrder {
   currentStatus        OrderStatus  @map("current_status")
   promisedDeliveryDate DateTime     @map("promised_delivery_date")
   items                TrackedOrderItem[]
+  /// The partner that has to act next. Optional, so the migration also works on a database that already has orders
+  responsiblePartnerId String?  @map("responsible_partner_id")
+  responsiblePartner   Partner? @relation(fields: [responsiblePartnerId], references: [partnerId])
 
   @@map("tracked_order")
 }
@@ -42,4 +45,14 @@ model TrackedOrderItem {
   order   TrackedOrder @relation(fields: [orderId], references: [orderId])
 
   @@map("tracked_order_item")
+}
+
+/// PARTNER from the Control Tower ERD: one row per company in the supply chain.
+model Partner {
+  partnerId String @id @map("partner_id")
+  /// A value of the Partner enum in products/api-message-design.md, e.g. WAREHOUSE
+  name      String @unique
+  orders    TrackedOrder[]
+
+  @@map("partner")
 }
