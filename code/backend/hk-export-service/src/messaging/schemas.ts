@@ -1,10 +1,10 @@
 /**
- * Schemas of the events HK publishes, following the API Message Design
- * (products/api-message-design.md).
+ * Schemas of the events HK receives and publishes, following the API Message
+ * Design (products/api-message-design.md).
  *
  * Every message has the same envelope; only `data` differs per event type.
  * The schemas are stricter than the shared types where the design fixes a
- * value for HK, e.g. `producer` is always `HK_EXPORT`.
+ * value for HK, e.g. HK's own events always have `producer` `HK_EXPORT`.
  *
  * @module messaging/schemas
  */
@@ -45,6 +45,23 @@ const RestockBase = z.object({
   sku: nonEmpty,
 });
 
+// Incoming
+
+export const RestockTrigger = z.enum(['AUTOMATIC', 'MANUAL']);
+
+export const RestockOrderedData = RestockBase.extend({
+  quantity_ordered: quantity,
+  trigger_type: RestockTrigger,
+  requested_delivery_date: timestamp,
+  /** The Control Tower action that asked for this extra restock order. */
+  action_id: uuid.optional(),
+}).refine((data) => data.trigger_type !== 'MANUAL' || data.action_id !== undefined, {
+  message: 'action_id is required when trigger_type is MANUAL',
+  path: ['action_id'],
+});
+
+// Outgoing
+
 export const RestockConfirmedData = RestockBase.extend({
   quantity_ordered: quantity,
   expected_delivery_date: timestamp,
@@ -77,14 +94,21 @@ export const TransportRequestedData = z.object({
   requested_pickup_date: timestamp,
 });
 
-/** The envelope around `data`, with the event type and version fixed per event. */
-const envelope = <EventType extends string, Data extends z.ZodType>(eventType: EventType, data: Data) =>
+/**
+ * The envelope around `data`, with the event type, version and producer fixed
+ * per event. The producer defaults to HK, for the events HK publishes.
+ */
+const envelope = <EventType extends string, Data extends z.ZodType>(
+  eventType: EventType,
+  data: Data,
+  producer: 'HK_EXPORT' | 'WAREHOUSE' = 'HK_EXPORT',
+) =>
   z.object({
     event_id: uuid,
     event_type: z.literal(eventType),
     event_version: z.literal(1),
     occurred_at: timestamp,
-    producer: z.literal('HK_EXPORT'),
+    producer: z.literal(producer),
     /** The restock_order_id the message is about. */
     correlation_id: uuid,
     causation_id: uuid.optional(),
@@ -92,6 +116,14 @@ const envelope = <EventType extends string, Data extends z.ZodType>(eventType: E
   });
 
 const correlationMismatch = { message: 'correlation_id must be the restock_order_id of the message', path: ['correlation_id'] };
+
+/** A restock order from the warehouse; extra orders from the Control Tower arrive as `MANUAL`. */
+export const RestockOrderedEvent = envelope(RoutingKey.RESTOCK_ORDERED, RestockOrderedData, 'WAREHOUSE').refine(
+  (event) => event.correlation_id === event.data.restock_order_id,
+  correlationMismatch,
+);
+
+export type RestockOrderedEvent = z.infer<typeof RestockOrderedEvent>;
 
 export const RestockConfirmedEvent = envelope(RoutingKey.RESTOCK_CONFIRMED, RestockConfirmedData).refine(
   (event) => event.correlation_id === event.data.restock_order_id,

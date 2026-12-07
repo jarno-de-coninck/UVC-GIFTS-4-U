@@ -4,8 +4,8 @@
  * @module tests/messaging/schemas
  */
 import { describe, it, expect } from '@jest/globals';
-import { HkEvent } from '../../src/messaging/schemas.js';
-import { restockConfirmed, restockDelayed, restockDispatched, transportRequested } from './fixtures.js';
+import { HkEvent, RestockOrderedEvent } from '../../src/messaging/schemas.js';
+import { restockConfirmed, restockDelayed, restockDispatched, restockOrdered, transportRequested } from './fixtures.js';
 
 const isValid = (event: unknown) => HkEvent.safeParse(event).success;
 
@@ -57,6 +57,78 @@ describe('envelope', () => {
 
   it('rejects a correlation_id that is not the restock order', () => {
     expect(isValid({ ...restockConfirmed(), correlation_id: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d' })).toBe(false);
+  });
+});
+
+describe('restock.ordered (incoming)', () => {
+  const isValidOrder = (event: unknown) => RestockOrderedEvent.safeParse(event).success;
+  const ACTION_ID = '0e9b1c44-73d2-4f0a-b6a1-9f3c2d8e7a10';
+
+  it('accepts a valid AUTOMATIC restock order', () => {
+    expect(isValidOrder(restockOrdered())).toBe(true);
+  });
+
+  it('accepts a MANUAL restock order with an action_id', () => {
+    const event = restockOrdered();
+
+    expect(isValidOrder({ ...event, data: { ...event.data, trigger_type: 'MANUAL', action_id: ACTION_ID } })).toBe(true);
+  });
+
+  it('rejects a MANUAL restock order without an action_id', () => {
+    const event = restockOrdered();
+
+    expect(isValidOrder({ ...event, data: { ...event.data, trigger_type: 'MANUAL' } })).toBe(false);
+  });
+
+  it.each(['restock_order_id', 'sku', 'quantity_ordered', 'trigger_type', 'requested_delivery_date'])(
+    'rejects an order without %s',
+    (field) => {
+      const event = restockOrdered();
+      const data: Record<string, unknown> = { ...event.data };
+      delete data[field];
+
+      expect(isValidOrder({ ...event, data })).toBe(false);
+    },
+  );
+
+  it.each([0, -5, 2.5])('rejects a quantity_ordered of %p', (quantity) => {
+    const event = restockOrdered();
+    event.data.quantity_ordered = quantity;
+
+    expect(isValidOrder(event)).toBe(false);
+  });
+
+  it('rejects an empty sku', () => {
+    const event = restockOrdered();
+    event.data.sku = '';
+
+    expect(isValidOrder(event)).toBe(false);
+  });
+
+  it('rejects an unknown trigger_type', () => {
+    const event = restockOrdered();
+    event.data.trigger_type = 'SOMETIMES';
+
+    expect(isValidOrder(event)).toBe(false);
+  });
+
+  it('rejects an order without event_id', () => {
+    const event: Record<string, unknown> = restockOrdered();
+    delete event.event_id;
+
+    expect(isValidOrder(event)).toBe(false);
+  });
+
+  it('rejects a producer other than WAREHOUSE', () => {
+    expect(isValidOrder({ ...restockOrdered(), producer: 'HK_EXPORT' })).toBe(false);
+  });
+
+  it('rejects a correlation_id that is not the restock order', () => {
+    expect(isValidOrder({ ...restockOrdered(), correlation_id: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d' })).toBe(false);
+  });
+
+  it('is not an event HK may publish', () => {
+    expect(isValid(restockOrdered())).toBe(false);
   });
 });
 
