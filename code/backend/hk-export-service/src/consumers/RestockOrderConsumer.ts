@@ -3,30 +3,28 @@
  *
  * @module consumers/RestockOrderConsumer
  */
+import { z } from 'zod';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
+import { RestockOrderedEvent } from '../messaging/schemas.js';
 import { expectedDeliveryDate } from '../restock/deliveryDate.js';
 
 /**
- * The fields HK uses from a `restock.ordered` event (API Message Design).
+ * Best-effort IDs of a message that failed validation, for the log.
  *
- * Extra restock orders from the Control Tower arrive the same way: the
- * warehouse turns them into a `restock.ordered` with `trigger_type` `MANUAL`.
+ * The message is not trusted at this point, so every field may be missing.
  */
-export interface RestockOrderedMessage {
-  event_id: string;
-  data: {
-    restock_order_id: string;
-    sku: string;
-    quantity_ordered: number;
-    trigger_type: 'AUTOMATIC' | 'MANUAL';
-  };
-}
+const describeMessage = (message: unknown): string => {
+  const { event_id: eventId, data } = (message ?? {}) as { event_id?: unknown; data?: { restock_order_id?: unknown } };
+  return `event_id ${String(eventId ?? 'unknown')}, restock_order_id ${String(data?.restock_order_id ?? 'unknown')}`;
+};
 
 /**
- * Saves every incoming restock order as confirmed.
+ * Saves every valid incoming restock order as confirmed.
  *
  * HK confirms an order as soon as it arrives (HK-FR002), so there is no
- * separate "received" status. The database is injected so tests can use
+ * separate "received" status. Extra restock orders from the Control Tower
+ * arrive the same way: the warehouse turns them into a `restock.ordered`
+ * with `trigger_type` `MANUAL`. The database is injected so tests can use
  * their own test database.
  */
 export class RestockOrderConsumer {
@@ -34,25 +32,36 @@ export class RestockOrderConsumer {
   constructor(private readonly db: PrismaClient) {}
 
   /**
-   * Saves one restock order with status `CONFIRMED` and an expected delivery
-   * date of order date + 14 days.
+   * Validates one `restock.ordered` message and saves it with status
+   * `CONFIRMED` and an expected delivery date of order date + 14 days.
    *
-   * Proof of concept: the message is trusted to be a {@link RestockOrderedMessage};
-   * validating it is #287.
+   * An invalid message is logged and not saved (US-HK-01 AC3). It resolves
+   * normally, so the message is acked and not redelivered: it would fail the
+   * same way every time.
    *
-   * @param message - The parsed `restock.ordered` event.
+   * @param message - The parsed message body, not trusted yet.
    * @throws When saving fails for another reason than a duplicate.
    */
   async handle(message: unknown): Promise<void> {
-    const { restock_order_id: restockOrderId, sku, quantity_ordered, trigger_type } = (message as RestockOrderedMessage).data;
+    const result = RestockOrderedEvent.safeParse(message);
+    if (!result.success) {
+      console.error(`Rejected restock order (${describeMessage(message)}): it does not match the event contract\n${z.prettifyError(result.error)}`);
+      return;
+    }
+
+    await this.save(result.data);
+  }
+
+  /** Saves a valid restock order; a duplicate `restock_order_id` is ignored. */
+  private async save({ data }: RestockOrderedEvent): Promise<void> {
     const orderDate = new Date();
 
     try {
       await this.db.supplierRestockOrder.create({
         data: {
-          restockOrderId,
-          sku,
-          quantityOrdered: quantity_ordered,
+          restockOrderId: data.restock_order_id,
+          sku: data.sku,
+          quantityOrdered: data.quantity_ordered,
           status: 'CONFIRMED',
           createdAt: orderDate,
           expectedDeliveryDate: expectedDeliveryDate(orderDate),
@@ -61,12 +70,12 @@ export class RestockOrderConsumer {
     } catch (error) {
       // restock_order_id is the primary key: a duplicate means this order was already saved
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        console.log(`Restock order ${restockOrderId} was already saved, ignoring the duplicate`);
+        console.log(`Restock order ${data.restock_order_id} was already saved, ignoring the duplicate`);
         return;
       }
       throw error;
     }
 
-    console.log(`Restock order ${restockOrderId} saved as CONFIRMED (${trigger_type}, ${quantity_ordered} × ${sku})`);
+    console.log(`Restock order ${data.restock_order_id} saved as CONFIRMED (${data.trigger_type}, ${data.quantity_ordered} × ${data.sku})`);
   }
 }
