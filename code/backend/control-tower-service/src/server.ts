@@ -8,7 +8,7 @@
 // Must be the first import: the code below reads process.env
 import 'dotenv/config';
 import amqp from 'amqplib';
-import { handleOrderReceived } from './handleOrderReceived.js';
+import { handleEvent } from './handleEvent.js';
 import { app } from './app.js';
 
 /** Fanout exchange the webshop publishes orders to. */
@@ -28,11 +28,11 @@ await channel.consume(ORDERS_QUEUE, async (msg) => {
   // RabbitMQ sends null when the consumer is cancelled, e.g. the queue was deleted
   if (!msg) return;
   try {
-    await handleOrderReceived(JSON.parse(msg.content.toString()));
+    await handleEvent(JSON.parse(msg.content.toString()));
     channel.ack(msg);
   } catch (error) {
     // Reject without requeueing, so one broken message can't crash the service again and again
-    console.error('Could not save order, message rejected:', error);
+    console.error('Could not process event, message rejected:', error);
     channel.nack(msg, false, false);
   }
 });
