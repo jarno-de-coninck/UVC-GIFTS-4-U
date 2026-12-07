@@ -49,20 +49,22 @@ On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server s
 ```text
 src/
 ├── app.ts                  # Express app with /health, kept separate so tests can import it
-├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ
+├── server.ts               # Loads .env, starts the HTTP server, connects to RabbitMQ and starts the outbox relay
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
 ├── consumers/
-│   ├── RestockOrderConsumer.ts # Validates restock.ordered messages and saves them as confirmed restock orders
+│   ├── RestockOrderConsumer.ts # Validates restock.ordered messages, saves them as confirmed and writes restock.confirmed to the outbox
 │   └── index.ts                # The consumer instances, wired to the HK database
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
-│   ├── rabbitmq.ts             # The shared connection; declares the topology and starts consuming on connect
+│   ├── rabbitmq.ts             # The shared connection and sender; on connect declares the topology, opens the sender and starts consuming
 │   └── prisma.ts               # The shared Prisma client for the HK database
 ├── messaging/
 │   ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
 │   ├── consume.ts          # Reads a queue and acks each message only after it is handled
 │   ├── schemas.ts          # zod schemas of the events HK receives and publishes (the shared event contract)
-│   └── EventPublisher.ts   # Validates every event against the schemas before sending it
+│   ├── EventPublisher.ts   # Validates every event against the schemas before sending it
+│   ├── ChannelSender.ts    # Sends events over a RabbitMQ channel; throws while there is none
+│   └── OutboxRelay.ts      # Background job that publishes unpublished outbox events about every second
 └── restock/
     └── deliveryDate.ts     # Expected delivery date: order date + 14 days
 prisma/
@@ -74,7 +76,7 @@ tests/
 ├── helpers/
 │   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
 ├── consumers/
-│   └── RestockOrderConsumer.test.ts  # Valid orders saved as CONFIRMED, invalid ones logged and not saved, duplicates ignored
+│   └── RestockOrderConsumer.test.ts  # Valid orders saved as CONFIRMED with one restock.confirmed in the outbox, invalid ones and duplicates not saved
 ├── lib/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 │   └── prisma.test.ts      # Tests that the migrations create the tables from the HK ERD
@@ -83,7 +85,9 @@ tests/
 │   ├── topology.test.ts    # Declare tests with a mocked channel
 │   ├── consume.test.ts     # Ack after handling, drop failed or non-JSON messages
 │   ├── schemas.test.ts     # Valid events pass, missing or wrong fields fail
-│   └── EventPublisher.test.ts  # Invalid events are logged and not sent
+│   ├── EventPublisher.test.ts  # Invalid events are logged and not sent
+│   ├── ChannelSender.test.ts   # Publishes persistent JSON, throws without an open channel
+│   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down
 └── restock/
     └── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year
 
@@ -167,6 +171,30 @@ docker compose logs hk-export-service
 
 The log shows `Restock order aaaaaaaa-... saved as CONFIRMED (AUTOMATIC, 50 × MUG-001)`. Change `quantity_ordered` to `0` (and the IDs, or it is ignored as a duplicate) to see an order being rejected. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `restock.ordered`.
 
+### Publishing events (outbox)
+
+HK never publishes straight to RabbitMQ from where something happens. It uses the outbox pattern from the API Message Design ([Reliability](../../../products/api-message-design.md#reliability)), so no event is lost when RabbitMQ is down:
+
+1. The event is saved in the `outbox_event` table in the same transaction as the data it is about. For a new restock order, `RestockOrderConsumer` saves the order and its `restock.confirmed` together (US-HK-02 AC2), so there is never a confirmed order without its event. A duplicate order rolls back both.
+2. `OutboxRelay` runs about every second. It reads the rows without `published_at`, oldest first, sends each through `EventPublisher` (so it is checked against the [event contract](#event-contract)) and then sets `published_at`.
+3. While RabbitMQ is not connected, `ChannelSender` throws: the relay stops that round and the events stay in the outbox until a later round. It logs this once, not every second.
+
+The `restock.confirmed` has `correlation_id` = `restock_order_id` and `causation_id` = the `event_id` of the `restock.ordered` it answers, with the `sku`, `quantity_ordered` and `expected_delivery_date` of the order in `data`.
+
+An outbox event that breaks the contract is logged every round and stays unpublished. That can only happen through a bug in HK, so it stays visible until it is fixed; the events after it are still published.
+
+**Try it yourself.** Nothing in GIFTS-4-U binds `restock.confirmed` yet, so make a queue to catch it, publish a restock order as in [Receiving restock orders](#receiving-restock-orders) and read the queue:
+
+```bash
+docker compose exec rabbitmq rabbitmqadmin declare queue name=try.restock-confirmed durable=false
+docker compose exec rabbitmq rabbitmqadmin declare binding source=gifts4u.events destination=try.restock-confirmed routing_key=restock.confirmed
+# publish the restock.ordered from "Receiving restock orders" here
+docker compose exec rabbitmq rabbitmqadmin get queue=try.restock-confirmed count=1 ackmode=ack_requeue_false
+docker compose exec rabbitmq rabbitmqadmin delete queue name=try.restock-confirmed
+```
+
+The payload is the `restock.confirmed` for your order.
+
 ---
 
 ## Startup and RabbitMQ
@@ -175,7 +203,8 @@ HK starts without any other service running (US-HK-12). The HTTP server starts f
 
 - When RabbitMQ is not reachable yet, HK does not crash but retries with a growing wait: 1s, 2s, 4s, ... up to 30s between attempts.
 - When an open connection is lost, HK starts reconnecting the same way.
-- After connecting, HK declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)) and then starts consuming its queue. If that fails, the attempt counts as failed and HK retries.
+- After connecting, HK declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)), opens the channel it publishes on and then starts consuming its queue. If that fails, the attempt counts as failed and HK retries.
+- The outbox relay starts right away; until HK is connected, events wait in the outbox (see [Publishing events](#publishing-events-outbox)).
 - `/health` keeps responding the whole time and shows the connection in `broker`.
 
 RabbitMQ can take around 30 seconds to start, so a few failed attempts in the log right after `docker compose up` are normal.
