@@ -3,18 +3,20 @@
  *
  * @module handleEvent
  */
-import type { EventEnvelope } from './events.js';
+import { envelopeSchema, type EventEnvelope } from './events.js';
 import { handlers } from './handlers.js';
 import { prisma } from './lib/prisma.js';
 import { EventCategory } from './generated/prisma/enums.js';
 
 /**
- * Runs the handler for the event's type, then saves the event in the event log.
+ * Checks the envelope, runs the handler for the event's type and saves the event in the event log.
  * Event types without a handler are only logged.
  *
- * @param event - The received message.
+ * @param message - The parsed JSON of the received message.
+ * @throws {ZodError} When the message does not match the shared event contract. Nothing is saved then.
  */
-export async function handleEvent(event: EventEnvelope): Promise<void> {
+export async function handleEvent(message: unknown): Promise<void> {
+  const event = envelopeSchema.parse(message);
   await handlers[event.event_type]?.(event);
   // After the handler, so order.received is linked to the order it just created
   await logEvent(event);

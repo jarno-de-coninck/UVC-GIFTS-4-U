@@ -109,6 +109,15 @@ describe('receiving an order', () => {
     expect(channel.ack).not.toHaveBeenCalled();
   });
 
+  it('AC6: logs why a message is rejected', async () => {
+    const error = new Error('invalid event');
+    handleEvent.mockRejectedValue(error);
+
+    await deliver(fakeMessage(event));
+
+    expect(consoleError).toHaveBeenCalledWith('Could not process event, message rejected:', error);
+  });
+
   it('rejects a message that is not valid JSON', async () => {
     const msg = { content: Buffer.from('not json') } as ConsumeMessage;
 

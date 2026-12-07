@@ -73,4 +73,18 @@ describe('handleEvent', () => {
 
     expect(await prisma.orderEvent.count()).toBe(0);
   });
+
+  it('AC6: saves nothing for an order.received event that breaks the contract', async () => {
+    await expect(handleEvent(envelope('order.received', { ...orderReceived, customer_type: 'B2X' }))).rejects.toThrow();
+
+    expect(await prisma.trackedOrder.count()).toBe(0);
+    expect(await prisma.orderEvent.count()).toBe(0);
+  });
+
+  it('AC6: saves nothing for a message without an envelope', async () => {
+    await expect(handleEvent({ data: orderReceived })).rejects.toThrow();
+
+    expect(await prisma.trackedOrder.count()).toBe(0);
+    expect(await prisma.orderEvent.count()).toBe(0);
+  });
 });
