@@ -25,7 +25,7 @@ export const orderReceived: OrderReceived = {
 /** Wraps `data` in an envelope with a new event_id, like a real message. */
 export function envelope(
   eventType: string,
-  data: Record<string, unknown>,
+  data: EventEnvelope['data'],
   producer: EventEnvelope['producer'] = 'WEBSHOP',
   correlationId = ORDER_ID,
 ): EventEnvelope {

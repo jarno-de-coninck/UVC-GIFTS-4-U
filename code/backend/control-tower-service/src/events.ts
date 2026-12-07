@@ -7,6 +7,9 @@
 /** The Partner enum in products/api-message-design.md: the services that send messages. */
 export type Partner = 'WEBSHOP' | 'WAREHOUSE' | 'PRINTZ' | 'HK_EXPORT' | 'DHL' | 'CONTROL_TOWER';
 
+/** Any value that can be sent as JSON. */
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
 /** The envelope around every message. Only `data` is different per event type. */
 export type EventEnvelope = {
   event_id: string;
@@ -20,7 +23,8 @@ export type EventEnvelope = {
   correlation_id: string;
   /** The event_id of the message that caused this one */
   causation_id?: string;
-  data: Record<string, unknown>;
+  /** Parsed from JSON, so it only holds JSON values */
+  data: { [key: string]: JsonValue };
 };
 
 /** The parts of the `order.received` data the Control Tower uses. */
