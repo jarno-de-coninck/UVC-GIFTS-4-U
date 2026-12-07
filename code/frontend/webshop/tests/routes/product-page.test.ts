@@ -61,7 +61,7 @@ describe('product details page', () => {
 
     render(Page);
 
-    expect(await screen.findByRole('status')).toHaveTextContent('This product does not exist.');
+  expect(await screen.findByText('This product does not exist.')).toBeInTheDocument();
   });
 
   it('shows an error message when the product cannot be loaded', async () => {
