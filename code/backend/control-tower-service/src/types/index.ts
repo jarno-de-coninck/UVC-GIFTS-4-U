@@ -3,6 +3,7 @@
  *
  * @module types
  */
+import type { OrderStatus } from '../generated/prisma/enums.js';
 
 /** The TrackedOrder resource. More fields are added per acceptance criterion. */
 export interface TrackedOrder {
@@ -12,6 +13,8 @@ export interface TrackedOrder {
   customer_type: 'B2B' | 'B2C';
   /** The SKU of every product in the order */
   skus: string[];
+  /** The latest happy flow step of the order; grows with the OrderStatus enum in the Prisma schema */
+  current_status: OrderStatus;
 }
 
 /** Which page of a list is asked for. */

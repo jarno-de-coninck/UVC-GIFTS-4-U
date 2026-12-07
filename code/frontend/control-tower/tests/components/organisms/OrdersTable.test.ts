@@ -34,4 +34,11 @@ describe('OrdersTable', () => {
     expect(screen.getByRole('columnheader', { name: 'SKU' })).toBeInTheDocument();
     expect(screen.getByText('TSH-WHT-M-001, MUG-WHT-330ML-001')).toBeInTheDocument();
   });
+
+  it('AC4: shows the current status', () => {
+    render(OrdersTable, { props: { orders: [order({ current_status: 'STOCK_RESERVED' })] } });
+
+    expect(screen.getByRole('columnheader', { name: 'Status' })).toBeInTheDocument();
+    expect(screen.getByText('Stock reserved')).toBeInTheDocument();
+  });
 });

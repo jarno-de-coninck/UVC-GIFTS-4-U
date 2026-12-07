@@ -1,3 +1,5 @@
+import type { OrderStatus } from './status.js';
+
 /** The TrackedOrder resource of the Control Tower API (products/api-specification.md). */
 export type TrackedOrder = {
   order_id: string;
@@ -5,4 +7,6 @@ export type TrackedOrder = {
   customer_type: 'B2B' | 'B2C';
   /** The SKU of every product in the order */
   skus: string[];
+  /** The latest happy flow step of the order */
+  current_status: OrderStatus;
 };

@@ -19,6 +19,7 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
   order_number: order.orderNumber,
   customer_type: order.customerType,
   skus: order.items.map((item) => item.sku),
+  current_status: order.currentStatus,
 });
 
 /** Reads tracked orders and returns them as API resources. */
