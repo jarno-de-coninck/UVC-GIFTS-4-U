@@ -82,6 +82,13 @@ describe('GET /orders', () => {
     ]);
   });
 
+  it('AC4: returns the current status of every order', async () => {
+    const res = await request(app).get('/orders');
+
+    // ORDER_RECEIVED is the only status so far; the other happy flow statuses come with their events (US-CT-04 and later)
+    expect(res.body.data).toEqual([expect.objectContaining({ order_number: 'G4U-2026-000123', current_status: 'ORDER_RECEIVED' })]);
+  });
+
   it('returns the first page of 25 orders when no page is asked for', async () => {
     const res = await request(app).get('/orders');
 
