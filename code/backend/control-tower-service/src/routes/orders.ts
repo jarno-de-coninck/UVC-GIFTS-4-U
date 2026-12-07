@@ -1,23 +1,26 @@
 /**
  * Routes for /orders (products/api-specification.md, Control Tower).
  *
+ * Routes only translate HTTP to service calls; the logic lives in {@link OrderService}.
+ *
  * @module routes/orders
  */
 import { Router } from 'express';
-import { prisma } from '../lib/prisma.js';
+import { orderService } from '../services/index.js';
+import { parsePagination } from '../lib/pagination.js';
 
+/** Router mounted at `/orders`. */
 export const ordersRouter = Router();
 
-/** The orders with everything the overview shows. */
-const findOrders = () => prisma.trackedOrder.findMany();
-
-/** Maps a database row to the TrackedOrder resource of the API spec, in snake_case. */
-const toTrackedOrder = (order: Awaited<ReturnType<typeof findOrders>>[number]) => ({
-  order_id: order.orderId,
-  order_number: order.orderNumber,
-});
-
-/** `GET /orders` - the orders for the overview. */
-ordersRouter.get('/', async (_req, res) => {
-  res.json({ data: (await findOrders()).map(toTrackedOrder) });
+/**
+ * `GET /orders` - one page of the orders for the overview.
+ *
+ * @example
+ * // Request
+ * GET /orders?page=1&page_size=25
+ * // Response 200
+ * { "data": [{ "order_id": "a3b1e6d0-…", "order_number": "G4U-2026-000123" }], "page": 1, "page_size": 25, "total": 1 }
+ */
+ordersRouter.get('/', async (req, res) => {
+  res.json(await orderService.listOrders(parsePagination(req.query)));
 });
