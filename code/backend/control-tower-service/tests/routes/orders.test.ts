@@ -89,6 +89,15 @@ describe('GET /orders', () => {
     expect(res.body.data).toEqual([expect.objectContaining({ order_number: 'G4U-2026-000123', current_status: 'ORDER_RECEIVED' })]);
   });
 
+  it('AC5: returns the promised delivery date of every order', async () => {
+    const res = await request(app).get('/orders');
+
+    // An ISO 8601 string with milliseconds, as toISOString() writes it
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ order_number: 'G4U-2026-000123', promised_delivery_date: '2026-12-02T17:00:00.000Z' }),
+    ]);
+  });
+
   it('returns the first page of 25 orders when no page is asked for', async () => {
     const res = await request(app).get('/orders');
 

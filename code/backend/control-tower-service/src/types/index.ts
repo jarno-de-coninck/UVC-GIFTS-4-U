@@ -15,6 +15,8 @@ export interface TrackedOrder {
   skus: string[];
   /** The latest happy flow step of the order; grows with the OrderStatus enum in the Prisma schema */
   current_status: OrderStatus;
+  /** ISO 8601 timestamp, for example `2026-12-02T17:00:00.000Z` */
+  promised_delivery_date: string;
 }
 
 /** Which page of a list is asked for. */
