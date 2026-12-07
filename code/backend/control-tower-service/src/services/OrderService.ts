@@ -11,6 +11,7 @@ import type { Page, Pagination, TrackedOrder } from '../types/index.js';
 const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
   order_id: order.orderId,
   order_number: order.orderNumber,
+  customer_type: order.customerType,
 });
 
 /** Reads tracked orders and returns them as API resources. */

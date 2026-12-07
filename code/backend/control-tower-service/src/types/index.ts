@@ -8,6 +8,8 @@
 export interface TrackedOrder {
   order_id: string;
   order_number: string;
+  /** CustomerType from products/api-message-design.md */
+  customer_type: 'B2B' | 'B2C';
 }
 
 /** Which page of a list is asked for. */
