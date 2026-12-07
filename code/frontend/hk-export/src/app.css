@@ -1,0 +1,32 @@
+:root {
+  --ink: #111;
+  --muted: #52524e;
+  --page: #f4f4f0;
+  --yellow: #ffe600;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.5 'IBM Plex Sans', sans-serif;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-family: 'Archivo Black', sans-serif;
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+h1 {
+  font-size: 34px;
+}
