@@ -38,25 +38,13 @@
 />
 
 {#if error}
-  <p class="error-banner" role="alert">Could not load stock: {error}</p>
+  <p class="mb-4 border-2 border-ink bg-out-bg px-3.5 py-2.5 font-semibold" role="alert">
+    Could not load stock: {error}
+  </p>
 {/if}
 
 {#if loading && items.length === 0}
-  <p class="status-note">Loading stock...</p>
+  <p class="text-muted">Loading stock...</p>
 {:else}
   <StockTable {items} />
 {/if}
-
-<style>
-  .error-banner {
-    margin: 0 0 16px;
-    padding: 10px 14px;
-    background: var(--out-bg);
-    border: 2px solid var(--ink);
-    font-weight: 600;
-  }
-
-  .status-note {
-    color: var(--muted);
-  }
-</style>
