@@ -9,9 +9,11 @@ import { render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
 
-vi.mock('../../src/lib/api.js', () => ({
-  fetchOrders: vi.fn().mockResolvedValue([{ order_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', order_number: 'G4U-2026-000123' }])
-}));
+// vi.mock runs before the imports, so the test data is imported inside it
+vi.mock('../../src/lib/api.js', async () => {
+  const { order } = await import('../helpers/testData.js');
+  return { fetchOrders: vi.fn().mockResolvedValue([order()]) };
+});
 
 /** Tests for the overview page. */
 describe('overview page', () => {

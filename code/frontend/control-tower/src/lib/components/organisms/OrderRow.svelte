@@ -8,4 +8,6 @@
 <tr>
   <td class="border-b border-gray-300 p-2">{order.order_number}</td>
   <td class="border-b border-gray-300 p-2"><Badge label={order.customer_type} /></td>
+  <!-- An order can have several products -->
+  <td class="border-b border-gray-300 p-2">{order.skus.join(', ')}</td>
 </tr>

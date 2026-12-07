@@ -10,5 +10,6 @@ export const order = (overrides: Partial<TrackedOrder> = {}): TrackedOrder => ({
   order_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
   order_number: 'G4U-2026-000123',
   customer_type: 'B2C',
+  skus: ['MUG-001'],
   ...overrides
 });
