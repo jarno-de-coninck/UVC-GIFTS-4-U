@@ -48,9 +48,11 @@ services:
       # Service names resolve on the compose network; localhost would point at the gateway container itself
       CAR_SERVICE_URL: http://car-service:4000
       AUTH_SERVICE_URL: http://auth-service:4001
+      CONTROL_TOWER_SERVICE_URL: http://control-tower-service:4007
     depends_on:
       - car-service
       - auth-service
+      - control-tower-service
     ports:
       - "3000:3000"
 
@@ -94,8 +96,34 @@ services:
     ports:
       - "4006:4006"
 
+  control-tower-service:
+    build: ./control-tower-service
+    environment:
+      PORT: 4007
+      # Its own SQLite file in its own volume: no other service mounts it (US-CT-44)
+      DATABASE_URL: file:/data/database.sqlite
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    volumes:
+      - control-tower-data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    # The service does not reconnect to RabbitMQ by itself, so Docker restarts it when the connection drops
+    restart: unless-stopped
+    ports:
+      - "4007:4007"
+
+  # The Control Tower frontend on http://localhost:8080; the browser calls the gateway on localhost:3000
+  control-tower-frontend:
+    build: ../frontend/control-tower
+    depends_on:
+      - api-gateway-service
+    ports:
+      - "8080:80"
+
 volumes:
   car-data:
   auth-data:
   warehouse-data:
   hk-export-data:
+  control-tower-data:
