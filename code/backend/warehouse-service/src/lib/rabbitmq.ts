@@ -1,14 +1,11 @@
-/**
- * The service-wide RabbitMQ subscriber instance.
- *
- * Kept in its own module so the consumers can use it, while tests can
- * construct their own instances instead.
- *
- * @module lib/rabbitmq
- */
+import { RabbitMQConnection } from './RabbitMQConnection.js';
 import { RabbitMQSubscriber } from './RabbitMQSubscriber.js';
+import { declareTopology } from '../messaging/topology.js';
 
-/** Shared subscriber, connecting to the broker in `RABBITMQ_URL`. */
-export const rabbitMQSubscriber = new RabbitMQSubscriber(
-  process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672',
-);
+const rabbitMqUrl = process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672';
+
+export const rabbitMQConnection = new RabbitMQConnection(rabbitMqUrl, {
+  onConnect: declareTopology,
+});
+
+export const rabbitMQSubscriber = new RabbitMQSubscriber(rabbitMqUrl);
