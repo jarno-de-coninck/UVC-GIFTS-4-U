@@ -89,4 +89,15 @@ describe('handleOrderReceived', () => {
       promisedDeliveryDate: new Date('2026-12-02T17:00:00Z'),
     });
   });
+
+  it('AC4: sets the responsible partner of a new order to Warehouse', async () => {
+    await handleOrderReceived(event);
+
+    const order = await prisma.trackedOrder.findUnique({
+      where: { orderId: event.data.order_id },
+      include: { responsiblePartner: true },
+    });
+
+    expect(order?.responsiblePartner?.name).toBe('WAREHOUSE');
+  });
 });

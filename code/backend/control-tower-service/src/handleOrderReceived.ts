@@ -21,8 +21,8 @@ export interface OrderReceivedEvent {
 }
 
 /**
- * Saves the order from an `order.received` event as a new tracked order with status `ORDER_RECEIVED`,
- * together with one tracked order item per product.
+ * Saves the order from an `order.received` event as a new tracked order with status `ORDER_RECEIVED`
+ * and the Warehouse as responsible partner, together with one tracked order item per product.
  *
  * @param event - The received event.
  */
@@ -34,6 +34,8 @@ export async function handleOrderReceived(event: OrderReceivedEvent): Promise<vo
       customerType: event.data.customer_type,
       currentStatus: 'ORDER_RECEIVED',
       promisedDeliveryDate: new Date(event.data.promised_delivery_date),
+      // A new order waits for the warehouse to reserve its stock. connect finds the partner by name, so no id in the code
+      responsiblePartner: { connect: { name: 'WAREHOUSE' } },
       // Nested create: the order and its items are saved together, or not at all
       items: { create: event.data.items.map((item) => ({ id: item.order_item_id, sku: item.sku })) },
     },
