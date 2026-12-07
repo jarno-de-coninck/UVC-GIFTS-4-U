@@ -50,6 +50,17 @@ describe('GET /orders', () => {
     ]);
   });
 
+  it('AC2: returns the customer type of every order', async () => {
+    await handleOrderReceived({ ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'), customer_type: 'B2B' });
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ order_number: 'G4U-2026-000123', customer_type: 'B2C' }),
+      expect.objectContaining({ order_number: 'G4U-2026-000124', customer_type: 'B2B' }),
+    ]);
+  });
+
   it('returns the first page of 25 orders when no page is asked for', async () => {
     const res = await request(app).get('/orders');
 
