@@ -39,4 +39,8 @@ Temporary Items
 */vendor
 */database.sqlite
 
+## Claude Code
+# Local Claude Code settings and instructions
+.claude/
+
 # End of https://www.toptal.com/developers/gitignore/api/macos
