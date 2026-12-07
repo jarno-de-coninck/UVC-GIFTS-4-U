@@ -115,7 +115,7 @@ describe('order_event', () => {
         eventId: '5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11',
         eventType: 'restock.ordered',
         category: 'RESTOCK',
-        payload: { restock_order_id: '8d3f2b1a-6c4e-4a9b-b7d2-3e5f7a9c1b24', sku: 'MUG-001' },
+        payload: { restock_order_id: '8d3f2b1a-6c4e-4a9b-b7d2-3e5f7a9c1b24', sku: 'MUG-WHT-330ML-001' },
         occurredAt: new Date('2026-11-26T14:03:02Z'),
         partner: { connect: { name: 'WAREHOUSE' } },
       },
@@ -126,7 +126,7 @@ describe('order_event', () => {
       eventType: 'restock.ordered',
       category: 'RESTOCK',
       // Saved as JSON, so it comes back as an object
-      payload: { restock_order_id: '8d3f2b1a-6c4e-4a9b-b7d2-3e5f7a9c1b24', sku: 'MUG-001' },
+      payload: { restock_order_id: '8d3f2b1a-6c4e-4a9b-b7d2-3e5f7a9c1b24', sku: 'MUG-WHT-330ML-001' },
     });
   });
 });

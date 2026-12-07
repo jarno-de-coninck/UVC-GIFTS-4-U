@@ -4,14 +4,21 @@
  * @module services/OrderService
  */
 import { prisma } from '../lib/prisma.js';
-import type { TrackedOrder as TrackedOrderRow } from '../generated/prisma/client.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import type { Page, Pagination, TrackedOrder } from '../types/index.js';
+
+/** What is loaded with every order: only the SKU of each of its items. */
+const include = { items: { select: { sku: true } } } satisfies Prisma.TrackedOrderInclude;
+
+/** A tracked order row as loaded with {@link include}. */
+type TrackedOrderRow = Prisma.TrackedOrderGetPayload<{ include: typeof include }>;
 
 /** Maps a database row to the TrackedOrder resource of the API spec, in snake_case. */
 const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
   order_id: order.orderId,
   order_number: order.orderNumber,
   customer_type: order.customerType,
+  skus: order.items.map((item) => item.sku),
 });
 
 /** Reads tracked orders and returns them as API resources. */
@@ -24,7 +31,7 @@ export class OrderService {
   async listOrders({ page, pageSize }: Pagination): Promise<Page<TrackedOrder>> {
     // One transaction, so the page and the total come from the same moment
     const [orders, total] = await prisma.$transaction([
-      prisma.trackedOrder.findMany({ orderBy: { orderNumber: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.trackedOrder.findMany({ include, orderBy: { orderNumber: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
       prisma.trackedOrder.count(),
     ]);
     return { data: orders.map(toTrackedOrder), page, page_size: pageSize, total };
