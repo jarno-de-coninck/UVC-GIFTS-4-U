@@ -8,7 +8,7 @@
 // Must be the first import: the code below reads process.env
 import 'dotenv/config';
 import amqp from 'amqplib';
-import { handleOrderReceived } from './handleOrderReceived.js';
+import { handleEvent } from './handleEvent.js';
 import { app } from './app.js';
 
 /** Fanout exchange the webshop publishes orders to. */
@@ -18,6 +18,13 @@ const ORDERS_EXCHANGE = 'orders';
 const ORDERS_QUEUE = 'control-tower.orders';
 
 const connection = await amqp.connect(process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672');
+// amqplib doesn't reconnect by itself: without this the service keeps running but gets no orders anymore.
+// So it stops instead, and Docker (restart: unless-stopped) starts it again with a new connection
+connection.on('error', (error) => console.error('RabbitMQ connection error:', error));
+connection.on('close', () => {
+  console.error('RabbitMQ connection closed, stopping so the service is restarted');
+  process.exit(1);
+});
 const channel = await connection.createChannel();
 // assert* creates the exchange/queue if they don't exist yet, with the same settings as the webshop
 await channel.assertExchange(ORDERS_EXCHANGE, 'fanout', { durable: true });
@@ -28,11 +35,11 @@ await channel.consume(ORDERS_QUEUE, async (msg) => {
   // RabbitMQ sends null when the consumer is cancelled, e.g. the queue was deleted
   if (!msg) return;
   try {
-    await handleOrderReceived(JSON.parse(msg.content.toString()));
+    await handleEvent(JSON.parse(msg.content.toString()));
     channel.ack(msg);
   } catch (error) {
     // Reject without requeueing, so one broken message can't crash the service again and again
-    console.error('Could not save order, message rejected:', error);
+    console.error('Could not process event, message rejected:', error);
     channel.nack(msg, false, false);
   }
 });

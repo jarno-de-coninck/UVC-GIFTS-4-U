@@ -1,0 +1,31 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-ink: #111;
+  --color-muted: #52524e;
+  --color-page: #f4f4f0;
+  --color-yellow: #ffe600;
+  --color-blue: #00aeef;
+  --color-magenta: #ec008c;
+  --color-ok-bg: #dcfce7;
+  --color-ok-ink: #14532d;
+  --color-low-bg: #fef9c3;
+  --color-out-bg: #fce7f3;
+  --font-sans: 'IBM Plex Sans', sans-serif;
+  --font-display: 'Archivo Black', sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-page font-sans text-ink;
+  }
+
+  h1 {
+    @apply font-display text-[34px] leading-tight;
+  }
+}
+
+.material-icons {
+  font-size: 18px;
+  vertical-align: middle;
+}

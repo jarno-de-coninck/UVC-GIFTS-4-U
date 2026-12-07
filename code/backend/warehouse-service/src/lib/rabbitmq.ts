@@ -1,14 +1,16 @@
-/**
- * The service-wide RabbitMQ subscriber instance.
- *
- * Kept in its own module so the consumers can use it, while tests can
- * construct their own instances instead.
- *
- * @module lib/rabbitmq
- */
-import { RabbitMQSubscriber } from './RabbitMQSubscriber.js';
+import type { ChannelModel } from 'amqplib';
+import { RabbitMQConnection } from './RabbitMQConnection.js';
+import { consumeQueue } from '../messaging/consume.js';
+import { WAREHOUSE_ORDERS_QUEUE, declareTopology } from '../messaging/topology.js';
+import { orderConsumer } from '../consumers/index.js';
 
-/** Shared subscriber, connecting to the broker in `RABBITMQ_URL`. */
-export const rabbitMQSubscriber = new RabbitMQSubscriber(
-  process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672',
-);
+const rabbitMqUrl = process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672';
+
+async function setupMessaging(connection: ChannelModel): Promise<void> {
+  await declareTopology(connection);
+  await consumeQueue(connection, WAREHOUSE_ORDERS_QUEUE, (message) => orderConsumer.handle(message));
+}
+
+export const rabbitMQConnection = new RabbitMQConnection(rabbitMqUrl, {
+  onConnect: setupMessaging,
+});

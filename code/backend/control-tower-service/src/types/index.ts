@@ -1,0 +1,33 @@
+/**
+ * Shapes of the REST API (products/api-specification.md, Control Tower). Field names are snake_case, as in the spec.
+ *
+ * @module types
+ */
+import type { OrderStatus } from '../generated/prisma/enums.js';
+
+/** The TrackedOrder resource. More fields are added per acceptance criterion. */
+export interface TrackedOrder {
+  order_id: string;
+  order_number: string;
+  /** CustomerType from products/api-message-design.md */
+  customer_type: 'B2B' | 'B2C';
+  /** The SKU of every product in the order */
+  skus: string[];
+  /** The latest happy flow step of the order; grows with the OrderStatus enum in the Prisma schema */
+  current_status: OrderStatus;
+}
+
+/** Which page of a list is asked for. */
+export interface Pagination {
+  page: number;
+  pageSize: number;
+}
+
+/** One page of a list, in the list format of the API spec. */
+export interface Page<T> {
+  data: T[];
+  page: number;
+  page_size: number;
+  /** Number of items in the whole list, not only on this page. */
+  total: number;
+}

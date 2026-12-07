@@ -21,6 +21,24 @@ enum CustomerType {
   B2C
 }
 
+/// ORDER_EVENT.category: the part of the supply chain an event is about, the prefix of its event_type (products/api-message-design.md).
+enum EventCategory {
+  /// order.*
+  ORDER
+  /// return.*
+  RETURN
+  /// stock.*
+  STOCK
+  /// restock.*
+  RESTOCK
+  /// print.*
+  PRINT
+  /// transport.*
+  TRANSPORT
+  /// shipment.*
+  SHIPMENT
+}
+
 /// TRACKED_ORDER from the Control Tower ERD. More columns are added per acceptance criterion.
 model TrackedOrder {
   orderId       String       @id @map("order_id")
@@ -29,6 +47,10 @@ model TrackedOrder {
   currentStatus        OrderStatus  @map("current_status")
   promisedDeliveryDate DateTime     @map("promised_delivery_date")
   items                TrackedOrderItem[]
+  /// The partner that has to act next. Optional, so the migration also works on a database that already has orders
+  responsiblePartnerId String?  @map("responsible_partner_id")
+  responsiblePartner   Partner? @relation(fields: [responsiblePartnerId], references: [partnerId])
+  events               OrderEvent[]
 
   @@map("tracked_order")
 }
@@ -42,4 +64,33 @@ model TrackedOrderItem {
   order   TrackedOrder @relation(fields: [orderId], references: [orderId])
 
   @@map("tracked_order_item")
+}
+
+/// PARTNER from the Control Tower ERD: one row per company in the supply chain.
+model Partner {
+  partnerId String @id @map("partner_id")
+  /// A value of the Partner enum in products/api-message-design.md, e.g. WAREHOUSE
+  name      String @unique
+  orders    TrackedOrder[]
+  events    OrderEvent[]
+
+  @@map("partner")
+}
+
+/// ORDER_EVENT from the Control Tower ERD: every event the Control Tower received.
+model OrderEvent {
+  /// Same id as event_id in the message, so an event is never processed twice
+  eventId    String        @id @map("event_id")
+  /// Empty when the event is not about an order the Control Tower knows, e.g. a restock
+  orderId    String?       @map("order_id")
+  partnerId  String        @map("partner_id")
+  eventType  String        @map("event_type")
+  category   EventCategory
+  /// The data of the event
+  payload    Json
+  occurredAt DateTime      @map("occurred_at")
+  order      TrackedOrder? @relation(fields: [orderId], references: [orderId])
+  partner    Partner       @relation(fields: [partnerId], references: [partnerId])
+
+  @@map("order_event")
 }

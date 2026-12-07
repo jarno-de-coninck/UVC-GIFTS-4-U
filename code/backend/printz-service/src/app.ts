@@ -1,0 +1,19 @@
+/**
+ * Express app for the printz-service.
+ *
+ * Kept separate from `server.ts` so tests can import the app without
+ * opening a port.
+ *
+ * @module app
+ */
+import express from 'express';
+
+/** The configured Express app. */
+export const app = express();
+
+app.use(express.json());
+
+/** `GET /health` - liveness check used to see if the service is up. */
+app.get('/health', (_req, res) => {
+  res.json({ status: 'ok', service: 'printz-service', environment: process.env.NODE_ENV || 'development' });
+});

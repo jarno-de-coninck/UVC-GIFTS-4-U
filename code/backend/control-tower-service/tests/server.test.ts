@@ -1,7 +1,7 @@
 /**
  * Unit tests for the order consumer in `server.ts`.
  *
- * `amqplib`, `handleOrderReceived` and the Express app are replaced by fakes, so no RabbitMQ
+ * `amqplib`, `handleEvent` and the Express app are replaced by fakes, so no RabbitMQ
  * server, database or open port is needed. Importing
  * `server.ts` runs its setup once against the fake. The tests simulate
  * RabbitMQ delivering a message by calling the callback registered with
@@ -10,7 +10,9 @@
  * @module tests/server
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import { EventEmitter } from 'node:events';
 import type { Channel, ConsumeMessage, Replies } from 'amqplib';
+import { envelope, orderReceived } from './helpers/events.js';
 
 /** Signature of the callback passed to `channel.consume`; the server's callback is async. */
 type OnMessage = (msg: ConsumeMessage | null) => Promise<void>;
@@ -25,19 +27,21 @@ const channel = {
   ack: jest.fn<Channel['ack']>(),
   nack: jest.fn<Channel['nack']>(),
 };
-/** Fake `amqp.connect`, resolving to a connection that hands out the fake channel. */
-const connect = jest.fn(async () => ({ createChannel: async () => channel }));
+/** Fake connection: an EventEmitter like amqplib's, so tests can emit 'close' and 'error'. */
+const connection = Object.assign(new EventEmitter(), { createChannel: async () => channel });
+/** Fake `amqp.connect`, resolving to the fake connection. */
+const connect = jest.fn(async () => connection);
 jest.unstable_mockModule('amqplib', () => ({ default: { connect } }));
 
 /** Fake handler, so these tests don't need a database. */
-const handleOrderReceived = jest.fn<(event: unknown) => Promise<void>>();
-jest.unstable_mockModule('../src/handleOrderReceived.js', () => ({ handleOrderReceived }));
+const handleEvent = jest.fn<(event: unknown) => Promise<void>>();
+jest.unstable_mockModule('../src/handleEvent.js', () => ({ handleEvent }));
 
 /** Fake app, so importing server.ts doesn't open a port. */
 jest.unstable_mockModule('../src/app.js', () => ({ app: { listen: jest.fn() } }));
 
 jest.spyOn(console, 'log').mockImplementation(() => {});
-jest.spyOn(console, 'error').mockImplementation(() => {});
+const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
 // dotenv never overwrites a variable that is already set, so a local .env can't change this
 process.env.RABBITMQ_URL = 'amqp://test';
 
@@ -69,21 +73,21 @@ describe('startup', () => {
 
 /** Tests for what happens when RabbitMQ delivers an order. */
 describe('receiving an order', () => {
-  /** An order.received event as described in products/api-message-design.md. */
-  const event = { data: { order_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', order_number: 'G4U-2026-000123' } };
+  /** An order.received message as described in products/api-message-design.md. */
+  const event = envelope('order.received', orderReceived);
 
   beforeEach(() => {
     channel.ack.mockClear();
     channel.nack.mockClear();
-    handleOrderReceived.mockReset();
+    handleEvent.mockReset();
   });
 
   // The consume callback is async, so each test awaits it
 
-  it('passes the parsed event to handleOrderReceived', async () => {
+  it('passes the parsed event to handleEvent', async () => {
     await deliver(fakeMessage(event));
 
-    expect(handleOrderReceived).toHaveBeenCalledWith(event);
+    expect(handleEvent).toHaveBeenCalledWith(event);
   });
 
   it('acknowledges the message after the order is handled', async () => {
@@ -92,11 +96,11 @@ describe('receiving an order', () => {
     await deliver(msg);
 
     expect(channel.ack).toHaveBeenCalledWith(msg);
-    expect(handleOrderReceived.mock.invocationCallOrder[0]).toBeLessThan(channel.ack.mock.invocationCallOrder[0]);
+    expect(handleEvent.mock.invocationCallOrder[0]).toBeLessThan(channel.ack.mock.invocationCallOrder[0]);
   });
 
   it('rejects the message without requeueing if saving fails, so the service keeps running', async () => {
-    handleOrderReceived.mockRejectedValue(new Error('duplicate order number'));
+    handleEvent.mockRejectedValue(new Error('duplicate order number'));
     const msg = fakeMessage(event);
 
     await deliver(msg);
@@ -105,20 +109,55 @@ describe('receiving an order', () => {
     expect(channel.ack).not.toHaveBeenCalled();
   });
 
+  it('AC6: logs why a message is rejected', async () => {
+    const error = new Error('invalid event');
+    handleEvent.mockRejectedValue(error);
+
+    await deliver(fakeMessage(event));
+
+    expect(consoleError).toHaveBeenCalledWith('Could not process event, message rejected:', error);
+  });
+
   it('rejects a message that is not valid JSON', async () => {
     const msg = { content: Buffer.from('not json') } as ConsumeMessage;
 
     await deliver(msg);
 
-    expect(handleOrderReceived).not.toHaveBeenCalled();
+    expect(handleEvent).not.toHaveBeenCalled();
     expect(channel.nack).toHaveBeenCalledWith(msg, false, false);
   });
 
   it('ignores a null message (consumer cancelled by RabbitMQ)', async () => {
     await deliver(null);
 
-    expect(handleOrderReceived).not.toHaveBeenCalled();
+    expect(handleEvent).not.toHaveBeenCalled();
     expect(channel.ack).not.toHaveBeenCalled();
     expect(channel.nack).not.toHaveBeenCalled();
+  });
+});
+
+/** Tests for US-CT-43 AC2: Docker restarts the service when RabbitMQ goes away. */
+describe('losing the RabbitMQ connection', () => {
+  beforeEach(() => {
+    consoleError.mockClear();
+  });
+
+  it('AC2: stops with exit code 1 when the connection closes, so Docker restarts it', () => {
+    // A fake exit, so the test run itself keeps going
+    const exit = jest.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+
+    connection.emit('close');
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(consoleError).toHaveBeenCalledWith('RabbitMQ connection closed, stopping so the service is restarted');
+    exit.mockRestore();
+  });
+
+  it('logs a connection error instead of crashing on it', () => {
+    const error = new Error('Connection reset by peer');
+
+    // An 'error' event without a listener would crash Node with an unhandled error
+    expect(() => connection.emit('error', error)).not.toThrow();
+    expect(consoleError).toHaveBeenCalledWith('RabbitMQ connection error:', error);
   });
 });

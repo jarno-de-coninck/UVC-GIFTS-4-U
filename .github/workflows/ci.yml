@@ -28,14 +28,14 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check for code
         run: if [ -f "$SERVICE_DIR/package.json" ]; then echo "HAS_CODE=true" >> "$GITHUB_ENV"; fi
 
       - name: Set up Node.js
         if: env.HAS_CODE == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -90,10 +90,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -132,6 +132,56 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: code/frontend/webshop/package-lock.json
+  warehouse-frontend:
+    runs-on: ubuntu-latest
+    name: warehouse-frontend
+    defaults:
+      run:
+        working-directory: code/frontend/warehouse
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: code/frontend/warehouse/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check
+        run: npm run check
+
+      - name: Run Vitest tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  hk-export-frontend:
+    runs-on: ubuntu-latest
+    name: hk-export-frontend
+    defaults:
+      run:
+        working-directory: code/frontend/hk-export
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: code/frontend/hk-export/package-lock.json
 
       - name: Install dependencies
         run: npm ci

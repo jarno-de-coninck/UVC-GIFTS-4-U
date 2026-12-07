@@ -1,0 +1,53 @@
+/**
+ * Entry point for every event the Control Tower receives.
+ *
+ * @module handleEvent
+ */
+import { envelopeSchema, type EventEnvelope } from './events.js';
+import { handlers } from './handlers.js';
+import { prisma } from './lib/prisma.js';
+import { EventCategory } from './generated/prisma/enums.js';
+
+/**
+ * Checks the envelope, runs the handler for the event's type and saves the event in the event log.
+ * Event types without a handler are only logged.
+ *
+ * @param message - The parsed JSON of the received message.
+ * @throws {ZodError} When the message does not match the shared event contract. Nothing is saved then.
+ */
+export async function handleEvent(message: unknown): Promise<void> {
+  const event = envelopeSchema.parse(message);
+  await handlers[event.event_type]?.(event);
+  // After the handler, so order.received is linked to the order it just created
+  await logEvent(event);
+}
+
+/** Saves the event in the event log, linked to its order when the Control Tower knows that order. */
+async function logEvent(event: EventEnvelope): Promise<void> {
+  const order = await prisma.trackedOrder.findUnique({ where: { orderId: event.correlation_id } });
+  await prisma.orderEvent.create({
+    data: {
+      eventId: event.event_id,
+      eventType: event.event_type,
+      category: categoryOf(event.event_type),
+      occurredAt: new Date(event.occurred_at),
+      payload: event.data,
+      partner: { connect: { name: event.producer } },
+      ...(order && { order: { connect: { orderId: order.orderId } } }),
+    },
+  });
+}
+
+/**
+ * The category of an event type is its prefix, e.g. `print.started` → `PRINT`.
+ *
+ * @throws {Error} When the prefix is not an {@link EventCategory}, so the message is rejected instead of logged wrongly.
+ */
+function categoryOf(eventType: string): EventCategory {
+  const prefix = eventType.split('.')[0].toUpperCase();
+  if (!isEventCategory(prefix)) throw new Error(`Unknown event category for event type "${eventType}"`);
+  return prefix;
+}
+
+/** Type guard: true when the value is one of the {@link EventCategory} values. */
+const isEventCategory = (value: string): value is EventCategory => Object.hasOwn(EventCategory, value);

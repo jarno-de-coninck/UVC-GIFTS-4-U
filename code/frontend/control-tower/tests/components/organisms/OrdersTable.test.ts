@@ -1,0 +1,44 @@
+/**
+ * Component tests for the orders table of the overview.
+ *
+ * @module tests/components/organisms/OrdersTable
+ */
+import { render, screen } from '@testing-library/svelte';
+import { describe, it, expect } from 'vitest';
+import OrdersTable from '../../../src/lib/components/organisms/OrdersTable.svelte';
+import { order } from '../../helpers/testData.js';
+
+/** Tests for US-CT-01: the overview shows the open orders. */
+describe('OrdersTable', () => {
+  it('AC1: shows one row per order with its order number', () => {
+    const orders = [order({ order_id: '1', order_number: 'G4U-1' }), order({ order_id: '2', order_number: 'G4U-2' })];
+
+    render(OrdersTable, { props: { orders } });
+
+    // The header row plus one row per order
+    expect(screen.getAllByRole('row')).toHaveLength(3);
+    expect(screen.getByText('G4U-1')).toBeInTheDocument();
+    expect(screen.getByText('G4U-2')).toBeInTheDocument();
+  });
+
+  it('AC2: shows the customer type', () => {
+    render(OrdersTable, { props: { orders: [order({ customer_type: 'B2B' })] } });
+
+    expect(screen.getByRole('columnheader', { name: 'Customer' })).toBeInTheDocument();
+    expect(screen.getByText('B2B')).toBeInTheDocument();
+  });
+
+  it('AC3: shows every SKU of the order', () => {
+    render(OrdersTable, { props: { orders: [order({ skus: ['TSH-WHT-M-001', 'MUG-WHT-330ML-001'] })] } });
+
+    expect(screen.getByRole('columnheader', { name: 'SKU' })).toBeInTheDocument();
+    expect(screen.getByText('TSH-WHT-M-001, MUG-WHT-330ML-001')).toBeInTheDocument();
+  });
+
+  it('AC4: shows the current status', () => {
+    render(OrdersTable, { props: { orders: [order({ current_status: 'STOCK_RESERVED' })] } });
+
+    expect(screen.getByRole('columnheader', { name: 'Status' })).toBeInTheDocument();
+    expect(screen.getByText('Stock reserved')).toBeInTheDocument();
+  });
+});
