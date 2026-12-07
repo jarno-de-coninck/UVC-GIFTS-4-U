@@ -1,0 +1,60 @@
+/**
+ * Publishes HK events, but only after they pass the shared event contract.
+ *
+ * @module messaging/EventPublisher
+ */
+import { z } from 'zod';
+import { HkEvent } from './schemas.js';
+import { EXCHANGE } from './topology.js';
+
+/**
+ * Anything that can put a message on an exchange.
+ *
+ * The publisher depends on this interface instead of on RabbitMQ directly, so
+ * tests can pass in a fake one.
+ */
+export interface MessageSender {
+  /**
+   * @param exchange - Exchange to publish to.
+   * @param routingKey - Routing key; for HK events this is the `event_type`.
+   * @param message - The validated event.
+   */
+  send(exchange: string, routingKey: string, message: HkEvent): void;
+}
+
+/**
+ * Validates every event against {@link HkEvent} before sending it.
+ *
+ * An invalid event is never published: consumers would otherwise have to
+ * deal with a message that breaks the contract. It is logged instead, with
+ * the fields that are wrong.
+ *
+ * @example
+ * const publisher = new EventPublisher(sender);
+ * publisher.publish(restockConfirmedEvent); // true when sent
+ */
+export class EventPublisher {
+  /** @param sender - Where valid events are sent. */
+  constructor(private readonly sender: MessageSender) {}
+
+  /**
+   * Publishes the event to the shared exchange, with its `event_type` as routing key.
+   *
+   * Takes `unknown` on purpose: checking the shape is this method's job.
+   *
+   * @param event - The event to publish.
+   * @returns `true` when the event was valid and sent, `false` when it was rejected.
+   */
+  publish(event: unknown): boolean {
+    const result = HkEvent.safeParse(event);
+
+    if (!result.success) {
+      const eventType = (event as { event_type?: unknown } | null)?.event_type ?? 'unknown event';
+      console.error(`Not publishing ${String(eventType)}: it does not match the event contract\n${z.prettifyError(result.error)}`);
+      return false;
+    }
+
+    this.sender.send(EXCHANGE, result.data.event_type, result.data);
+    return true;
+  }
+}
