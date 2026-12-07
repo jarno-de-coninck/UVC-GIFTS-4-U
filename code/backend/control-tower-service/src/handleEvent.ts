@@ -22,9 +22,15 @@ export async function handleEvent(message: unknown): Promise<void> {
   await logEvent(event);
 }
 
-/** Saves the event in the event log, linked to its order when the Control Tower knows that order. */
+/**
+ * Saves the event in the event log, linked to its order when the Control Tower knows that order,
+ * and sets the last update of that order to the time of the event.
+ */
 async function logEvent(event: EventEnvelope): Promise<void> {
   const order = await prisma.trackedOrder.findUnique({ where: { orderId: event.correlation_id } });
+  if (order) {
+    await prisma.trackedOrder.update({ where: { orderId: order.orderId }, data: { lastUpdatedAt: new Date(event.occurred_at) } });
+  }
   await prisma.orderEvent.create({
     data: {
       eventId: event.event_id,

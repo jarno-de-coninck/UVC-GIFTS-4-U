@@ -46,6 +46,8 @@ model TrackedOrder {
   customerType         CustomerType @map("customer_type")
   currentStatus        OrderStatus  @map("current_status")
   promisedDeliveryDate DateTime     @map("promised_delivery_date")
+  /// occurred_at of the latest event about this order. The default only fills orders that already exist
+  lastUpdatedAt        DateTime     @default(now()) @map("last_updated_at")
   items                TrackedOrderItem[]
   /// The partner that has to act next. Optional, so the migration also works on a database that already has orders
   responsiblePartnerId String?  @map("responsible_partner_id")
