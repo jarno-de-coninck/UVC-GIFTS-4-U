@@ -41,4 +41,11 @@ describe('OrdersTable', () => {
     expect(screen.getByRole('columnheader', { name: 'Status' })).toBeInTheDocument();
     expect(screen.getByText('Stock reserved')).toBeInTheDocument();
   });
+
+  it('AC5: shows the promised delivery date', () => {
+    render(OrdersTable, { props: { orders: [order({ promised_delivery_date: '2026-12-09T17:00:00.000Z' })] } });
+
+    expect(screen.getByRole('columnheader', { name: 'Promised' })).toBeInTheDocument();
+    expect(screen.getByText('9 Dec 2026')).toBeInTheDocument();
+  });
 });
