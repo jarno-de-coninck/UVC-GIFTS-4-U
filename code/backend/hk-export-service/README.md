@@ -63,7 +63,7 @@ src/
 │   ├── consume.ts          # Reads a queue and acks each message only after it is handled
 │   ├── schemas.ts          # zod schemas of the events HK receives and publishes (the shared event contract)
 │   ├── EventPublisher.ts   # Validates every event against the schemas before sending it
-│   ├── ChannelSender.ts    # Sends events over a RabbitMQ channel; throws while there is none
+│   ├── ChannelSender.ts    # Sends events over a RabbitMQ confirm channel and waits for the broker's confirm
 │   └── OutboxRelay.ts      # Background job that publishes unpublished outbox events about every second
 └── restock/
     └── deliveryDate.ts     # Expected delivery date: order date + 14 days
@@ -86,7 +86,7 @@ tests/
 │   ├── consume.test.ts     # Ack after handling, drop failed or non-JSON messages
 │   ├── schemas.test.ts     # Valid events pass, missing or wrong fields fail
 │   ├── EventPublisher.test.ts  # Invalid events are logged and not sent
-│   ├── ChannelSender.test.ts   # Publishes persistent JSON, throws without an open channel
+│   ├── ChannelSender.test.ts   # Publishes persistent JSON, resolves on the confirm, rejects on a nack, a close or no channel
 │   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down
 └── restock/
     └── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year
@@ -176,8 +176,10 @@ The log shows `Restock order aaaaaaaa-... saved as CONFIRMED (AUTOMATIC, 50 × M
 HK never publishes straight to RabbitMQ from where something happens. It uses the outbox pattern from the API Message Design ([Reliability](../../../products/api-message-design.md#reliability)), so no event is lost when RabbitMQ is down:
 
 1. The event is saved in the `outbox_event` table in the same transaction as the data it is about. For a new restock order, `RestockOrderConsumer` saves the order and its `restock.confirmed` together (US-HK-02 AC2), so there is never a confirmed order without its event. A duplicate order rolls back both.
-2. `OutboxRelay` runs about every second. It reads the rows without `published_at`, oldest first, sends each through `EventPublisher` (so it is checked against the [event contract](#event-contract)) and then sets `published_at`.
-3. While RabbitMQ is not connected, `ChannelSender` throws: the relay stops that round and the events stay in the outbox until a later round. It logs this once, not every second.
+2. `OutboxRelay` runs about every second. It reads the rows without `published_at`, oldest first, sends each through `EventPublisher` (so it is checked against the [event contract](#event-contract)) and sets `published_at` only after RabbitMQ has confirmed it.
+3. `ChannelSender` publishes on a confirm channel. It fails when RabbitMQ is not connected, when it nacks the event, or when the connection drops before the confirm arrives. The relay then stops that round and the events stay in the outbox until a later round. It logs this once, not every second.
+
+An event can arrive twice: when the connection drops after RabbitMQ received it but before the confirm reached HK, the relay sends it again. Consumers skip duplicates by `event_id` (API Message Design, Reliability).
 
 The `restock.confirmed` has `correlation_id` = `restock_order_id` and `causation_id` = the `event_id` of the `restock.ordered` it answers, with the `sku`, `quantity_ordered` and `expected_delivery_date` of the order in `data`.
 
