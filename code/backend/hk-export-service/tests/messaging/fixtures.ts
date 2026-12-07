@@ -1,5 +1,5 @@
 /**
- * Valid examples of every HK event, following the API Message Design.
+ * Valid examples of every event HK receives and publishes, following the API Message Design.
  *
  * Tests copy one and break a single field, so each test shows exactly which
  * field makes an event invalid.
@@ -15,6 +15,19 @@ const envelope = (eventType: string) => ({
   occurred_at: '2026-12-02T10:00:00Z',
   producer: 'HK_EXPORT',
   correlation_id: RESTOCK_ORDER_ID,
+});
+
+/** The event HK receives; it comes from the warehouse, so not from HK_EXPORT. */
+export const restockOrdered = () => ({
+  ...envelope('restock.ordered'),
+  producer: 'WAREHOUSE',
+  data: {
+    restock_order_id: RESTOCK_ORDER_ID,
+    sku: 'MUG-001',
+    quantity_ordered: 50,
+    trigger_type: 'AUTOMATIC',
+    requested_delivery_date: '2026-12-16T10:00:00Z',
+  },
 });
 
 export const restockConfirmed = () => ({
