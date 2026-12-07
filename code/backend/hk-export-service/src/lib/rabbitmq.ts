@@ -7,11 +7,23 @@
  *
  * @module lib/rabbitmq
  */
+import type { ChannelModel } from 'amqplib';
 import { RabbitMQConnection } from './RabbitMQConnection.js';
-import { declareTopology } from '../messaging/topology.js';
+import { RESTOCK_ORDERS_QUEUE, declareTopology } from '../messaging/topology.js';
+import { consume } from '../messaging/consume.js';
+import { restockOrderConsumer } from '../consumers/index.js';
 
-/** Shared connection to the broker in `RABBITMQ_URL`. Declares HK's exchange and queues on every connect. */
+/**
+ * Runs on every (re)connect: declares HK's exchange and queues first, then
+ * starts consuming, because consuming needs the queue to exist.
+ */
+async function setUpBroker(connection: ChannelModel): Promise<void> {
+  await declareTopology(connection);
+  await consume(connection, RESTOCK_ORDERS_QUEUE, (message) => restockOrderConsumer.handle(message));
+}
+
+/** Shared connection to the broker in `RABBITMQ_URL`. */
 export const rabbitMQConnection = new RabbitMQConnection(
   process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672',
-  { onConnect: declareTopology },
+  { onConnect: setUpBroker },
 );

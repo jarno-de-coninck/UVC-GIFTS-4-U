@@ -51,14 +51,20 @@ src/
 ├── app.ts                  # Express app with /health, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
+├── consumers/
+│   ├── RestockOrderConsumer.ts # Saves restock.ordered messages as confirmed restock orders
+│   └── index.ts                # The consumer instances, wired to the HK database
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
-│   ├── rabbitmq.ts             # The shared connection instance, declares the topology on connect
+│   ├── rabbitmq.ts             # The shared connection; declares the topology and starts consuming on connect
 │   └── prisma.ts               # The shared Prisma client for the HK database
-└── messaging/
-    ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
-    ├── schemas.ts          # zod schemas of the events HK publishes (the shared event contract)
-    └── EventPublisher.ts   # Validates every event against the schemas before sending it
+├── messaging/
+│   ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
+│   ├── consume.ts          # Reads a queue and acks each message only after it is handled
+│   ├── schemas.ts          # zod schemas of the events HK publishes (the shared event contract)
+│   └── EventPublisher.ts   # Validates every event against the schemas before sending it
+└── restock/
+    └── deliveryDate.ts     # Expected delivery date: order date + 14 days
 prisma/
 ├── schema.prisma           # Database models, see "Database" below
 └── migrations/             # SQL migrations, applied with prisma migrate
@@ -67,14 +73,19 @@ tests/
 ├── noHttpClients.test.ts   # Fails when an HTTP client is added to package.json (HK-TR004)
 ├── helpers/
 │   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
+├── consumers/
+│   └── RestockOrderConsumer.test.ts  # AUTOMATIC and MANUAL orders are saved as CONFIRMED, duplicates ignored
 ├── lib/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 │   └── prisma.test.ts      # Tests that the migrations create the tables from the HK ERD
-└── messaging/
-    ├── fixtures.ts         # A valid example of every HK event
-    ├── topology.test.ts    # Declare tests with a mocked channel
-    ├── schemas.test.ts     # Valid events pass, missing or wrong fields fail
-    └── EventPublisher.test.ts  # Invalid events are logged and not sent
+├── messaging/
+│   ├── fixtures.ts         # A valid example of every HK event
+│   ├── topology.test.ts    # Declare tests with a mocked channel
+│   ├── consume.test.ts     # Ack after handling, drop failed or non-JSON messages
+│   ├── schemas.test.ts     # Valid events pass, missing or wrong fields fail
+│   └── EventPublisher.test.ts  # Invalid events are logged and not sent
+└── restock/
+    └── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year
 
 data/                       # Local SQLite databases (git-ignored)
 entrypoint.sh               # Docker start: runs the migrations, then the server
@@ -127,6 +138,27 @@ Not publishing restock.delayed: it does not match the event contract
 
 When the API Message Design changes, update the schemas and the examples in `tests/messaging/fixtures.ts` together.
 
+### Receiving restock orders
+
+HK consumes `restock.ordered` from its queue `hk-export.restock-orders` (US-HK-01). Extra restock orders from the Control Tower arrive the same way: the Control Tower sends `restock.extra.requested` to the warehouse, which answers with a `restock.ordered` with `trigger_type` `MANUAL`.
+
+For every message `RestockOrderConsumer` saves a `supplier_restock_order`:
+
+- status `CONFIRMED`, because HK confirms an order as soon as it arrives (HK-FR002)
+- `expected_delivery_date` = the moment HK received it + 14 days, calculated in `src/restock/deliveryDate.ts`
+
+The message is acknowledged only after it is saved, so it is not lost when HK stops halfway; RabbitMQ then delivers it again. A message that can't be handled (not JSON, or saving fails) is logged and dropped instead of requeued, because it would fail again on every retry. A restock order that arrives twice is ignored: `restock_order_id` is the primary key.
+
+**Try it yourself.** The warehouse does not publish `restock.ordered` on `gifts4u.events` yet, so publish one by hand. Start HK and RabbitMQ (`docker compose up --build hk-export-service` in `code/backend`), then:
+
+```bash
+docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routing_key=restock.ordered \
+  payload='{"event_id":"5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11","event_type":"restock.ordered","data":{"restock_order_id":"aaaaaaaa-1111-4111-8111-111111111111","sku":"MUG-001","quantity_ordered":50,"trigger_type":"AUTOMATIC"}}'
+docker compose logs hk-export-service
+```
+
+The log shows `Restock order aaaaaaaa-... saved as CONFIRMED (AUTOMATIC, 50 × MUG-001)`. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `restock.ordered`.
+
 ---
 
 ## Startup and RabbitMQ
@@ -135,7 +167,7 @@ HK starts without any other service running (US-HK-12). The HTTP server starts f
 
 - When RabbitMQ is not reachable yet, HK does not crash but retries with a growing wait: 1s, 2s, 4s, ... up to 30s between attempts.
 - When an open connection is lost, HK starts reconnecting the same way.
-- After connecting, HK declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)). If that fails, the attempt counts as failed and HK retries.
+- After connecting, HK declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)) and then starts consuming its queue. If that fails, the attempt counts as failed and HK retries.
 - `/health` keeps responding the whole time and shows the connection in `broker`.
 
 RabbitMQ can take around 30 seconds to start, so a few failed attempts in the log right after `docker compose up` are normal.
