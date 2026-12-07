@@ -1,0 +1,76 @@
+/**
+ * Integration tests for the /orders routes: order received, API response out.
+ *
+ * Runs against a real SQLite database in `data/test-orders-api.sqlite`.
+ *
+ * @module tests/routes/orders
+ */
+import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import request from 'supertest';
+import { createTestDatabase } from '../helpers/testDatabase.js';
+import type { OrderReceived } from '../../src/events.js';
+
+createTestDatabase('test-orders-api');
+
+// Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
+const { prisma } = await import('../../src/lib/prisma.js');
+const { handleOrderReceived } = await import('../../src/handleOrderReceived.js');
+const { app } = await import('../../src/app.js');
+
+/** The data of an order.received event as described in products/api-message-design.md, with its own id and order number. */
+const orderReceived = (orderId: string, orderNumber: string): OrderReceived => ({
+  order_id: orderId,
+  order_number: orderNumber,
+  customer_type: 'B2C',
+  items: [],
+  promised_delivery_date: '2026-12-02T17:00:00Z',
+});
+
+beforeEach(async () => {
+  // Items first, because they point to their order
+  await prisma.trackedOrderItem.deleteMany();
+  await prisma.trackedOrder.deleteMany();
+  // Every test starts with one received order
+  await handleOrderReceived(orderReceived('a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', 'G4U-2026-000123'));
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
+/** Tests for US-CT-01: the overview gets its orders from GET /orders. */
+describe('GET /orders', () => {
+  it('AC1: returns one TrackedOrder per order with its order number', async () => {
+    const res = await request(app).get('/orders');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([{ order_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', order_number: 'G4U-2026-000123' }]);
+  });
+
+  it('returns the first page of 25 orders when no page is asked for', async () => {
+    const res = await request(app).get('/orders');
+
+    expect(res.body).toMatchObject({ page: 1, page_size: 25, total: 1 });
+  });
+
+  it('returns the asked page, sorted by order number, with the total of all orders', async () => {
+    await handleOrderReceived(orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000125'));
+    await handleOrderReceived(orderReceived('9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', 'G4U-2026-000124'));
+
+    const res = await request(app).get('/orders?page=2&page_size=2');
+
+    expect(res.body).toEqual({
+      data: [{ order_id: '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', order_number: 'G4U-2026-000125' }],
+      page: 2,
+      page_size: 2,
+      total: 3,
+    });
+  });
+
+  it('answers 400 VALIDATION_FAILED for a page that is not a positive whole number', async () => {
+    const res = await request(app).get('/orders?page=0');
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: { code: 'VALIDATION_FAILED', message: 'page must be a positive whole number.' } });
+  });
+});

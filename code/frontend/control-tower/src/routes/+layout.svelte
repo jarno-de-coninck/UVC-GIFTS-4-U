@@ -10,14 +10,6 @@
   <link rel="icon" href={favicon} />
 </svelte:head>
 
-<main>
+<main class="mx-auto max-w-[1200px] p-6">
   {@render children()}
 </main>
-
-<style>
-  main {
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 24px;
-  }
-</style>

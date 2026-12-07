@@ -1,5 +1,5 @@
 /**
- * Integration tests for the `tracked_order` table, through the Prisma client in `lib/prisma.ts`.
+ * Integration tests for the `tracked_order`, `partner` and `order_event` tables, through the Prisma client in `lib/prisma.ts`.
  *
  * Runs against a real SQLite database in `data/test-prisma.sqlite`, created fresh
  * from the migrations, so the tests never touch the development database.
@@ -15,6 +15,8 @@ createTestDatabase('test-prisma');
 const { prisma } = await import('../../src/lib/prisma.js');
 
 beforeEach(async () => {
+  // Events first, because they point to orders
+  await prisma.orderEvent.deleteMany();
   await prisma.trackedOrder.deleteMany();
 });
 
@@ -102,5 +104,29 @@ describe('partner', () => {
     expect(partners.map((partner) => partner.name)).toEqual([
       'CONTROL_TOWER', 'DHL', 'HK_EXPORT', 'PRINTZ', 'WAREHOUSE', 'WEBSHOP',
     ]);
+  });
+});
+
+/** Tests for the order_event table. */
+describe('order_event', () => {
+  it('saves an event that is not about a known order, e.g. a restock', async () => {
+    await prisma.orderEvent.create({
+      data: {
+        eventId: '5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11',
+        eventType: 'restock.ordered',
+        category: 'RESTOCK',
+        payload: { restock_order_id: '8d3f2b1a-6c4e-4a9b-b7d2-3e5f7a9c1b24', sku: 'MUG-001' },
+        occurredAt: new Date('2026-11-26T14:03:02Z'),
+        partner: { connect: { name: 'WAREHOUSE' } },
+      },
+    });
+
+    expect(await prisma.orderEvent.findUnique({ where: { eventId: '5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11' } })).toMatchObject({
+      orderId: null,
+      eventType: 'restock.ordered',
+      category: 'RESTOCK',
+      // Saved as JSON, so it comes back as an object
+      payload: { restock_order_id: '8d3f2b1a-6c4e-4a9b-b7d2-3e5f7a9c1b24', sku: 'MUG-001' },
+    });
   });
 });

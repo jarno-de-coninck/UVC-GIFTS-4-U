@@ -1,0 +1,76 @@
+/**
+ * Integration tests for {@link handleEvent}: message in, database updated.
+ *
+ * Runs against a real SQLite database in `data/test-handle-event.sqlite`.
+ *
+ * @module tests/handleEvent
+ */
+import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
+import { envelope, orderReceived, ORDER_ID } from './helpers/events.js';
+
+createTestDatabase('test-handle-event');
+
+// Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
+const { prisma } = await import('../src/lib/prisma.js');
+const { handleEvent } = await import('../src/handleEvent.js');
+
+beforeEach(async () => {
+  await clearOrders(prisma);
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
+/** Tests for US-CT-03: every message goes through handleEvent. */
+describe('handleEvent', () => {
+  it('creates the order from an order.received event', async () => {
+    await handleEvent(envelope('order.received', orderReceived));
+
+    expect(await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } })).toMatchObject({
+      currentStatus: 'ORDER_RECEIVED',
+    });
+  });
+
+  it('skips an event type without a handler', async () => {
+    await expect(handleEvent(envelope('shipment.registered', {}, 'DHL'))).resolves.toBeUndefined();
+  });
+
+  it('AC5: saves the event with its type, time and reporting partner', async () => {
+    const event = envelope('order.received', orderReceived);
+
+    await handleEvent(event);
+
+    expect(
+      await prisma.orderEvent.findUnique({ where: { eventId: event.event_id }, include: { partner: true } }),
+    ).toMatchObject({
+      orderId: ORDER_ID,
+      eventType: 'order.received',
+      category: 'ORDER',
+      occurredAt: new Date('2026-11-26T14:03:00Z'),
+      partner: { name: 'WEBSHOP' },
+    });
+  });
+
+  it('AC5: saves an event that is not about a known order without an order', async () => {
+    const data = { restock_order_id: '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', sku: 'MUG-001' };
+    const event = envelope('restock.ordered', data, 'WAREHOUSE', data.restock_order_id);
+
+    await handleEvent(event);
+
+    expect(await prisma.orderEvent.findUnique({ where: { eventId: event.event_id } })).toMatchObject({
+      orderId: null,
+      category: 'RESTOCK',
+      payload: data,
+    });
+  });
+
+  it('rejects an event type whose prefix is not an event category', async () => {
+    await expect(handleEvent(envelope('invoice.sent', {}))).rejects.toThrow(
+      'Unknown event category for event type "invoice.sent"',
+    );
+
+    expect(await prisma.orderEvent.count()).toBe(0);
+  });
+});
