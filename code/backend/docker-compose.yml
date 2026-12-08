@@ -84,6 +84,17 @@ services:
     ports:
       - "4003:4003"
 
+  dhl-service:
+    build: ./dhl-service
+    environment:
+      PORT: 4005
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "4005:4005"
+
   hk-export-service:
     build: ./hk-export-service
     environment:
