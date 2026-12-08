@@ -5,6 +5,7 @@
  * @module events
  */
 import { z } from 'zod';
+import { ExceptionType } from './generated/prisma/enums.js';
 
 /** The envelope around every message. `data` is checked per event type in handlers.ts. */
 export const envelopeSchema = z.object({
@@ -43,3 +44,16 @@ export const stockLevelChangedSchema = z.object({
   reorder_point: z.int().min(0),
 });
 export type StockLevelChanged = z.infer<typeof stockLevelChangedSchema>;
+
+/** The parts of a problem event the Control Tower uses: its ExceptionInfo (products/api-message-design.md). */
+export const exceptionEventSchema = z.object({
+  exception: z.object({
+    // The Prisma enum, so the message and the database accept the same exception types
+    exception_type: z.enum(ExceptionType),
+    problem_dimension: z.enum(['QUANTITY', 'QUALITY', 'TIME']),
+    reason: z.string().min(1),
+    /** ISO 8601 timestamp: the new ready or delivery date of a delay */
+    revised_date: z.iso.datetime().optional(),
+  }),
+});
+export type ExceptionEvent = z.infer<typeof exceptionEventSchema>;
