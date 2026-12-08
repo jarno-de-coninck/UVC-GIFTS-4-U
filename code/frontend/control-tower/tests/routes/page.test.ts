@@ -12,7 +12,7 @@ import Page from '../../src/routes/+page.svelte';
 // vi.mock runs before the imports, so the test data is imported inside it
 vi.mock('../../src/lib/api.js', async () => {
   const { order } = await import('../helpers/testData.js');
-  return { fetchOrders: vi.fn().mockResolvedValue([order()]) };
+  return { fetchOrders: vi.fn().mockResolvedValue([order()]), subscribeToOrders: vi.fn(() => () => {}) };
 });
 
 /** Tests for the overview page. */
