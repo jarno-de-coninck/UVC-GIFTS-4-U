@@ -12,3 +12,12 @@ export class ValidationError extends Error {
     this.name = 'ValidationError';
   }
 }
+
+/** The requested resource doesn't exist: answered with 404 `NOT_FOUND`. */
+export class NotFoundError extends Error {
+  /** @param message - What was not found, written for the person calling the API. */
+  constructor(message: string) {
+    super(message);
+    this.name = 'NotFoundError';
+  }
+}

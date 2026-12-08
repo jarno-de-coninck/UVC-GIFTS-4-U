@@ -28,3 +28,18 @@ ordersRouter.get('/', async (req, res) => {
 
 /** `GET /orders/stream` - Server-Sent Events: one message every time an order changed. */
 ordersRouter.get('/stream', (_req, res) => subscribe(res));
+
+/**
+ * `GET /orders/:orderId` - one order. Must stay below `/stream`, or "stream" is read as an order id.
+ *
+ * @example
+ * // Request
+ * GET /orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21
+ * // Response 200
+ * { "order_id": "a3b1e6d0-…", "order_number": "G4U-2026-000123", "current_status": "PRINTING" }
+ * // Response 404
+ * { "error": { "code": "NOT_FOUND", "message": "Order … not found." } }
+ */
+ordersRouter.get('/:orderId', async (req, res) => {
+  res.json(await orderService.getOrder(req.params.orderId));
+});
