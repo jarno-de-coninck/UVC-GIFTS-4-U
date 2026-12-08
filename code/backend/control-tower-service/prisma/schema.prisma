@@ -58,6 +58,7 @@ model TrackedOrder {
   responsiblePartnerId String?  @map("responsible_partner_id")
   responsiblePartner   Partner? @relation(fields: [responsiblePartnerId], references: [partnerId])
   events               OrderEvent[]
+  exceptions           OrderException[]
 
   @@map("tracked_order")
 }
@@ -100,6 +101,47 @@ model OrderEvent {
   partner    Partner       @relation(fields: [partnerId], references: [partnerId])
 
   @@map("order_event")
+}
+
+/// ExceptionType from products/api-message-design.md.
+enum ExceptionType {
+  OUT_OF_STOCK
+  MACHINE_BREAKDOWN
+  PRINT_FAILED
+  CUSTOMS_DELAY
+  VEHICLE_SHORTAGE
+  STAFF_UNAVAILABLE
+  LOST_PACKAGE
+  FAILED_DELIVERY
+  WRONG_ADDRESS
+  DISPATCH_DELAY
+}
+
+/// Follow-up status of an exception (products/activity-diagrams/handle-exceptions.md).
+enum FollowUpStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+/// ORDER_EXCEPTION from the Control Tower ERD: a problem a partner reported on an order.
+model OrderException {
+  exceptionId    String         @id @default(uuid()) @map("exception_id")
+  orderId        String         @map("order_id")
+  /// The event that reported it. Unique, so one event never makes two exceptions.
+  /// No relation: the handler saves the exception before the event is logged
+  eventId        String?        @unique @map("event_id")
+  exceptionType  ExceptionType  @map("exception_type")
+  /// A new exception is open (products/activity-diagrams/notify-exception.md)
+  followUpStatus FollowUpStatus @default(OPEN) @map("follow_up_status")
+  /// The reason text from the partner
+  reason         String
+  createdAt      DateTime       @map("created_at")
+  /// Empty while the exception is not resolved
+  resolvedAt     DateTime?      @map("resolved_at")
+  order          TrackedOrder   @relation(fields: [orderId], references: [orderId])
+
+  @@map("order_exception")
 }
 
 /// STOCK_SNAPSHOT from the Control Tower ERD: the last known stock per SKU.
