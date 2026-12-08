@@ -15,8 +15,9 @@ createTestDatabase('test-stock-events');
 const { prisma } = await import('../src/lib/prisma.js');
 const { handleEvent } = await import('../src/handleEvent.js');
 
-/** The test order. */
-const findOrder = () => prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } });
+/** The test order, with its responsible partner. */
+const findOrder = () =>
+  prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID }, include: { responsiblePartner: true } });
 
 /** Stock events are not about an order, so they get their own correlation id. */
 const STOCK_CORRELATION_ID = '6d1e2f3a-4b5c-4d6e-8f7a-9b0c1d2e3f4a';
@@ -107,5 +108,11 @@ describe('stock events', () => {
       currentStock: 11,
       lastUpdatedAt: new Date('2026-11-26T15:00:00Z'),
     });
+  });
+
+  it('AC4: print.requested changes the status to SENT_TO_PRINT and the partner to PRINTZ', async () => {
+    await handleEvent(envelope('print.requested', { order_id: ORDER_ID }, 'WAREHOUSE'));
+
+    expect(await findOrder()).toMatchObject({ currentStatus: 'SENT_TO_PRINT', responsiblePartner: { name: 'PRINTZ' } });
   });
 });

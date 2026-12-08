@@ -14,13 +14,19 @@ export type Handler = (event: EventEnvelope) => Promise<void>;
 
 /**
  * Builds a handler that moves the order of the event to `status` (factory function),
+ * and to `partner` when the next step is someone else's job,
  * so every status event is one line in the map below.
  *
  * @param status - The status the order gets.
+ * @param partner - The partner that has to act next. Without it, the responsible partner stays the same.
  */
-function setStatus(status: OrderStatus): Handler {
+function setStatus(status: OrderStatus, partner?: EventEnvelope['producer']): Handler {
   return async (event) => {
-    await prisma.trackedOrder.update({ where: { orderId: event.correlation_id }, data: { currentStatus: status } });
+    await prisma.trackedOrder.update({
+      where: { orderId: event.correlation_id },
+      // connect finds the partner by name, as in handleOrderReceived
+      data: { currentStatus: status, ...(partner && { responsiblePartner: { connect: { name: partner } } }) },
+    });
   };
 }
 
@@ -31,4 +37,5 @@ export const handlers: Record<string, Handler> = {
   'stock.reserved': setStatus('STOCK_RESERVED'),
   'stock.level_changed': (event) =>
     handleStockLevelChanged(stockLevelChangedSchema.parse(event.data), new Date(event.occurred_at)),
+  'print.requested': setStatus('SENT_TO_PRINT', 'PRINTZ'),
 };
