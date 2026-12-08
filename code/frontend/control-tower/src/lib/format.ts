@@ -7,3 +7,7 @@ const TIME_ZONE = 'Europe/Amsterdam';
 /** For example "2 Dec 2026". */
 export const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: TIME_ZONE });
+
+/** For example "26 Nov, 15:03". */
+export const formatDateTime = (iso: string) =>
+  new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: TIME_ZONE });

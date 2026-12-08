@@ -21,6 +21,7 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
   skus: order.items.map((item) => item.sku),
   current_status: order.currentStatus,
   promised_delivery_date: order.promisedDeliveryDate.toISOString(),
+  last_updated_at: order.lastUpdatedAt.toISOString(),
 });
 
 /** Reads tracked orders and returns them as API resources. */

@@ -48,4 +48,11 @@ describe('OrdersTable', () => {
     expect(screen.getByRole('columnheader', { name: 'Promised' })).toBeInTheDocument();
     expect(screen.getByText('9 Dec 2026')).toBeInTheDocument();
   });
+
+  it('AC6: shows the date and time of the last update', () => {
+    render(OrdersTable, { props: { orders: [order({ last_updated_at: '2026-11-29T09:00:00.000Z' })] } });
+
+    expect(screen.getByRole('columnheader', { name: 'Last update' })).toBeInTheDocument();
+    expect(screen.getByText('29 Nov, 10:00')).toBeInTheDocument();
+  });
 });

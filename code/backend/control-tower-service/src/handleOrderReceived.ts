@@ -11,8 +11,9 @@ import type { OrderReceived } from './events.js';
  * and the Warehouse as responsible partner, together with one tracked order item per product.
  *
  * @param order - The data of the order.received event.
+ * @param occurredAt - When the order was received: the first "last update" of the order.
  */
-export async function handleOrderReceived(order: OrderReceived): Promise<void> {
+export async function handleOrderReceived(order: OrderReceived, occurredAt: Date): Promise<void> {
   await prisma.trackedOrder.create({
     data: {
       orderId: order.order_id,
@@ -20,6 +21,8 @@ export async function handleOrderReceived(order: OrderReceived): Promise<void> {
       customerType: order.customer_type,
       currentStatus: 'ORDER_RECEIVED',
       promisedDeliveryDate: new Date(order.promised_delivery_date),
+      // The event time, not now(): logEvent only moves the last update forward from here
+      lastUpdatedAt: occurredAt,
       // A new order waits for the warehouse to reserve its stock. connect finds the partner by name, so no id in the code
       responsiblePartner: { connect: { name: 'WAREHOUSE' } },
       // Nested create: the order and its items are saved together, or not at all
