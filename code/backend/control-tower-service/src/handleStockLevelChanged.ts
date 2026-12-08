@@ -7,7 +7,7 @@ import type { StockLevelChanged } from './events.js';
 import { prisma } from './lib/prisma.js';
 
 /**
- * Creates or updates the stock snapshot of the SKU in the event.
+ * Creates the stock snapshot of the SKU in the event, or updates it when the event is newer than the snapshot.
  *
  * @param stock - The data of the event.
  * @param occurredAt - When the stock changed.
@@ -19,6 +19,13 @@ export async function handleStockLevelChanged(stock: StockLevelChanged, occurred
     reorderPoint: stock.reorder_point,
     lastUpdatedAt: occurredAt,
   };
-  // upsert: the first event about a SKU creates its row, every later one updates it
-  await prisma.stockSnapshot.upsert({ where: { sku: stock.sku }, create: { sku: stock.sku, ...data }, update: data });
+  // Only forward: messages can arrive late (products/api-message-design.md, Reliability)
+  const { count } = await prisma.stockSnapshot.updateMany({
+    where: { sku: stock.sku, lastUpdatedAt: { lt: occurredAt } },
+    data,
+  });
+  // Nothing updated: a new SKU (create it) or an older event (keep the newer stock level)
+  if (count === 0) {
+    await prisma.stockSnapshot.upsert({ where: { sku: stock.sku }, create: { sku: stock.sku, ...data }, update: {} });
+  }
 }

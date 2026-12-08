@@ -65,7 +65,10 @@ describe('stock events', () => {
 
   it('AC3: a later stock.level_changed updates the same SKU', async () => {
     await handleEvent(envelope('stock.level_changed', stockLevel(12), 'WAREHOUSE', STOCK_CORRELATION_ID));
-    await handleEvent(envelope('stock.level_changed', stockLevel(11), 'WAREHOUSE', STOCK_CORRELATION_ID));
+    await handleEvent({
+      ...envelope('stock.level_changed', stockLevel(11), 'WAREHOUSE', STOCK_CORRELATION_ID),
+      occurred_at: '2026-11-26T15:00:00Z',
+    });
 
     expect(await prisma.stockSnapshot.findMany()).toEqual([
       expect.objectContaining({ sku: 'MUG-WHT-330ML-001', currentStock: 11 }),
