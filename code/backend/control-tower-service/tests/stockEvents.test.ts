@@ -74,4 +74,19 @@ describe('stock events', () => {
       expect.objectContaining({ sku: 'MUG-WHT-330ML-001', currentStock: 11 }),
     ]);
   });
+
+  it('AC3: keeps the newer stock level when an older stock.level_changed arrives late', async () => {
+    await handleEvent({
+      ...envelope('stock.level_changed', stockLevel(11), 'WAREHOUSE', STOCK_CORRELATION_ID),
+      occurred_at: '2026-11-26T15:00:00Z',
+    });
+
+    // Happened before the event above, but arrives after it
+    await handleEvent(envelope('stock.level_changed', stockLevel(12), 'WAREHOUSE', STOCK_CORRELATION_ID));
+
+    expect(await prisma.stockSnapshot.findUnique({ where: { sku: 'MUG-WHT-330ML-001' } })).toMatchObject({
+      currentStock: 11,
+      lastUpdatedAt: new Date('2026-11-26T15:00:00Z'),
+    });
+  });
 });
