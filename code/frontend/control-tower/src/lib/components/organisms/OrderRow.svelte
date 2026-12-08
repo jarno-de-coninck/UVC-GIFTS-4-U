@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import Badge from '../atoms/Badge.svelte';
   import StatusBadge from '../molecules/StatusBadge.svelte';
   import { formatDate, formatDateTime } from '#lib/format.js';
@@ -9,7 +10,9 @@
 </script>
 
 <tr>
-  <td class="border-b border-gray-300 p-2">{order.order_number}</td>
+  <td class="border-b border-gray-300 p-2">
+    <a class="underline" href={resolve('/orders/[orderId]', { orderId: order.order_id })}>{order.order_number}</a>
+  </td>
   <td class="border-b border-gray-300 p-2"><Badge label={order.customer_type} /></td>
   <!-- An order can have several products -->
   <td class="border-b border-gray-300 p-2">{order.skus.join(', ')}</td>

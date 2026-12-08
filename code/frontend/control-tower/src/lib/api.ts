@@ -10,6 +10,13 @@ export async function fetchOrders(): Promise<TrackedOrder[]> {
   return (await res.json()).data;
 }
 
+/** One order for its detail page. */
+export async function fetchOrder(orderId: string): Promise<TrackedOrder> {
+  const res = await fetch(`${API_URL}/orders/${orderId}`);
+  if (!res.ok) throw new Error(`Could not load the order (${res.status})`);
+  return res.json();
+}
+
 /**
  * Calls `onChange` every time an order changed, through the Server-Sent Events of `GET /orders/stream`.
  * EventSource reconnects by itself when the connection drops.
