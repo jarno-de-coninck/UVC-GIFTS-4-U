@@ -64,7 +64,7 @@ src/
 │   ├── schemas.ts          # zod schemas of the events HK receives and publishes (the shared event contract)
 │   ├── EventPublisher.ts   # Validates every event against the schemas before sending it
 │   ├── ChannelSender.ts    # Sends events over a RabbitMQ confirm channel and waits for the broker's confirm
-│   └── OutboxRelay.ts      # Background job that publishes unpublished outbox events about every second
+│   └── OutboxRelay.ts      # Background job that publishes unpublished outbox events in batches, every second by default
 └── restock/
     └── deliveryDate.ts     # Expected delivery date: order date + 14 days
 prisma/
@@ -87,7 +87,7 @@ tests/
 │   ├── schemas.test.ts     # Valid events pass, missing or wrong fields fail
 │   ├── EventPublisher.test.ts  # Invalid events are logged and not sent
 │   ├── ChannelSender.test.ts   # Publishes persistent JSON, resolves on the confirm, rejects on a nack, a close or no channel
-│   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down
+│   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down, confirms 1 and 50 orders within 5 seconds
 └── restock/
     └── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year
 
@@ -176,7 +176,7 @@ The log shows `Restock order aaaaaaaa-... saved as CONFIRMED (AUTOMATIC, 50 × M
 HK never publishes straight to RabbitMQ from where something happens. It uses the outbox pattern from the API Message Design ([Reliability](../../../products/api-message-design.md#reliability)), so no event is lost when RabbitMQ is down:
 
 1. The event is saved in the `outbox_event` table in the same transaction as the data it is about. For a new restock order, `RestockOrderConsumer` saves the order and its `restock.confirmed` together (US-HK-02 AC2), so there is never a confirmed order without its event. A duplicate order rolls back both.
-2. `OutboxRelay` runs about every second. It reads the rows without `published_at`, oldest first, sends each through `EventPublisher` (so it is checked against the [event contract](#event-contract)) and sets `published_at` only after RabbitMQ has confirmed it.
+2. `OutboxRelay` runs every `OUTBOX_RELAY_INTERVAL_MS` (1 second by default). It reads up to `OUTBOX_RELAY_BATCH_SIZE` rows without `published_at` (100 by default), oldest first, sends each through `EventPublisher` (so it is checked against the [event contract](#event-contract)) and sets `published_at` only after RabbitMQ has confirmed it.
 3. `ChannelSender` publishes on a confirm channel. It fails when RabbitMQ is not connected, when it nacks the event, or when the connection drops before the confirm arrives. The relay then stops that round and the events stay in the outbox until a later round. It logs this once, not every second.
 
 An event can arrive twice: when the connection drops after RabbitMQ received it but before the confirm reached HK, the relay sends it again. Consumers skip duplicates by `event_id` (API Message Design, Reliability).
@@ -196,6 +196,18 @@ docker compose exec rabbitmq rabbitmqadmin delete queue name=try.restock-confirm
 ```
 
 The payload is the `restock.confirmed` for your order.
+
+### Confirming within 5 seconds
+
+A restock order is confirmed within 5 seconds, also when 50 arrive at once (US-HK-03). With the defaults, a confirmation waits at most one relay round of 1 second, and 50 confirmations fit in one round of 100. A larger interval or a smaller batch size makes HK slower, so keep `OUTBOX_RELAY_INTERVAL_MS` well below 5000 and `OUTBOX_RELAY_BATCH_SIZE` at 50 or more.
+
+**Try it yourself.** The tests receive 1 and 50 restock orders with the default settings and check that every `restock.confirmed` is published within 5 seconds:
+
+```bash
+npm test -- tests/messaging/OutboxRelay.test.ts
+```
+
+Measured in Docker, from publishing `restock.ordered` until `restock.confirmed` arrived: 1 order took 55 to 624 ms, 50 orders at once took at most 1314 ms.
 
 ---
 
@@ -249,6 +261,8 @@ cp .env.example .env
 | --- | --- | --- |
 | `DATABASE_URL` | The HK SQLite database. The only database HK connects to | `file:./data/database.sqlite` |
 | `RABBITMQ_URL` | AMQP URL of the message broker | `amqp://guest:guest@localhost:5672` |
+| `OUTBOX_RELAY_INTERVAL_MS` | Time between outbox relay rounds, in milliseconds | `1000` |
+| `OUTBOX_RELAY_BATCH_SIZE` | The most outbox events one round publishes | `100` |
 | `PORT` | Port the service listens on | `4006` |
 | `NODE_ENV` | Runtime environment | `development` |
 
