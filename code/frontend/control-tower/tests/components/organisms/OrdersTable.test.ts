@@ -68,4 +68,11 @@ describe('OrdersTable', () => {
 
     expect(screen.getByText('–')).toBeInTheDocument();
   });
+
+  it('AC9: shows "No open orders" instead of an empty table', () => {
+    render(OrdersTable, { props: { orders: [] } });
+
+    expect(screen.getByText('No open orders')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
 });
