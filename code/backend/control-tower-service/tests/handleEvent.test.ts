@@ -85,6 +85,18 @@ describe('handleEvent', () => {
     );
   });
 
+  it('keeps the last update of the order when an older event arrives late', async () => {
+    await handleEvent(envelope('order.received', orderReceived));
+    await handleEvent({ ...envelope('shipment.picked_up', { leg: 'PRINTZ_TO_CUSTOMER' }, 'DHL'), occurred_at: '2026-11-29T09:00:00Z' });
+
+    // Happened before the pickup, but arrives after it
+    await handleEvent({ ...envelope('stock.reserved', { order_id: ORDER_ID }, 'WAREHOUSE'), occurred_at: '2026-11-27T10:00:00Z' });
+
+    expect((await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } }))?.lastUpdatedAt).toEqual(
+      new Date('2026-11-29T09:00:00Z'),
+    );
+  });
+
   it('AC6: saves nothing for an order.received event that breaks the contract', async () => {
     await expect(handleEvent(envelope('order.received', { ...orderReceived, customer_type: 'B2X' }))).rejects.toThrow();
 
