@@ -44,4 +44,5 @@ export const handlers: Record<string, Handler> = {
     handleStockLevelChanged(stockLevelChangedSchema.parse(event.data), new Date(event.occurred_at)),
   'print.requested': setStatus('SENT_TO_PRINT', 'PRINTZ'),
   'print.started': setStatus('PRINTING'),
+  'print.ready_to_ship': setStatus('READY_TO_SHIP', 'DHL'),
 };

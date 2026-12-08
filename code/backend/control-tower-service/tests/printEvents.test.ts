@@ -41,4 +41,24 @@ describe('print events', () => {
     // PRINTZ is still the one that has to act
     expect(await findOrder()).toMatchObject({ currentStatus: 'PRINTING', responsiblePartner: { name: 'PRINTZ' } });
   });
+
+  it('AC2: print.completed is saved on the order and the status stays PRINTING', async () => {
+    await handleEvent(envelope('print.started', { ...printJob, expected_ready_date: '2026-11-28T12:00:00Z' }, 'PRINTZ'));
+    const completed = envelope('print.completed', { ...printJob, quantity_printed: 25 }, 'PRINTZ');
+
+    await handleEvent(completed);
+
+    expect((await findOrder())?.currentStatus).toBe('PRINTING');
+    expect(await prisma.orderEvent.findUnique({ where: { eventId: completed.event_id } })).toMatchObject({
+      orderId: ORDER_ID,
+    });
+  });
+
+  it('AC3: print.ready_to_ship changes the status to READY_TO_SHIP and the partner to DHL', async () => {
+    const parcel = { weight_kg: 4.2, volume_cm3: 12000 };
+
+    await handleEvent(envelope('print.ready_to_ship', { ...printJob, parcel, ready_at: '2026-11-28T12:00:00Z' }, 'PRINTZ'));
+
+    expect(await findOrder()).toMatchObject({ currentStatus: 'READY_TO_SHIP', responsiblePartner: { name: 'DHL' } });
+  });
 });
