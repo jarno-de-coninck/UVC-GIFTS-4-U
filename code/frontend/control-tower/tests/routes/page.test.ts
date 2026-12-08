@@ -19,6 +19,7 @@ vi.mock('../../src/lib/api.js', async () => {
   const { order } = await import('../helpers/testData.js');
   return {
     fetchOrders: vi.fn().mockResolvedValue([order()]),
+    fetchStock: vi.fn().mockResolvedValue([]),
     subscribeToOrders: vi.fn((onChange: () => void) => {
       live.sendUpdate = onChange;
       return live.close;

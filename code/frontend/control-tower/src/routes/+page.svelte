@@ -1,21 +1,29 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import OrdersTable from '#lib/components/organisms/OrdersTable.svelte';
-  import { fetchOrders, subscribeToOrders } from '#lib/api.js';
-  import type { TrackedOrder } from '#lib/types.js';
+  import StockCard from '#lib/components/organisms/StockCard.svelte';
+  import { fetchOrders, fetchStock, subscribeToOrders } from '#lib/api.js';
+  import type { StockItem, TrackedOrder } from '#lib/types.js';
 
   let orders: TrackedOrder[] = $state([]);
+  let stock: StockItem[] = $state([]);
 
   async function load() {
-    orders = await fetchOrders();
+    [orders, stock] = await Promise.all([fetchOrders(), fetchStock()]);
   }
 
   onMount(() => {
     load();
-    // The API sends a message after every event, so the overview reloads its orders without a page reload
+    // The API sends a message after every event, so the overview reloads its orders and stock without a page reload
     return subscribeToOrders(load);
   });
 </script>
 
 <h1>Orders</h1>
-<OrdersTable {orders} />
+<!-- Orders on the left, the stock in a sidebar on the right, as in the prototype -->
+<div class="grid gap-6 lg:grid-cols-[2fr_1fr]">
+  <OrdersTable {orders} />
+  <aside>
+    <StockCard {stock} />
+  </aside>
+</div>
