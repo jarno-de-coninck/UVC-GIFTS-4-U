@@ -5,7 +5,7 @@
  *
  * @module tests/stockEvents
  */
-import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { describe, it, expect, jest, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
 import { envelope, orderReceived, ORDER_ID } from './helpers/events.js';
 
@@ -34,5 +34,21 @@ describe('stock events', () => {
     await handleEvent(envelope('stock.reserved', { order_id: ORDER_ID }, 'WAREHOUSE'));
 
     expect((await findOrder())?.currentStatus).toBe('STOCK_RESERVED');
+  });
+
+  it('AC5: a stock event for an unknown order creates no order and logs a warning', async () => {
+    // mockImplementation keeps the warning out of the test output
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    const event = envelope('stock.reserved', { order_id: unknownOrderId }, 'WAREHOUSE', unknownOrderId);
+
+    await handleEvent(event);
+
+    // Only the order from beforeEach
+    expect(await prisma.trackedOrder.count()).toBe(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(unknownOrderId));
+    // Still in the event log, without an order
+    expect(await prisma.orderEvent.findUnique({ where: { eventId: event.event_id } })).toMatchObject({ orderId: null });
+    warn.mockRestore();
   });
 });
