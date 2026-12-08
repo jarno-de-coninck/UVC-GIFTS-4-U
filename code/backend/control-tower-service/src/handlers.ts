@@ -3,8 +3,9 @@
  *
  * @module handlers
  */
-import { orderReceivedSchema, type EventEnvelope } from './events.js';
+import { orderReceivedSchema, stockLevelChangedSchema, type EventEnvelope } from './events.js';
 import { handleOrderReceived } from './handleOrderReceived.js';
+import { handleStockLevelChanged } from './handleStockLevelChanged.js';
 import { prisma } from './lib/prisma.js';
 import type { OrderStatus } from './generated/prisma/enums.js';
 
@@ -28,4 +29,6 @@ export const handlers: Record<string, Handler> = {
   // parse throws before anything is saved when the data breaks the contract
   'order.received': (event) => handleOrderReceived(orderReceivedSchema.parse(event.data), new Date(event.occurred_at)),
   'stock.reserved': setStatus('STOCK_RESERVED'),
+  'stock.level_changed': (event) =>
+    handleStockLevelChanged(stockLevelChangedSchema.parse(event.data), new Date(event.occurred_at)),
 };
