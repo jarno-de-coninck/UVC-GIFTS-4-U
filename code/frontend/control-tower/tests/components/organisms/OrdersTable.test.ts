@@ -68,4 +68,10 @@ describe('OrdersTable', () => {
 
     expect(screen.getByText('–')).toBeInTheDocument();
   });
+
+  it('US-CT-21 AC1: links the order number to the detail page', () => {
+    render(OrdersTable, { props: { orders: [order({ order_id: 'abc', order_number: 'G4U-1' })] } });
+
+    expect(screen.getByRole('link', { name: 'G4U-1' })).toHaveAttribute('href', '/orders/abc');
+  });
 });
