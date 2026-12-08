@@ -98,3 +98,16 @@ model OrderEvent {
 
   @@map("order_event")
 }
+
+/// STOCK_SNAPSHOT from the Control Tower ERD: the last known stock per SKU.
+model StockSnapshot {
+  sku           String   @id
+  productName   String   @map("product_name")
+  /// quantity_available from stock.level_changed: what is left to sell
+  currentStock  Int      @map("current_stock")
+  reorderPoint  Int      @map("reorder_point")
+  /// occurred_at of the event that set this stock level
+  lastUpdatedAt DateTime @map("last_updated_at")
+
+  @@map("stock_snapshot")
+}

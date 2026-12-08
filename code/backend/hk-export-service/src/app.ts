@@ -7,7 +7,9 @@
  * @module app
  */
 import express from 'express';
+import { prisma } from './lib/prisma.js';
 import { rabbitMQConnection } from './lib/rabbitmq.js';
+import { createRestockOrdersRouter } from './routes/restockOrders.js';
 
 /** The configured Express app. */
 export const app = express();
@@ -28,3 +30,5 @@ app.get('/health', (_req, res) => {
     broker: rabbitMQConnection.isConnected ? 'connected' : 'disconnected',
   });
 });
+
+app.use(createRestockOrdersRouter(prisma));

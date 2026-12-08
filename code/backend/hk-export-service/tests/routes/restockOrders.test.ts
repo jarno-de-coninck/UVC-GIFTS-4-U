@@ -1,0 +1,148 @@
+/**
+ * Supertest tests for the restock order endpoints (US-HK-06 AC1, backend part).
+ *
+ * Mounts the router on its own Express app with a real, migrated SQLite test
+ * database, so the tests prove what the API returns from the HK database.
+ *
+ * @module tests/routes/restockOrders
+ */
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from '@jest/globals';
+import express from 'express';
+import request from 'supertest';
+import { createTestDatabase } from '../helpers/testDatabase.js';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { createRestockOrdersRouter } from '../../src/routes/restockOrders.js';
+
+const OLDER_ID = '11111111-1111-4111-8111-111111111111';
+const NEWER_ID = '22222222-2222-4222-8222-222222222222';
+const UNKNOWN_ID = '99999999-9999-4999-8999-999999999999';
+
+let prisma: PrismaClient;
+let app: express.Express;
+
+/** Saves a confirmed restock order of 50 × MUG-001 created at `createdAt`. */
+const addOrder = (restockOrderId: string, createdAt: string) =>
+  prisma.supplierRestockOrder.create({
+    data: {
+      restockOrderId,
+      sku: 'MUG-001',
+      quantityOrdered: 50,
+      createdAt: new Date(createdAt),
+      expectedDeliveryDate: new Date('2026-12-16T10:00:00Z'),
+    },
+  });
+
+beforeAll(async () => {
+  createTestDatabase('test-restock-orders-api');
+  // Imported after the test database is created, because prisma.ts reads DATABASE_URL on load
+  prisma = (await import('../../src/lib/prisma.js')).prisma;
+  app = express().use(createRestockOrdersRouter(prisma));
+});
+
+beforeEach(async () => {
+  await prisma.dispatchException.deleteMany();
+  await prisma.supplierRestockOrder.deleteMany();
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
+describe('GET /restock-orders', () => {
+  it('returns every restock order with the fields of the API specification', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+    const res = await request(app).get('/restock-orders');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([
+      {
+        restock_order_id: OLDER_ID,
+        sku: 'MUG-001',
+        quantity_ordered: 50,
+        quantity_dispatched: 0,
+        status: 'CONFIRMED',
+        expected_delivery_date: '2026-12-16T10:00:00.000Z',
+        created_at: '2026-12-02T10:00:00.000Z',
+        dispatched_at: null,
+        exceptions: [],
+      },
+    ]);
+  });
+
+  it('returns the newest restock order first', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+    await addOrder(NEWER_ID, '2026-12-03T10:00:00Z');
+
+    const res = await request(app).get('/restock-orders');
+
+    expect(res.body.data.map((order: { restock_order_id: string }) => order.restock_order_id)).toEqual([NEWER_ID, OLDER_ID]);
+  });
+
+  it('returns an empty page when there are no restock orders', async () => {
+    const res = await request(app).get('/restock-orders');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ data: [], page: 1, page_size: 25, total: 0 });
+  });
+
+  it('returns the requested page with the total number of restock orders', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+    await addOrder(NEWER_ID, '2026-12-03T10:00:00Z');
+
+    const res = await request(app).get('/restock-orders?page=2&page_size=1');
+
+    expect(res.body).toMatchObject({ page: 2, page_size: 1, total: 2 });
+    expect(res.body.data.map((order: { restock_order_id: string }) => order.restock_order_id)).toEqual([OLDER_ID]);
+  });
+
+  it.each([
+    ['page', 'page=0'],
+    ['page_size', 'page_size=abc'],
+  ])('returns 400 VALIDATION_FAILED for an invalid %s', async (field, query) => {
+    const res = await request(app).get(`/restock-orders?${query}`);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    expect(res.body.error.message).toContain(field);
+  });
+});
+
+describe('GET /restock-orders/:restockOrderId', () => {
+  it('returns the restock order with its exceptions', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+    await prisma.dispatchException.create({
+      data: {
+        exceptionId: '33333333-3333-4333-8333-333333333333',
+        restockOrderId: OLDER_ID,
+        problemDimension: 'TIME',
+        reason: 'Container ship delayed',
+        revisedDeliveryDate: new Date('2026-12-23T10:00:00Z'),
+        createdAt: new Date('2026-12-04T09:00:00Z'),
+      },
+    });
+
+    const res = await request(app).get(`/restock-orders/${OLDER_ID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ restock_order_id: OLDER_ID, sku: 'MUG-001', status: 'CONFIRMED' });
+    expect(res.body.exceptions).toEqual([
+      {
+        exception_id: '33333333-3333-4333-8333-333333333333',
+        restock_order_id: OLDER_ID,
+        exception_type: 'DISPATCH_DELAY',
+        problem_dimension: 'TIME',
+        reason: 'Container ship delayed',
+        revised_delivery_date: '2026-12-23T10:00:00.000Z',
+        created_at: '2026-12-04T09:00:00.000Z',
+      },
+    ]);
+  });
+
+  it('returns 404 NOT_FOUND for an unknown restock order', async () => {
+    const res = await request(app).get(`/restock-orders/${UNKNOWN_ID}`);
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Restock order ${UNKNOWN_ID} does not exist` } });
+  });
+});

@@ -63,7 +63,8 @@ src/
 │   └── errorHandling.ts    # asyncHandler wrapper + central error handler
 ├── routes/
 │   ├── auth.ts             # /auth → auth-service
-│   └── cars.ts             # /cars → car-service
+│   ├── cars.ts             # /cars → car-service
+│   └── hkExport.ts         # /api/hk-export → hk-export-service
 └── validation/
     └── schemas.ts          # Placeholder for gateway-level request validation
 
@@ -84,6 +85,7 @@ This service uses native ESM, so relative imports end in `.js` (TypeScript resol
 | --- | --- | --- |
 | `/auth` | `auth-service` (`AUTH_SERVICE_URL`) | No — must stay reachable so anyone can register/log in |
 | `/cars` | `car-service` (`CAR_SERVICE_URL`) | No |
+| `/api/hk-export` | `hk-export-service` (`HK_EXPORT_SERVICE_URL`), without the `/api/hk-export` prefix | No |
 | `/health` | handled locally, reports gateway status and configured upstreams | No |
 
 Requests to any other path receive a `404`.
@@ -122,6 +124,9 @@ NODE_ENV=development
 # Downstream services
 CAR_SERVICE_URL=http://localhost:4000
 AUTH_SERVICE_URL=http://localhost:4001
+WAREHOUSE_SERVICE_URL=http://localhost:4003
+CONTROL_TOWER_SERVICE_URL=http://localhost:4007
+HK_EXPORT_SERVICE_URL=http://localhost:4006
 ```
 
 | Variable | Description | Default if unset |
@@ -130,6 +135,7 @@ AUTH_SERVICE_URL=http://localhost:4001
 | `NODE_ENV` | Runtime environment | `development` |
 | `CAR_SERVICE_URL` | Base URL of `car-service` | `http://localhost:4000` |
 | `AUTH_SERVICE_URL` | Base URL of `auth-service` | `http://localhost:4001` |
+| `HK_EXPORT_SERVICE_URL` | Base URL of `hk-export-service` | `http://localhost:4006` |
 
 When you add a new variable, add it to `.env.example` too (with a safe placeholder value, never a real secret) so others know it exists.
 
