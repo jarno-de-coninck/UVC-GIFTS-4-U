@@ -8,6 +8,8 @@
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
 import { envelope, orderReceived, ORDER_ID } from './helpers/events.js';
+import { fakeConnection } from './helpers/connection.js';
+import { subscribe } from '../src/lib/live.js';
 
 createTestDatabase('test-handle-event');
 
@@ -95,6 +97,16 @@ describe('handleEvent', () => {
     expect((await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } }))?.lastUpdatedAt).toEqual(
       new Date('2026-11-29T09:00:00Z'),
     );
+  });
+
+  it('US-CT-02: tells every open overview that orders changed', async () => {
+    const overview = fakeConnection();
+    subscribe(overview.res);
+
+    await handleEvent(envelope('order.received', orderReceived));
+
+    expect(overview.write).toHaveBeenCalledWith('data: orders-changed\n\n');
+    overview.close();
   });
 
   it('AC6: saves nothing for an order.received event that breaks the contract', async () => {
