@@ -15,8 +15,9 @@ createTestDatabase('test-stock-events');
 const { prisma } = await import('../src/lib/prisma.js');
 const { handleEvent } = await import('../src/handleEvent.js');
 
-/** The test order. */
-const findOrder = () => prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } });
+/** The test order, with its responsible partner. */
+const findOrder = () =>
+  prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID }, include: { responsiblePartner: true } });
 
 beforeEach(async () => {
   await clearOrders(prisma);
@@ -34,5 +35,11 @@ describe('stock events', () => {
     await handleEvent(envelope('stock.reserved', { order_id: ORDER_ID }, 'WAREHOUSE'));
 
     expect((await findOrder())?.currentStatus).toBe('STOCK_RESERVED');
+  });
+
+  it('AC4: print.requested changes the status to SENT_TO_PRINT and the partner to PRINTZ', async () => {
+    await handleEvent(envelope('print.requested', { order_id: ORDER_ID }, 'WAREHOUSE'));
+
+    expect(await findOrder()).toMatchObject({ currentStatus: 'SENT_TO_PRINT', responsiblePartner: { name: 'PRINTZ' } });
   });
 });
