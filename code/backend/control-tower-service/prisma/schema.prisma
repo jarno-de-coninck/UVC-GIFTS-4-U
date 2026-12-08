@@ -17,6 +17,7 @@ enum OrderStatus {
   SENT_TO_PRINT
   PRINTING
   READY_TO_SHIP
+  IN_TRANSIT
 }
 
 /// CustomerType from products/api-message-design.md.

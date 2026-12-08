@@ -35,6 +35,18 @@ function setStatus(status: OrderStatus, partner?: EventEnvelope['producer']): Ha
   };
 }
 
+/**
+ * Wraps a handler so it only runs for the DHL leg from PRINTZ to the customer (decorator).
+ * Shipments on the other legs (restocks, Warehouse → PRINTZ, returns) are only saved in the event log.
+ *
+ * @param handler - What to do for a shipment to the customer.
+ */
+function customerLegOnly(handler: Handler): Handler {
+  return async (event) => {
+    if (event.data.leg === 'PRINTZ_TO_CUSTOMER') await handler(event);
+  };
+}
+
 /** One handler per event type (Strategy pattern): a new event type is one new line, not a new if/else. */
 export const handlers: Record<string, Handler> = {
   // parse throws before anything is saved when the data breaks the contract
@@ -45,4 +57,6 @@ export const handlers: Record<string, Handler> = {
   'print.requested': setStatus('SENT_TO_PRINT', 'PRINTZ'),
   'print.started': setStatus('PRINTING'),
   'print.ready_to_ship': setStatus('READY_TO_SHIP', 'DHL'),
+  // The Control Tower has no "picked up" status: once DHL has the parcel, it is on its way (products/api-message-design.md)
+  'shipment.picked_up': customerLegOnly(setStatus('IN_TRANSIT')),
 };
