@@ -13,5 +13,7 @@ export const order = (overrides: Partial<TrackedOrder> = {}): TrackedOrder => ({
   skus: ['MUG-WHT-330ML-001'],
   current_status: 'PRINTING',
   promised_delivery_date: '2026-12-02T17:00:00.000Z',
+  last_updated_at: '2026-11-26T14:03:00.000Z',
+  responsible_partner: 'PRINTZ',
   ...overrides
 });

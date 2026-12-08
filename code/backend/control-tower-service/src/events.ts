@@ -34,3 +34,12 @@ export const orderReceivedSchema = z.object({
   promised_delivery_date: z.iso.datetime(),
 });
 export type OrderReceived = z.infer<typeof orderReceivedSchema>;
+
+/** The parts of the `stock.level_changed` data the Control Tower uses. Other fields are allowed and ignored. */
+export const stockLevelChangedSchema = z.object({
+  sku: z.string().min(1),
+  product_name: z.string().min(1),
+  quantity_available: z.int(),
+  reorder_point: z.int().min(0),
+});
+export type StockLevelChanged = z.infer<typeof stockLevelChangedSchema>;

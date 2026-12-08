@@ -7,7 +7,8 @@
  */
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
-import { createTestDatabase } from '../helpers/testDatabase.js';
+import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
+import { envelope, OCCURRED_AT } from '../helpers/events.js';
 import type { OrderReceived } from '../../src/events.js';
 
 createTestDatabase('test-orders-api');
@@ -15,6 +16,7 @@ createTestDatabase('test-orders-api');
 // Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
 const { prisma } = await import('../../src/lib/prisma.js');
 const { handleOrderReceived } = await import('../../src/handleOrderReceived.js');
+const { handleEvent } = await import('../../src/handleEvent.js');
 const { app } = await import('../../src/app.js');
 
 /** The data of an order.received event as described in products/api-message-design.md, with its own id and order number. */
@@ -26,12 +28,14 @@ const orderReceived = (orderId: string, orderNumber: string): OrderReceived => (
   promised_delivery_date: '2026-12-02T17:00:00Z',
 });
 
+/** Saves an order as if its order.received event happened at the time of every test event. */
+const receiveOrder = (order: OrderReceived) => handleOrderReceived(order, new Date(OCCURRED_AT));
+
 beforeEach(async () => {
-  // Items first, because they point to their order
-  await prisma.trackedOrderItem.deleteMany();
-  await prisma.trackedOrder.deleteMany();
+  // Also clears the event log, which the AC6 test writes to
+  await clearOrders(prisma);
   // Every test starts with one received order
-  await handleOrderReceived(orderReceived('a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', 'G4U-2026-000123'));
+  await receiveOrder(orderReceived('a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', 'G4U-2026-000123'));
 });
 
 afterAll(async () => {
@@ -51,7 +55,7 @@ describe('GET /orders', () => {
   });
 
   it('AC2: returns the customer type of every order', async () => {
-    await handleOrderReceived({ ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'), customer_type: 'B2B' });
+    await receiveOrder({ ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'), customer_type: 'B2B' });
 
     const res = await request(app).get('/orders');
 
@@ -62,7 +66,7 @@ describe('GET /orders', () => {
   });
 
   it('AC3: returns the SKU of every product in the order', async () => {
-    await handleOrderReceived({
+    await receiveOrder({
       ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'),
       items: [
         { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001' },
@@ -98,6 +102,26 @@ describe('GET /orders', () => {
     ]);
   });
 
+  it('AC6: returns the time of the last update of every order', async () => {
+    // The envelope is about the order from beforeEach
+    await handleEvent({ ...envelope('shipment.picked_up', { leg: 'PRINTZ_TO_CUSTOMER' }, 'DHL'), occurred_at: '2026-11-29T09:00:00Z' });
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ order_number: 'G4U-2026-000123', last_updated_at: '2026-11-29T09:00:00.000Z' }),
+    ]);
+  });
+
+  it('AC7: returns the responsible partner of every order', async () => {
+    const res = await request(app).get('/orders');
+
+    // A received order waits for the Warehouse
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ order_number: 'G4U-2026-000123', responsible_partner: 'WAREHOUSE' }),
+    ]);
+  });
+
   it('returns the first page of 25 orders when no page is asked for', async () => {
     const res = await request(app).get('/orders');
 
@@ -105,8 +129,8 @@ describe('GET /orders', () => {
   });
 
   it('returns the asked page, sorted by order number, with the total of all orders', async () => {
-    await handleOrderReceived(orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000125'));
-    await handleOrderReceived(orderReceived('9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', 'G4U-2026-000124'));
+    await receiveOrder(orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000125'));
+    await receiveOrder(orderReceived('9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', 'G4U-2026-000124'));
 
     const res = await request(app).get('/orders?page=2&page_size=2');
 

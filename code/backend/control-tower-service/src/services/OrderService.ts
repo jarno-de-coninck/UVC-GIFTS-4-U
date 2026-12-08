@@ -7,8 +7,11 @@ import { prisma } from '../lib/prisma.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Page, Pagination, TrackedOrder } from '../types/index.js';
 
-/** What is loaded with every order: only the SKU of each of its items. */
-const include = { items: { select: { sku: true } } } satisfies Prisma.TrackedOrderInclude;
+/** What is loaded with every order: only the SKU of each of its items, and the name of its responsible partner. */
+const include = {
+  items: { select: { sku: true } },
+  responsiblePartner: { select: { name: true } },
+} satisfies Prisma.TrackedOrderInclude;
 
 /** A tracked order row as loaded with {@link include}. */
 type TrackedOrderRow = Prisma.TrackedOrderGetPayload<{ include: typeof include }>;
@@ -21,6 +24,8 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
   skus: order.items.map((item) => item.sku),
   current_status: order.currentStatus,
   promised_delivery_date: order.promisedDeliveryDate.toISOString(),
+  last_updated_at: order.lastUpdatedAt.toISOString(),
+  responsible_partner: order.responsiblePartner?.name ?? null,
 });
 
 /** Reads tracked orders and returns them as API resources. */

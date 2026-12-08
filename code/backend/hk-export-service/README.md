@@ -48,7 +48,7 @@ On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server s
 
 ```text
 src/
-├── app.ts                  # Express app with /health, kept separate so tests can import it
+├── app.ts                  # Express app with /health and the routes, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, connects to RabbitMQ and starts the outbox relay
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
 ├── consumers/
@@ -65,8 +65,11 @@ src/
 │   ├── EventPublisher.ts   # Validates every event against the schemas before sending it
 │   ├── ChannelSender.ts    # Sends events over a RabbitMQ confirm channel and waits for the broker's confirm
 │   └── OutboxRelay.ts      # Background job that publishes unpublished outbox events in batches, every second by default
-└── restock/
-    └── deliveryDate.ts     # Expected delivery date: order date + 14 days
+├── restock/
+│   ├── deliveryDate.ts     # Expected delivery date: order date + 14 days
+│   └── restockOrderResource.ts # Turns a database row into the SupplierRestockOrder of the API
+└── routes/
+    └── restockOrders.ts    # GET /restock-orders and GET /restock-orders/:restockOrderId
 prisma/
 ├── schema.prisma           # Database models, see "Database" below
 └── migrations/             # SQL migrations, applied with prisma migrate
@@ -88,8 +91,10 @@ tests/
 │   ├── EventPublisher.test.ts  # Invalid events are logged and not sent
 │   ├── ChannelSender.test.ts   # Publishes persistent JSON, resolves on the confirm, rejects on a nack, a close or no channel
 │   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down, confirms 1 and 50 orders within 5 seconds
-└── restock/
-    └── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year
+├── restock/
+│   └── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year
+└── routes/
+    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404
 
 data/                       # Local SQLite databases (git-ignored)
 entrypoint.sh               # Docker start: runs the migrations, then the server
@@ -246,6 +251,37 @@ After changing `prisma/schema.prisma`, create a new migration with `npm run pris
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "hk-export-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while HK is (re)connecting to RabbitMQ |
+| `GET` | `/restock-orders` | All restock orders, newest first, as `{ "data": [...], "page": 1, "page_size": 25, "total": 2 }`. Optional `page` and `page_size` (whole numbers of at least 1; defaults 1 and 25). An invalid value gives `400` `VALIDATION_FAILED` |
+| `GET` | `/restock-orders/:restockOrderId` | One restock order with its `exceptions`. `404` `NOT_FOUND` for an unknown id |
+
+The endpoints follow the HK Export section of [products/api-specification.md](../../../products/api-specification.md#hk-export). Each order is a `SupplierRestockOrder`: the `supplier_restock_order` columns in `snake_case` plus `exceptions` with its `dispatch_exception` rows. Dates are ISO 8601 in UTC, and `dispatched_at` is `null` until the order is dispatched:
+
+```json
+{
+  "restock_order_id": "aaaaaaaa-1111-4111-8111-111111111111",
+  "sku": "MUG-001",
+  "quantity_ordered": 50,
+  "quantity_dispatched": 0,
+  "status": "CONFIRMED",
+  "expected_delivery_date": "2026-12-21T10:00:00.000Z",
+  "created_at": "2026-12-07T10:00:00.000Z",
+  "dispatched_at": null,
+  "exceptions": []
+}
+```
+
+Errors use the format of the API specification: `{ "error": { "code": "NOT_FOUND", "message": "..." } }`.
+
+The frontend reaches these endpoints through the API gateway, under `/api/hk-export` (for example `GET http://localhost:3000/api/hk-export/restock-orders`). The gateway also handles CORS, so HK itself needs no CORS setup.
+
+**Try it yourself.** Start HK, RabbitMQ and the gateway from `code/backend`, publish a restock order as in [Receiving restock orders](#receiving-restock-orders), then:
+
+```bash
+docker compose up --build -d hk-export-service
+docker compose up --build -d --no-deps api-gateway-service   # --no-deps: the gateway's other upstreams are not needed for HK
+curl http://127.0.0.1:3000/api/hk-export/restock-orders
+curl http://127.0.0.1:3000/api/hk-export/restock-orders/aaaaaaaa-1111-4111-8111-111111111111
+```
 
 ---
 

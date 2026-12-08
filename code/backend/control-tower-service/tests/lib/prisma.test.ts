@@ -1,5 +1,5 @@
 /**
- * Integration tests for the `tracked_order`, `partner` and `order_event` tables, through the Prisma client in `lib/prisma.ts`.
+ * Integration tests for the `tracked_order`, `partner`, `order_event` and `stock_snapshot` tables, through the Prisma client in `lib/prisma.ts`.
  *
  * Runs against a real SQLite database in `data/test-prisma.sqlite`, created fresh
  * from the migrations, so the tests never touch the development database.
@@ -45,6 +45,8 @@ describe('tracked_order', () => {
       customerType: 'B2C',
       currentStatus: 'ORDER_RECEIVED',
       promisedDeliveryDate: new Date('2026-12-02T17:00:00Z'),
+      // Filled by its default, the time of saving
+      lastUpdatedAt: expect.any(Date),
       responsiblePartnerId: null,
     });
   });
@@ -128,5 +130,23 @@ describe('order_event', () => {
       // Saved as JSON, so it comes back as an object
       payload: { restock_order_id: '8d3f2b1a-6c4e-4a9b-b7d2-3e5f7a9c1b24', sku: 'MUG-WHT-330ML-001' },
     });
+  });
+});
+
+/** Tests for the stock_snapshot table. */
+describe('stock_snapshot', () => {
+  it('saves the stock level of a SKU', async () => {
+    await prisma.stockSnapshot.deleteMany();
+    const snapshot = {
+      sku: 'MUG-WHT-330ML-001',
+      productName: 'Printed mug',
+      currentStock: 12,
+      reorderPoint: 20,
+      lastUpdatedAt: new Date('2026-11-26T14:03:00Z'),
+    };
+
+    await prisma.stockSnapshot.create({ data: snapshot });
+
+    expect(await prisma.stockSnapshot.findUnique({ where: { sku: 'MUG-WHT-330ML-001' } })).toEqual(snapshot);
   });
 });

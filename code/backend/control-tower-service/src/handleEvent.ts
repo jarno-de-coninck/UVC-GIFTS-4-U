@@ -6,10 +6,12 @@
 import { envelopeSchema, type EventEnvelope } from './events.js';
 import { handlers } from './handlers.js';
 import { prisma } from './lib/prisma.js';
+import { notifyOrdersChanged } from './lib/live.js';
 import { EventCategory } from './generated/prisma/enums.js';
 
 /**
- * Checks the envelope, runs the handler for the event's type and saves the event in the event log.
+ * Checks the envelope, runs the handler for the event's type, saves the event in the event log
+ * and tells every open overview that orders changed.
  * Event types without a handler are only logged.
  *
  * @param message - The parsed JSON of the received message.
@@ -20,17 +22,28 @@ export async function handleEvent(message: unknown): Promise<void> {
   await handlers[event.event_type]?.(event);
   // After the handler, so order.received is linked to the order it just created
   await logEvent(event);
+  notifyOrdersChanged();
 }
 
-/** Saves the event in the event log, linked to its order when the Control Tower knows that order. */
+/**
+ * Saves the event in the event log, linked to its order when the Control Tower knows that order,
+ * and moves the last update of that order forward to the time of the event.
+ */
 async function logEvent(event: EventEnvelope): Promise<void> {
+  const occurredAt = new Date(event.occurred_at);
+  // Only forward: messages can arrive late (products/api-message-design.md, Reliability).
+  // Changes nothing for an unknown order or an older event
+  await prisma.trackedOrder.updateMany({
+    where: { orderId: event.correlation_id, lastUpdatedAt: { lt: occurredAt } },
+    data: { lastUpdatedAt: occurredAt },
+  });
   const order = await prisma.trackedOrder.findUnique({ where: { orderId: event.correlation_id } });
   await prisma.orderEvent.create({
     data: {
       eventId: event.event_id,
       eventType: event.event_type,
       category: categoryOf(event.event_type),
-      occurredAt: new Date(event.occurred_at),
+      occurredAt,
       payload: event.data,
       partner: { connect: { name: event.producer } },
       ...(order && { order: { connect: { orderId: order.orderId } } }),

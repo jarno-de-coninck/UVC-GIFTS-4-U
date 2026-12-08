@@ -1,7 +1,8 @@
 <script lang="ts">
   import Badge from '../atoms/Badge.svelte';
   import StatusBadge from '../molecules/StatusBadge.svelte';
-  import { formatDate } from '#lib/format.js';
+  import { formatDate, formatDateTime } from '#lib/format.js';
+  import { PARTNER_NAMES } from '#lib/partners.js';
   import type { TrackedOrder } from '#lib/types.js';
 
   let { order }: { order: TrackedOrder } = $props();
@@ -14,4 +15,6 @@
   <td class="border-b border-gray-300 p-2">{order.skus.join(', ')}</td>
   <td class="border-b border-gray-300 p-2"><StatusBadge status={order.current_status} /></td>
   <td class="border-b border-gray-300 p-2 whitespace-nowrap">{formatDate(order.promised_delivery_date)}</td>
+  <td class="border-b border-gray-300 p-2 whitespace-nowrap">{formatDateTime(order.last_updated_at)}</td>
+  <td class="border-b border-gray-300 p-2">{order.responsible_partner ? PARTNER_NAMES[order.responsible_partner] : '–'}</td>
 </tr>

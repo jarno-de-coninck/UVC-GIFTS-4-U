@@ -13,6 +13,8 @@ datasource db {
 /// Order status in the Control Tower (products/api-message-design.md). More values are added per user story.
 enum OrderStatus {
   ORDER_RECEIVED
+  STOCK_RESERVED
+  SENT_TO_PRINT
 }
 
 /// CustomerType from products/api-message-design.md.
@@ -46,6 +48,8 @@ model TrackedOrder {
   customerType         CustomerType @map("customer_type")
   currentStatus        OrderStatus  @map("current_status")
   promisedDeliveryDate DateTime     @map("promised_delivery_date")
+  /// occurred_at of the latest event about this order. The default only fills orders that already exist
+  lastUpdatedAt        DateTime     @default(now()) @map("last_updated_at")
   items                TrackedOrderItem[]
   /// The partner that has to act next. Optional, so the migration also works on a database that already has orders
   responsiblePartnerId String?  @map("responsible_partner_id")
@@ -93,4 +97,17 @@ model OrderEvent {
   partner    Partner       @relation(fields: [partnerId], references: [partnerId])
 
   @@map("order_event")
+}
+
+/// STOCK_SNAPSHOT from the Control Tower ERD: the last known stock per SKU.
+model StockSnapshot {
+  sku           String   @id
+  productName   String   @map("product_name")
+  /// quantity_available from stock.level_changed: what is left to sell
+  currentStock  Int      @map("current_stock")
+  reorderPoint  Int      @map("reorder_point")
+  /// occurred_at of the event that set this stock level
+  lastUpdatedAt DateTime @map("last_updated_at")
+
+  @@map("stock_snapshot")
 }
