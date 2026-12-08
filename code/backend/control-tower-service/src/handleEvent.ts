@@ -6,10 +6,12 @@
 import { envelopeSchema, type EventEnvelope } from './events.js';
 import { handlers } from './handlers.js';
 import { prisma } from './lib/prisma.js';
+import { notifyOrdersChanged } from './lib/live.js';
 import { EventCategory } from './generated/prisma/enums.js';
 
 /**
- * Checks the envelope, runs the handler for the event's type and saves the event in the event log.
+ * Checks the envelope, runs the handler for the event's type, saves the event in the event log
+ * and tells every open overview that orders changed.
  * Event types without a handler are only logged.
  *
  * @param message - The parsed JSON of the received message.
@@ -20,6 +22,7 @@ export async function handleEvent(message: unknown): Promise<void> {
   await handlers[event.event_type]?.(event);
   // After the handler, so order.received is linked to the order it just created
   await logEvent(event);
+  notifyOrdersChanged();
 }
 
 /**
