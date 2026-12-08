@@ -35,4 +35,23 @@ describe('stock events', () => {
 
     expect((await findOrder())?.currentStatus).toBe('STOCK_RESERVED');
   });
+
+  it('AC2: stock.out_of_stock is stored on the order with its SKU', async () => {
+    // Complete as in the contract (products/api-message-design.md), because Epic C reads the exception part
+    const data = {
+      order_id: ORDER_ID,
+      sku: 'MUG-WHT-330ML-001',
+      quantity_requested: 25,
+      quantity_available: 0,
+      exception: { exception_type: 'OUT_OF_STOCK', problem_dimension: 'QUANTITY', reason: 'Not enough mugs' },
+    };
+    const event = envelope('stock.out_of_stock', data, 'WAREHOUSE');
+
+    await handleEvent(event);
+
+    expect(await prisma.orderEvent.findUnique({ where: { eventId: event.event_id } })).toMatchObject({
+      orderId: ORDER_ID,
+      payload: { sku: 'MUG-WHT-330ML-001' },
+    });
+  });
 });
