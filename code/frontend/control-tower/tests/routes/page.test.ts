@@ -59,4 +59,17 @@ describe('overview page', () => {
 
     expect(live.close).toHaveBeenCalled();
   });
+
+  it('US-CT-02 AC2: shows a new order after a live update, without a reload', async () => {
+    const first = order({ order_id: '1', order_number: 'G4U-1' });
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce([first])
+      .mockResolvedValueOnce([first, order({ order_id: '2', order_number: 'G4U-2' })]);
+    render(Page);
+    await screen.findByText('G4U-1');
+
+    live.sendUpdate();
+
+    expect(await screen.findByText('G4U-2')).toBeInTheDocument();
+  });
 });
