@@ -2,7 +2,7 @@
 
 The service for DHL, the transport company of GIFTS-4-U. It will receive transport requests for every leg (Hong Kong → warehouse, warehouse → PRINTZ, PRINTZ → customer and returns from the customer), register each shipment with a tracking number and a van estimate, and publish every status change as an event. See the DHL section of [products/api-specification.md](../../../products/api-specification.md) for the planned endpoints and events, and the use case [Deliver shipment](../../../products/use-cases/deliver-shipment.md) for the full flow.
 
-> For now the service has a health endpoint and a RabbitMQ connection. The exchanges and queues, the database and Docker are added in later issues.
+> For now the service has a health endpoint, a RabbitMQ connection and a Docker setup. The exchanges and queues and the database are added in later issues.
 
 ## Quick Start
 
@@ -30,6 +30,16 @@ The service will be available at <http://localhost:4005>. Check it with `GET /he
 npm run build
 npm start
 ```
+
+### Docker
+
+From `code/backend`, start DHL together with only the services it depends on (RabbitMQ):
+
+```bash
+docker compose up --build dhl-service
+```
+
+The `Dockerfile` is a multi-stage build on `node:24-bookworm-slim`, the same as the other services; the final image only contains the compiled `dist/` and production `node_modules`. In Docker Compose, `RABBITMQ_URL` points to the `rabbitmq` service name instead of `localhost`, because inside a container `localhost` is the container itself.
 
 ---
 
