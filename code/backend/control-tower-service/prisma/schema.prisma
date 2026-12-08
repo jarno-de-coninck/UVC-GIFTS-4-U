@@ -11,6 +11,7 @@ datasource db {
 }
 
 /// Order status in the Control Tower (products/api-message-design.md). More values are added per user story.
+/// In happy flow order: handlers.ts relies on it, so never reorder.
 enum OrderStatus {
   ORDER_RECEIVED
   STOCK_RESERVED

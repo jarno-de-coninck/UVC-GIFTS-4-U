@@ -7,7 +7,10 @@ import { orderReceivedSchema, stockLevelChangedSchema, type EventEnvelope } from
 import { handleOrderReceived } from './handleOrderReceived.js';
 import { handleStockLevelChanged } from './handleStockLevelChanged.js';
 import { prisma } from './lib/prisma.js';
-import type { OrderStatus } from './generated/prisma/enums.js';
+import { OrderStatus } from './generated/prisma/enums.js';
+
+/** The statuses in happy flow order: schema.prisma declares them in this order, so keep it that way. */
+const HAPPY_FLOW = Object.values(OrderStatus);
 
 /** Handles one event. */
 export type Handler = (event: EventEnvelope) => Promise<void>;
@@ -17,18 +20,22 @@ export type Handler = (event: EventEnvelope) => Promise<void>;
  * and to `partner` when the next step is someone else's job,
  * so every status event is one line in the map below.
  * An event about an order the Control Tower doesn't know only logs a warning; logEvent still saves it, without an order.
+ * A late event for an earlier step changes nothing; logEvent still saves it too.
  *
  * @param status - The status the order gets.
  * @param partner - The partner that has to act next. Without it, the responsible partner stays the same.
  */
 function setStatus(status: OrderStatus, partner?: EventEnvelope['producer']): Handler {
   return async (event) => {
-    if (!(await prisma.trackedOrder.findUnique({ where: { orderId: event.correlation_id } }))) {
+    const order = await prisma.trackedOrder.findUnique({ where: { orderId: event.correlation_id } });
+    if (!order) {
       console.warn(`Unknown order ${event.correlation_id}: ${event.event_type} not applied`);
       return;
     }
+    // Messages can arrive late (products/api-message-design.md, Reliability): the status never moves back
+    if (HAPPY_FLOW.indexOf(status) < HAPPY_FLOW.indexOf(order.currentStatus)) return;
     await prisma.trackedOrder.update({
-      where: { orderId: event.correlation_id },
+      where: { orderId: order.orderId },
       // connect finds the partner by name, as in handleOrderReceived
       data: { currentStatus: status, ...(partner && { responsiblePartner: { connect: { name: partner } } }) },
     });
