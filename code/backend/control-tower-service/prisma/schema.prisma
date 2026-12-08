@@ -13,6 +13,7 @@ datasource db {
 /// Order status in the Control Tower (products/api-message-design.md). More values are added per user story.
 enum OrderStatus {
   ORDER_RECEIVED
+  STOCK_RESERVED
 }
 
 /// CustomerType from products/api-message-design.md.

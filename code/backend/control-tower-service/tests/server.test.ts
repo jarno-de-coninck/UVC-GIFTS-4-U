@@ -69,6 +69,17 @@ describe('startup', () => {
   it('starts consuming from its queue', () => {
     expect(channel.consume).toHaveBeenCalledWith('control-tower.orders', expect.any(Function));
   });
+
+  it('binds its own durable queue with # to the topic exchange of all partners', () => {
+    expect(channel.assertExchange).toHaveBeenCalledWith('gifts4u.events', 'topic', { durable: true });
+    expect(channel.assertQueue).toHaveBeenCalledWith('control-tower.events', { durable: true });
+    expect(channel.bindQueue).toHaveBeenCalledWith('control-tower.events', 'gifts4u.events', '#');
+  });
+
+  it('consumes both queues with the same callback', () => {
+    // deliver is the callback of the orders queue, so every test below also covers the events queue
+    expect(channel.consume).toHaveBeenCalledWith('control-tower.events', deliver);
+  });
 });
 
 /** Tests for what happens when RabbitMQ delivers an order. */
