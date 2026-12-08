@@ -1,0 +1,44 @@
+/**
+ * Integration tests for US-CT-05: print events from PRINTZ.
+ *
+ * Runs against a real SQLite database in `data/test-print-events.sqlite`.
+ *
+ * @module tests/printEvents
+ */
+import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
+import { envelope, orderReceived, ORDER_ID } from './helpers/events.js';
+
+createTestDatabase('test-print-events');
+
+// Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
+const { prisma } = await import('../src/lib/prisma.js');
+const { handleEvent } = await import('../src/handleEvent.js');
+
+/** The fields every PRINTZ event has (PrintJobBase in products/api-message-design.md). */
+const printJob = { print_job_id: '3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f', order_id: ORDER_ID, is_reprint: false };
+
+/** The test order, with its responsible partner. */
+const findOrder = () =>
+  prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID }, include: { responsiblePartner: true } });
+
+beforeEach(async () => {
+  await clearOrders(prisma);
+  // Every test starts with an order that is sent to print
+  await handleEvent(envelope('order.received', orderReceived));
+  await handleEvent(envelope('print.requested', { order_id: ORDER_ID }, 'WAREHOUSE'));
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
+/** Tests for US-CT-05: PRINTZ moves an order along with its print events. */
+describe('print events', () => {
+  it('AC1: print.started changes the status to PRINTING', async () => {
+    await handleEvent(envelope('print.started', { ...printJob, expected_ready_date: '2026-11-28T12:00:00Z' }, 'PRINTZ'));
+
+    // PRINTZ is still the one that has to act
+    expect(await findOrder()).toMatchObject({ currentStatus: 'PRINTING', responsiblePartner: { name: 'PRINTZ' } });
+  });
+});
