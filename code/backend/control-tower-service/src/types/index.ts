@@ -19,6 +19,8 @@ export interface TrackedOrder {
   promised_delivery_date: string;
   /** ISO 8601 timestamp of the latest event about the order */
   last_updated_at: string;
+  /** The Partner that has to act next, for example `WAREHOUSE`; null for an order without one */
+  responsible_partner: string | null;
 }
 
 /** Which page of a list is asked for. */
