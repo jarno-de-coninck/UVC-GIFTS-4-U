@@ -1,18 +1,29 @@
 /**
  * Component test for the overview page.
  *
- * `fetchOrders` is mocked, so the test doesn't need the API gateway.
+ * `fetchOrders` and `subscribeToOrders` are mocked, so the test doesn't need the API gateway.
  *
  * @module tests/routes/page
  */
 import { render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
+import { fetchOrders } from '../../src/lib/api.js';
+import { order } from '../helpers/testData.js';
+
+/** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
+const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
 
 // vi.mock runs before the imports, so the test data is imported inside it
 vi.mock('../../src/lib/api.js', async () => {
   const { order } = await import('../helpers/testData.js');
-  return { fetchOrders: vi.fn().mockResolvedValue([order()]), subscribeToOrders: vi.fn(() => () => {}) };
+  return {
+    fetchOrders: vi.fn().mockResolvedValue([order()]),
+    subscribeToOrders: vi.fn((onChange: () => void) => {
+      live.sendUpdate = onChange;
+      return live.close;
+    })
+  };
 });
 
 /** Tests for the overview page. */
@@ -27,5 +38,25 @@ describe('overview page', () => {
     render(Page);
 
     expect(await screen.findByText('G4U-2026-000123')).toBeInTheDocument();
+  });
+
+  it('US-CT-02 AC1: shows a new status after a live update, without a reload', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce([order({ current_status: 'PRINTING' })])
+      .mockResolvedValueOnce([order({ current_status: 'READY_TO_SHIP' })]);
+    render(Page);
+    await screen.findByText('Printing');
+
+    live.sendUpdate();
+
+    expect(await screen.findByText('Ready to ship')).toBeInTheDocument();
+  });
+
+  it('US-CT-02 AC1: closes the live stream when the page is left', () => {
+    const { unmount } = render(Page);
+
+    unmount();
+
+    expect(live.close).toHaveBeenCalled();
   });
 });
