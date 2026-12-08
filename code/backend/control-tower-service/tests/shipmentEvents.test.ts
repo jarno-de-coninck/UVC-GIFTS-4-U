@@ -26,6 +26,9 @@ const shipment = (leg: string) => ({
   is_redelivery: false,
 });
 
+/** The status of the test order. */
+const statusOfOrder = async () => (await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } }))?.currentStatus;
+
 beforeEach(async () => {
   await clearOrders(prisma);
   // Every test starts with an order that is ready to ship
@@ -39,7 +42,7 @@ afterAll(async () => {
 
 /** Tests for US-CT-06: DHL moves an order along with its shipment events. */
 describe('shipment events', () => {
-  it('AC1: shipment.picked_up for the customer leg is saved on the order', async () => {
+  it('AC1: shipment.picked_up for the customer leg is saved on the order and changes the status to IN_TRANSIT', async () => {
     const event = envelope('shipment.picked_up', { ...shipment('PRINTZ_TO_CUSTOMER'), picked_up_at: '2026-11-29T09:00:00Z' }, 'DHL');
 
     await handleEvent(event);
@@ -47,5 +50,13 @@ describe('shipment events', () => {
     expect(await prisma.orderEvent.findUnique({ where: { eventId: event.event_id } })).toMatchObject({
       orderId: ORDER_ID,
     });
+    expect(await statusOfOrder()).toBe('IN_TRANSIT');
+  });
+
+  it('AC1: shipment.picked_up for another leg keeps the status', async () => {
+    // The blank mugs going from the Warehouse to PRINTZ, for the same order
+    await handleEvent(envelope('shipment.picked_up', { ...shipment('WAREHOUSE_TO_PRINTZ'), picked_up_at: '2026-11-27T09:00:00Z' }, 'DHL'));
+
+    expect(await statusOfOrder()).toBe('READY_TO_SHIP');
   });
 });
