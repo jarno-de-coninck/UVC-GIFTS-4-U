@@ -6,6 +6,7 @@ import { carsProxy, CARS_PATHS } from './routes/cars.js';
 import { authProxy, AUTH_PATHS } from './routes/auth.js';
 import { warehouseProxy, WAREHOUSE_PATHS } from './routes/warehouse.js';
 import { controlTowerProxy, CONTROL_TOWER_PATHS } from './routes/controlTower.js';
+import { hkExportProxy, HK_EXPORT_PATHS } from './routes/hkExport.js';
 import { errorHandler } from './middleware/errorHandling.js';
 
 const PORT = process.env.PORT || 3000;
@@ -26,12 +27,14 @@ app.get('/health', (_req, res) => {
       authService: process.env.AUTH_SERVICE_URL || 'http://localhost:4001',
       warehouseService: process.env.WAREHOUSE_SERVICE_URL || 'http://localhost:4003',
       controlTowerService: process.env.CONTROL_TOWER_SERVICE_URL || 'http://localhost:4007',
+      hkExportService: process.env.HK_EXPORT_SERVICE_URL || 'http://localhost:4006',
     },
   });
 });
 
 app.use(warehouseProxy);
 app.use(controlTowerProxy);
+app.use(hkExportProxy);
 app.use(authProxy);
 app.use(carsProxy);
 
@@ -46,10 +49,12 @@ app.listen(PORT, () => {
   const authUrl = process.env.AUTH_SERVICE_URL || 'http://localhost:4001';
   const warehouseUrl = process.env.WAREHOUSE_SERVICE_URL || 'http://localhost:4003';
   const controlTowerUrl = process.env.CONTROL_TOWER_SERVICE_URL || 'http://localhost:4007';
+  const hkExportUrl = process.env.HK_EXPORT_SERVICE_URL || 'http://localhost:4006';
   console.log(`API gateway running at http://localhost:${PORT}`);
   console.log(`Environment: ${NODE_ENV}`);
   AUTH_PATHS.forEach((path) => console.log(`→ ${path.padEnd(18)} → ${authUrl} (public)`));
   CARS_PATHS.forEach((path) => console.log(`→ ${path.padEnd(18)} → ${carServiceUrl} (public)`));
   WAREHOUSE_PATHS.forEach((path) => console.log(`→ ${path.padEnd(18)} → ${warehouseUrl} (public)`));
   CONTROL_TOWER_PATHS.forEach((path) => console.log(`→ ${path.padEnd(18)} → ${controlTowerUrl} (public)`));
+  HK_EXPORT_PATHS.forEach((path) => console.log(`→ ${path.padEnd(18)} → ${hkExportUrl} (public)`));
 });
