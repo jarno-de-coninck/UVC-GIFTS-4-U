@@ -20,8 +20,9 @@
 </script>
 
 <h1>Orders</h1>
-<!-- Orders on the left, the stock in a sidebar on the right, as in the prototype -->
-<div class="grid gap-6 lg:grid-cols-[2fr_1fr]">
+<!-- Orders on the left, the stock in a sidebar on the right, as in the prototype.
+     items-start: without it the grid stretches the table to the height of the sidebar -->
+<div class="grid items-start gap-6 lg:grid-cols-[2fr_1fr]">
   <OrdersTable {orders} />
   <aside>
     <StockCard {stock} />
