@@ -55,4 +55,17 @@ describe('OrdersTable', () => {
     expect(screen.getByRole('columnheader', { name: 'Last update' })).toBeInTheDocument();
     expect(screen.getByText('29 Nov, 10:00')).toBeInTheDocument();
   });
+
+  it('AC7: shows the readable name of the responsible partner', () => {
+    render(OrdersTable, { props: { orders: [order({ responsible_partner: 'HK_EXPORT' })] } });
+
+    expect(screen.getByRole('columnheader', { name: 'Partner' })).toBeInTheDocument();
+    expect(screen.getByText('Hong Kong Novelty Goods')).toBeInTheDocument();
+  });
+
+  it('AC7: shows a dash for an order without a responsible partner', () => {
+    render(OrdersTable, { props: { orders: [order({ responsible_partner: null })] } });
+
+    expect(screen.getByText('–')).toBeInTheDocument();
+  });
 });

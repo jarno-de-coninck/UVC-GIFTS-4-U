@@ -14,6 +14,7 @@
       <th class="border-b-2 border-ink p-2 text-left">Status</th>
       <th class="border-b-2 border-ink p-2 text-left">Promised</th>
       <th class="border-b-2 border-ink p-2 text-left">Last update</th>
+      <th class="border-b-2 border-ink p-2 text-left">Partner</th>
     </tr>
   </thead>
   <tbody>

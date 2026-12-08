@@ -113,6 +113,15 @@ describe('GET /orders', () => {
     ]);
   });
 
+  it('AC7: returns the responsible partner of every order', async () => {
+    const res = await request(app).get('/orders');
+
+    // A received order waits for the Warehouse
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ order_number: 'G4U-2026-000123', responsible_partner: 'WAREHOUSE' }),
+    ]);
+  });
+
   it('returns the first page of 25 orders when no page is asked for', async () => {
     const res = await request(app).get('/orders');
 
