@@ -4,7 +4,7 @@
  * @module tests/helpers/events
  */
 import { randomUUID } from 'node:crypto';
-import type { EventEnvelope, OrderReceived } from '../../src/events.js';
+import type { EventEnvelope, ExceptionEvent, OrderReceived } from '../../src/events.js';
 
 /** The order every test event is about. */
 export const ORDER_ID = 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21';
@@ -24,6 +24,22 @@ export const orderReceived: OrderReceived = {
   ],
   promised_delivery_date: '2026-12-02T17:00:00Z',
 };
+
+type ExceptionInfo = ExceptionEvent['exception'];
+
+/** The exception part of a problem event (ExceptionInfo in products/api-message-design.md). */
+export const exceptionInfo = (
+  exceptionType: ExceptionInfo['exception_type'],
+  problemDimension: ExceptionInfo['problem_dimension'],
+  revisedDate?: string,
+): ExceptionEvent => ({
+  exception: {
+    exception_type: exceptionType,
+    problem_dimension: problemDimension,
+    reason: `Test: ${exceptionType}`,
+    ...(revisedDate && { revised_date: revisedDate }),
+  },
+});
 
 /** Wraps `data` in an envelope with a new event_id, like a real message. */
 export function envelope(
