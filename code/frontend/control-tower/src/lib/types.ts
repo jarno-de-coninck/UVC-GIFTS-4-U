@@ -1,4 +1,5 @@
 import type { OrderStatus } from './status.js';
+import type { Partner } from './partners.js';
 
 /** The TrackedOrder resource of the Control Tower API (products/api-specification.md). */
 export type TrackedOrder = {
@@ -13,4 +14,6 @@ export type TrackedOrder = {
   promised_delivery_date: string;
   /** ISO 8601 timestamp of the latest event about the order */
   last_updated_at: string;
+  /** The partner that has to act next; null for an order without one */
+  responsible_partner: Partner | null;
 };
