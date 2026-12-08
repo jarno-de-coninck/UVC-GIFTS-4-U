@@ -8,6 +8,7 @@
 import { Router } from 'express';
 import { orderService } from '../services/index.js';
 import { parsePagination } from '../lib/pagination.js';
+import { subscribe } from '../lib/live.js';
 
 /** Router mounted at `/orders`. */
 export const ordersRouter = Router();
@@ -24,3 +25,6 @@ export const ordersRouter = Router();
 ordersRouter.get('/', async (req, res) => {
   res.json(await orderService.listOrders(parsePagination(req.query)));
 });
+
+/** `GET /orders/stream` - Server-Sent Events: one message every time an order changed. */
+ordersRouter.get('/stream', (_req, res) => subscribe(res));
