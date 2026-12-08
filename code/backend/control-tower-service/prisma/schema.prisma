@@ -15,6 +15,7 @@ enum OrderStatus {
   ORDER_RECEIVED
   STOCK_RESERVED
   SENT_TO_PRINT
+  PRINTING
 }
 
 /// CustomerType from products/api-message-design.md.
