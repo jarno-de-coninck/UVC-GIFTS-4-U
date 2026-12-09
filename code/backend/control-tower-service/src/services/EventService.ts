@@ -28,7 +28,13 @@ export class EventService {
     if (!(await prisma.trackedOrder.findUnique({ where: { orderId } }))) throw new NotFoundError(`Order ${orderId} not found.`);
     // One transaction, so the page and the total come from the same moment
     const [events, total] = await prisma.$transaction([
-      prisma.orderEvent.findMany({ where: { orderId }, orderBy: { occurredAt: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.orderEvent.findMany({
+        where: { orderId },
+        // event_id breaks ties between events in the same second, so the order and the pages never change between requests
+        orderBy: [{ occurredAt: 'asc' }, { eventId: 'asc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
       prisma.orderEvent.count({ where: { orderId } }),
     ]);
     return { data: events.map(toOrderEvent), page, page_size: pageSize, total };

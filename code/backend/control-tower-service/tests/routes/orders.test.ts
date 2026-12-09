@@ -198,6 +198,18 @@ describe('GET /orders/:orderId/events', () => {
     ]);
   });
 
+  it('AC2: sorts events of the same time by event id, so every request gives the same order', async () => {
+    const sameTime = '2026-11-27T11:00:00Z';
+    const later = { ...envelope('print.completed', {}, 'PRINTZ'), event_id: 'ffffffff-0000-4000-8000-000000000000', occurred_at: sameTime };
+    const earlier = { ...envelope('transport.requested', {}, 'PRINTZ'), event_id: '00000000-0000-4000-8000-000000000000', occurred_at: sameTime };
+    await handleEvent(later);
+    await handleEvent(earlier);
+
+    const res = await request(app).get('/orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events');
+
+    expect(res.body.data.map((event: { event_id: string }) => event.event_id)).toEqual([earlier.event_id, later.event_id]);
+  });
+
   it('AC2: leaves out the events of other orders', async () => {
     const otherOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
     await receiveOrder(orderReceived(otherOrderId, 'G4U-2026-000124'));
