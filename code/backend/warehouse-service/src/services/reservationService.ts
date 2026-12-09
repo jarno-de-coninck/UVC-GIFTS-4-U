@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   PriorityTier,
   ReservationStatus,
+  RestockStatus,
   type PrismaClient,
 } from '../generated/prisma/client.js';
 import { prisma } from '../lib/prisma.js';
@@ -16,10 +17,20 @@ export interface StockShortage {
   quantity_available: number;
 }
 
+export type StockReservedEventPayload = Extract<WarehouseEvent, { event_type: 'stock.reserved' }>;
+export type StockOutOfStockEventPayload = Extract<
+  WarehouseEvent,
+  { event_type: 'stock.out_of_stock' }
+>;
+
 export type ReserveOrderResult =
   | { status: 'DUPLICATE' }
-  | { status: 'INSUFFICIENT_STOCK'; shortages: StockShortage[] }
-  | { status: 'RESERVED'; event: Extract<WarehouseEvent, { event_type: 'stock.reserved' }> };
+  | {
+      status: 'INSUFFICIENT_STOCK';
+      shortages: StockShortage[];
+      events: StockOutOfStockEventPayload[];
+    }
+  | { status: 'RESERVED'; event: StockReservedEventPayload };
 
 let reservationQueue: Promise<void> = Promise.resolve();
 
@@ -39,6 +50,14 @@ function withReservationLock<T>(work: () => Promise<T>): Promise<T> {
   });
 }
 
+function hasCausationId(payload: string, eventId: string): boolean {
+  try {
+    return (JSON.parse(payload) as { causation_id?: unknown }).causation_id === eventId;
+  } catch {
+    return false;
+  }
+}
+
 export function reserveOrder(
   event: OrderReceivedEvent,
   db: PrismaClient = prisma,
@@ -54,6 +73,14 @@ export function reserveOrder(
         return { status: 'DUPLICATE' };
       }
 
+      const existingOutOfStock = await tx.outboxEvent.findMany({
+        where: { correlationId: orderId, eventType: RoutingKey.STOCK_OUT_OF_STOCK },
+        select: { payload: true },
+      });
+      if (existingOutOfStock.some((row) => hasCausationId(row.payload, event.event_id))) {
+        return { status: 'DUPLICATE' };
+      }
+
       const requestedBySku = new Map<string, number>();
       for (const item of items) {
         requestedBySku.set(item.sku, (requestedBySku.get(item.sku) ?? 0) + item.quantity);
@@ -66,6 +93,12 @@ export function reserveOrder(
           stockReservations: {
             where: { status: ReservationStatus.ACTIVE },
             select: { quantity: true },
+          },
+          restockOrders: {
+            where: { status: { not: RestockStatus.RECEIVED } },
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: { restockOrderId: true },
           },
         },
       });
@@ -90,7 +123,38 @@ export function reserveOrder(
       }
 
       if (shortages.length > 0) {
-        return { status: 'INSUFFICIENT_STOCK', shortages };
+        const now = new Date().toISOString();
+        const events: StockOutOfStockEventPayload[] = [];
+
+        for (const shortage of shortages) {
+          const openRestockId = inventoryBySku.get(shortage.sku)?.restockOrders[0]?.restockOrderId;
+          const outOfStockEvent: StockOutOfStockEventPayload = {
+            event_id: randomUUID(),
+            event_type: RoutingKey.STOCK_OUT_OF_STOCK,
+            event_version: 1,
+            occurred_at: now,
+            producer: 'WAREHOUSE',
+            correlation_id: orderId,
+            causation_id: event.event_id,
+            data: {
+              order_id: orderId,
+              sku: shortage.sku,
+              quantity_requested: shortage.quantity_requested,
+              quantity_available: shortage.quantity_available,
+              ...(openRestockId ? { restock_order_id: openRestockId } : {}),
+              exception: {
+                exception_type: 'OUT_OF_STOCK',
+                problem_dimension: 'QUANTITY',
+                reason: `Not enough stock for ${shortage.sku}: requested ${shortage.quantity_requested}, available ${shortage.quantity_available}`,
+              },
+            },
+          };
+
+          await enqueueOutboxEvent(tx, outOfStockEvent);
+          events.push(outOfStockEvent);
+        }
+
+        return { status: 'INSUFFICIENT_STOCK', shortages, events };
       }
 
       const priorityTier = isPriority ? PriorityTier.B2B : PriorityTier.B2C;
@@ -113,7 +177,7 @@ export function reserveOrder(
         });
       }
 
-      const reservedEvent: Extract<WarehouseEvent, { event_type: 'stock.reserved' }> = {
+      const reservedEvent: StockReservedEventPayload = {
         event_id: randomUUID(),
         event_type: RoutingKey.STOCK_RESERVED,
         event_version: 1,

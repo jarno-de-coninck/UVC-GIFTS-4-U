@@ -129,20 +129,22 @@ enum FollowUpStatus {
 
 /// ORDER_EXCEPTION from the Control Tower ERD: a problem a partner reported on an order.
 model OrderException {
-  exceptionId    String         @id @default(uuid()) @map("exception_id")
-  orderId        String         @map("order_id")
+  exceptionId         String         @id @default(uuid()) @map("exception_id")
+  orderId             String         @map("order_id")
   /// The event that reported it. Unique, so one event never makes two exceptions.
   /// No relation: the handler saves the exception before the event is logged
-  eventId        String?        @unique @map("event_id")
-  exceptionType  ExceptionType  @map("exception_type")
+  eventId             String?        @unique @map("event_id")
+  exceptionType       ExceptionType  @map("exception_type")
   /// A new exception is open (products/activity-diagrams/notify-exception.md)
-  followUpStatus FollowUpStatus @default(OPEN) @map("follow_up_status")
+  followUpStatus      FollowUpStatus @default(OPEN) @map("follow_up_status")
   /// The reason text from the partner
-  reason         String
-  createdAt      DateTime       @map("created_at")
+  reason              String
+  /// For a delay: the new expected delivery date
+  revisedDeliveryDate DateTime?      @map("revised_delivery_date")
+  createdAt           DateTime       @map("created_at")
   /// Empty while the exception is not resolved
-  resolvedAt     DateTime?      @map("resolved_at")
-  order          TrackedOrder   @relation(fields: [orderId], references: [orderId])
+  resolvedAt          DateTime?      @map("resolved_at")
+  order               TrackedOrder   @relation(fields: [orderId], references: [orderId])
 
   @@map("order_exception")
 }

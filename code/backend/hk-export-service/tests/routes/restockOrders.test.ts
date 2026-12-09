@@ -1,12 +1,12 @@
 /**
- * Supertest tests for the restock order endpoints (US-HK-06 AC1, backend part).
+ * Supertest tests for the restock order endpoints (US-HK-06 AC1, backend part, and US-HK-04 AC1).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API returns from the HK database.
  *
  * @module tests/routes/restockOrders
  */
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from '@jest/globals';
+import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
 import { createTestDatabase } from '../helpers/testDatabase.js';
@@ -36,12 +36,19 @@ beforeAll(async () => {
   createTestDatabase('test-restock-orders-api');
   // Imported after the test database is created, because prisma.ts reads DATABASE_URL on load
   prisma = (await import('../../src/lib/prisma.js')).prisma;
-  app = express().use(createRestockOrdersRouter(prisma));
+  // express.json() as in app.ts, so the POST body is parsed
+  app = express().use(express.json()).use(createRestockOrdersRouter(prisma));
 });
 
 beforeEach(async () => {
+  await prisma.outboxEvent.deleteMany();
   await prisma.dispatchException.deleteMany();
   await prisma.supplierRestockOrder.deleteMany();
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 afterAll(async () => {
@@ -144,5 +151,40 @@ describe('GET /restock-orders/:restockOrderId', () => {
 
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Restock order ${UNKNOWN_ID} does not exist` } });
+  });
+});
+
+describe('POST /restock-orders/:restockOrderId/dispatch', () => {
+  it('returns 200 with the dispatched restock order', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+    const res = await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 50 });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      restock_order_id: OLDER_ID,
+      sku: 'MUG-001',
+      quantity_ordered: 50,
+      quantity_dispatched: 50,
+      status: 'DISPATCHED',
+      exceptions: [],
+    });
+    expect(res.body.dispatched_at).toEqual(expect.any(String));
+  });
+
+  it('writes a restock.dispatched to the outbox', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+    await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 50 });
+
+    expect(await prisma.outboxEvent.findMany()).toEqual([expect.objectContaining({ eventType: 'restock.dispatched', correlationId: OLDER_ID })]);
+  });
+
+  it('returns 404 NOT_FOUND for an unknown restock order', async () => {
+    const res = await request(app).post(`/restock-orders/${UNKNOWN_ID}/dispatch`).send({ quantity_dispatched: 50 });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Restock order ${UNKNOWN_ID} does not exist` } });
+    expect(await prisma.outboxEvent.count()).toBe(0);
   });
 });

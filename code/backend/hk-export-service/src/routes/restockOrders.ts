@@ -6,6 +6,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { dispatchRestockOrder } from '../restock/dispatchRestockOrder.js';
 import { toRestockOrderResource } from '../restock/restockOrderResource.js';
 
 /** `page` and `page_size` of a list request; the API specification's example uses 25 per page. */
@@ -64,6 +65,27 @@ export function createRestockOrdersRouter(db: PrismaClient): Router {
         where: { restockOrderId },
         include: { dispatchExceptions: true },
       });
+
+      if (!order) {
+        res.status(404).json({ error: { code: 'NOT_FOUND', message: `Restock order ${restockOrderId} does not exist` } });
+        return;
+      }
+
+      res.json(toRestockOrderResource(order));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * `POST /restock-orders/:restockOrderId/dispatch` with `quantity_dispatched` -
+   * dispatches the order and returns it, or `404` for an unknown order.
+   */
+  router.post('/restock-orders/:restockOrderId/dispatch', async (req, res, next) => {
+    const { restockOrderId } = req.params;
+
+    try {
+      const order = await dispatchRestockOrder(db, restockOrderId, req.body.quantity_dispatched);
 
       if (!order) {
         res.status(404).json({ error: { code: 'NOT_FOUND', message: `Restock order ${restockOrderId} does not exist` } });
