@@ -87,8 +87,11 @@ services:
   dhl-service:
     build: ./dhl-service
     environment:
+      DATABASE_URL: file:/data/database.sqlite
       PORT: 4005
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    volumes:
+      - dhl-data:/data
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -138,5 +141,6 @@ volumes:
   car-data:
   auth-data:
   warehouse-data:
+  dhl-data:
   hk-export-data:
   control-tower-data:
