@@ -18,6 +18,13 @@ export type TrackedOrder = {
   responsible_partner: Partner | null;
 };
 
+/** The OrderEvent resource of the Control Tower API: one event in the timeline of an order. */
+export type OrderEvent = {
+  event_id: string;
+  /** The event type of the message, for example `print.started` */
+  event_type: string;
+};
+
 /** The StockItem resource of the Control Tower API: the last known stock of one SKU. */
 export type StockItem = {
   sku: string;

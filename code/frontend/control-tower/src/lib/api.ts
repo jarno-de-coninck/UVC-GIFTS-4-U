@@ -1,5 +1,5 @@
 /** Calls to the Control Tower API, through the API gateway. */
-import type { StockItem, TrackedOrder } from './types';
+import type { OrderEvent, StockItem, TrackedOrder } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
 
@@ -15,6 +15,13 @@ export async function fetchOrder(orderId: string): Promise<TrackedOrder> {
   const res = await fetch(`${API_URL}/orders/${orderId}`);
   if (!res.ok) throw new Error(`Could not load the order (${res.status})`);
   return res.json();
+}
+
+/** The events of one order for its timeline, oldest first. */
+export async function fetchOrderEvents(orderId: string): Promise<OrderEvent[]> {
+  const res = await fetch(`${API_URL}/orders/${orderId}/events`);
+  if (!res.ok) throw new Error(`Could not load the events of the order (${res.status})`);
+  return (await res.json()).data;
 }
 
 /**
