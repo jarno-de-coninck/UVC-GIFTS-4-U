@@ -3,7 +3,15 @@
  *
  * @module tests/helpers/testData
  */
-import type { OrderEvent, StockItem, TrackedOrder } from '../../src/lib/types.js';
+import type { OrderEvent, OrderException, StockItem, TrackedOrder } from '../../src/lib/types.js';
+
+/** An open OrderException as the API returns it, for component tests: a lost package, so without a revised date. */
+export const orderException = (overrides: Partial<OrderException> = {}): OrderException => ({
+  exception_id: '7d1e4b2a-3c5f-4e6a-9b8c-0d2e4f6a8b1c',
+  exception_type: 'LOST_PACKAGE',
+  revised_delivery_date: null,
+  ...overrides
+});
 
 /** A TrackedOrder as the API returns it, for component tests. */
 export const order = (overrides: Partial<TrackedOrder> = {}): TrackedOrder => ({

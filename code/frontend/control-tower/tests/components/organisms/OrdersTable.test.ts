@@ -6,7 +6,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
 import OrdersTable from '../../../src/lib/components/organisms/OrdersTable.svelte';
-import { order } from '../../helpers/testData.js';
+import { order, orderException } from '../../helpers/testData.js';
 
 /** Tests for US-CT-01: the overview shows the open orders. */
 describe('OrdersTable', () => {
@@ -83,9 +83,7 @@ describe('OrdersTable', () => {
   });
 
   it('US-CT-09 AC1: shows the exception of an order as a label, next to its status', () => {
-    const lostPackage = { exception_id: '1', exception_type: 'LOST_PACKAGE' } as const;
-
-    render(OrdersTable, { props: { orders: [order({ current_status: 'IN_TRANSIT', open_exceptions: [lostPackage] })] } });
+    render(OrdersTable, { props: { orders: [order({ current_status: 'IN_TRANSIT', open_exceptions: [orderException()] })] } });
 
     expect(screen.getByText('Lost package')).toBeInTheDocument();
     expect(screen.getByText('In transit')).toBeInTheDocument();

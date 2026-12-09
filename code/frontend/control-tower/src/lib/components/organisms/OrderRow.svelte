@@ -8,6 +8,9 @@
   import type { TrackedOrder } from '#lib/types.js';
 
   let { order }: { order: TrackedOrder } = $props();
+
+  // The newest open delay decides the revised date: open exceptions come oldest first
+  const revisedDate = $derived(order.open_exceptions.findLast((exception) => exception.revised_delivery_date)?.revised_delivery_date);
 </script>
 
 <tr>
@@ -26,7 +29,11 @@
       {/each}
     </div>
   </td>
-  <td class="border-b border-gray-300 p-2 whitespace-nowrap">{formatDate(order.promised_delivery_date)}</td>
+  <!-- A revised date goes under the promised date, which stays visible (US-CT-17) -->
+  <td class="border-b border-gray-300 p-2 whitespace-nowrap">
+    {formatDate(order.promised_delivery_date)}
+    {#if revisedDate}<div class="text-sm font-semibold text-magenta">Revised: {formatDate(revisedDate)}</div>{/if}
+  </td>
   <td class="border-b border-gray-300 p-2 whitespace-nowrap">{formatDateTime(order.last_updated_at)}</td>
   <td class="border-b border-gray-300 p-2">{order.responsible_partner ? PARTNER_NAMES[order.responsible_partner] : '–'}</td>
 </tr>

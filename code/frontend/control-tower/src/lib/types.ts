@@ -6,6 +6,8 @@ import type { ExceptionType } from './exceptions.js';
 export type OrderException = {
   exception_id: string;
   exception_type: ExceptionType;
+  /** ISO 8601 timestamp of the new expected delivery date of a delay; null for other exceptions */
+  revised_delivery_date: string | null;
 };
 
 /** The TrackedOrder resource of the Control Tower API (products/api-specification.md). */
