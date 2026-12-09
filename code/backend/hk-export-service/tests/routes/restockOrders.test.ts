@@ -163,7 +163,7 @@ describe('POST /restock-orders/:restockOrderId/dispatch', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       restock_order_id: OLDER_ID,
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       quantity_ordered: 50,
       quantity_dispatched: 50,
       status: 'DISPATCHED',
