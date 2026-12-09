@@ -1,5 +1,5 @@
 /**
- * Integration tests for the `tracked_order`, `partner`, `order_event` and `stock_snapshot` tables, through the Prisma client in `lib/prisma.ts`.
+ * Integration tests for the `tracked_order`, `partner`, `order_event`, `order_exception` and `stock_snapshot` tables, through the Prisma client in `lib/prisma.ts`.
  *
  * Runs against a real SQLite database in `data/test-prisma.sqlite`, created fresh
  * from the migrations, so the tests never touch the development database.
@@ -7,7 +7,7 @@
  * @module tests/lib/prisma
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll } from '@jest/globals';
-import { createTestDatabase } from '../helpers/testDatabase.js';
+import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
 
 createTestDatabase('test-prisma');
 
@@ -15,9 +15,7 @@ createTestDatabase('test-prisma');
 const { prisma } = await import('../../src/lib/prisma.js');
 
 beforeEach(async () => {
-  // Events first, because they point to orders
-  await prisma.orderEvent.deleteMany();
-  await prisma.trackedOrder.deleteMany();
+  await clearOrders(prisma);
 });
 
 afterAll(async () => {
@@ -130,6 +128,28 @@ describe('order_event', () => {
       // Saved as JSON, so it comes back as an object
       payload: { restock_order_id: '8d3f2b1a-6c4e-4a9b-b7d2-3e5f7a9c1b24', sku: 'MUG-WHT-330ML-001' },
     });
+  });
+});
+
+/** Tests for the order_exception table. */
+describe('order_exception', () => {
+  it('saves an exception on an order, open until resolved', async () => {
+    await prisma.trackedOrder.create({
+      data: {
+        orderId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
+        orderNumber: 'G4U-2026-000123',
+        customerType: 'B2C',
+        currentStatus: 'PRINTING',
+        promisedDeliveryDate: new Date('2026-12-02T17:00:00Z'),
+        exceptions: {
+          create: { exceptionType: 'MACHINE_BREAKDOWN', reason: 'Press 2 broke down', createdAt: new Date('2026-11-27T10:00:00Z') },
+        },
+      },
+    });
+
+    expect(await prisma.orderException.findMany()).toEqual([
+      expect.objectContaining({ exceptionType: 'MACHINE_BREAKDOWN', followUpStatus: 'OPEN', resolvedAt: null }),
+    ]);
   });
 });
 

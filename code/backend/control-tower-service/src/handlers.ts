@@ -6,6 +6,7 @@
 import { orderReceivedSchema, stockLevelChangedSchema, type EventEnvelope } from './events.js';
 import { handleOrderReceived } from './handleOrderReceived.js';
 import { handleStockLevelChanged } from './handleStockLevelChanged.js';
+import { handleException } from './handleException.js';
 import { prisma } from './lib/prisma.js';
 import type { OrderStatus } from './generated/prisma/enums.js';
 
@@ -60,4 +61,10 @@ export const handlers: Record<string, Handler> = {
   // The Control Tower has no "picked up" status: once DHL has the parcel, it is on its way (products/api-message-design.md)
   'shipment.picked_up': customerLegOnly(setStatus('IN_TRANSIT')),
   'shipment.in_transit': customerLegOnly(setStatus('IN_TRANSIT')),
+  // Problem events add an exception to the order and keep its status
+  'stock.out_of_stock': handleException,
+  'print.delayed': handleException,
+  'print.failed': handleException,
+  'shipment.delayed': handleException,
+  'shipment.failed': handleException,
 };
