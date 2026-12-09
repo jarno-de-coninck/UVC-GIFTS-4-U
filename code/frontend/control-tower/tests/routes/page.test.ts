@@ -1,15 +1,15 @@
 /**
  * Component test for the overview page.
  *
- * `fetchOrders` and `subscribeToOrders` are mocked, so the test doesn't need the API gateway.
+ * `fetchOrders`, `fetchStock` and `subscribeToOrders` are mocked, so the test doesn't need the API gateway.
  *
  * @module tests/routes/page
  */
 import { render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
-import { fetchOrders } from '../../src/lib/api.js';
-import { order } from '../helpers/testData.js';
+import { fetchOrders, fetchStock } from '../../src/lib/api.js';
+import { order, stockItem } from '../helpers/testData.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
 const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
@@ -19,6 +19,7 @@ vi.mock('../../src/lib/api.js', async () => {
   const { order } = await import('../helpers/testData.js');
   return {
     fetchOrders: vi.fn().mockResolvedValue([order()]),
+    fetchStock: vi.fn().mockResolvedValue([]),
     subscribeToOrders: vi.fn((onChange: () => void) => {
       live.sendUpdate = onChange;
       return live.close;
@@ -71,5 +72,22 @@ describe('overview page', () => {
     live.sendUpdate();
 
     expect(await screen.findByText('G4U-2')).toBeInTheDocument();
+  });
+
+  it('US-CT-22 AC1: shows the stock it loaded from the API next to the orders', async () => {
+    vi.mocked(fetchStock).mockResolvedValueOnce([stockItem({ product_name: 'Mug', current_stock: 48 })]);
+
+    render(Page);
+
+    expect(await screen.findByText('Mug')).toBeInTheDocument();
+    expect(screen.getByText('48')).toBeInTheDocument();
+  });
+
+  it('US-CT-22 AC1: still shows the orders when the stock fails to load', async () => {
+    vi.mocked(fetchStock).mockRejectedValueOnce(new Error('Could not load the stock (500)'));
+
+    render(Page);
+
+    expect(await screen.findByText('G4U-2026-000123')).toBeInTheDocument();
   });
 });
