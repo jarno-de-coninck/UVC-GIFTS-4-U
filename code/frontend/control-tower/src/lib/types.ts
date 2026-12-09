@@ -1,5 +1,12 @@
 import type { OrderStatus } from './status.js';
 import type { Partner } from './partners.js';
+import type { ExceptionType } from './exceptions.js';
+
+/** The OrderException resource of the Control Tower API: a problem a partner reported on an order. */
+export type OrderException = {
+  exception_id: string;
+  exception_type: ExceptionType;
+};
 
 /** The TrackedOrder resource of the Control Tower API (products/api-specification.md). */
 export type TrackedOrder = {
@@ -16,6 +23,8 @@ export type TrackedOrder = {
   last_updated_at: string;
   /** The partner that has to act next; null for an order without one */
   responsible_partner: Partner | null;
+  /** The exceptions that are not resolved, oldest first */
+  open_exceptions: OrderException[];
 };
 
 /** The StockItem resource of the Control Tower API: the last known stock of one SKU. */
