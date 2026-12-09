@@ -122,6 +122,25 @@ describe('GET /orders', () => {
     ]);
   });
 
+  it('AC8: leaves out a delivered order, also in the total', async () => {
+    const deliveredOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await receiveOrder(orderReceived(deliveredOrderId, 'G4U-2026-000124'));
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL', deliveredOrderId));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body).toMatchObject({ data: [expect.objectContaining({ order_number: 'G4U-2026-000123' })], total: 1 });
+  });
+
+  it('AC8: still opens a delivered order on its detail page', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ current_status: 'DELIVERED' });
+  });
+
   it('US-CT-09 AC1: returns the open exceptions of every order', async () => {
     // The order from beforeEach; LOST_PACKAGE is a quantity problem (products/api-message-design.md)
     await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));

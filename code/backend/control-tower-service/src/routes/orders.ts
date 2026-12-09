@@ -14,7 +14,7 @@ import { subscribe } from '../lib/live.js';
 export const ordersRouter = Router();
 
 /**
- * `GET /orders` - one page of the orders for the overview.
+ * `GET /orders` - one page of the open orders for the overview: every order that is not delivered.
  *
  * @example
  * // Request
