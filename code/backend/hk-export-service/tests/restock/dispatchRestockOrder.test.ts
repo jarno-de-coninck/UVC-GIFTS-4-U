@@ -119,9 +119,9 @@ describe('dispatchRestockOrder', () => {
   });
 
   it('saves nothing when the SKU has no known weight and volume', async () => {
-    await prisma.supplierRestockOrder.update({ where: { restockOrderId: RESTOCK_ORDER_ID }, data: { sku: 'MUG-001' } });
+    await prisma.supplierRestockOrder.update({ where: { restockOrderId: RESTOCK_ORDER_ID }, data: { sku: 'UNKNOWN-SKU' } });
 
-    await expect(dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 50)).rejects.toThrow('No weight and volume known for SKU MUG-001');
+    await expect(dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 50)).rejects.toThrow('No weight and volume known for SKU UNKNOWN-SKU');
 
     const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
     expect(order).toMatchObject({ status: 'CONFIRMED', quantityDispatched: 0, dispatchedAt: null });

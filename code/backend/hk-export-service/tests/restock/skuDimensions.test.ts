@@ -36,6 +36,6 @@ describe('parcelFor', () => {
   });
 
   it('throws for a SKU that is not in the fixed list', () => {
-    expect(() => parcelFor('MUG-001', 1)).toThrow('No weight and volume known for SKU MUG-001');
+    expect(() => parcelFor('UNKNOWN-SKU', 1)).toThrow('No weight and volume known for SKU UNKNOWN-SKU');
   });
 });
