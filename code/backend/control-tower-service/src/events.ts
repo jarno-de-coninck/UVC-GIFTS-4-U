@@ -5,7 +5,7 @@
  * @module events
  */
 import { z } from 'zod';
-import { ExceptionType } from './generated/prisma/enums.js';
+import { ExceptionType, ReturnReason } from './generated/prisma/enums.js';
 
 /** The envelope around every message. `data` is checked per event type in handlers.ts. */
 export const envelopeSchema = z.object({
@@ -57,3 +57,10 @@ export const exceptionEventSchema = z.object({
   }),
 });
 export type ExceptionEvent = z.infer<typeof exceptionEventSchema>;
+
+/** The parts of the `return.requested` data the Control Tower uses. Other fields are allowed and ignored. */
+export const returnRequestedSchema = z.object({
+  return_id: z.uuid(),
+  // The Prisma enum, so the message and the database accept the same return reasons
+  reason: z.enum(ReturnReason),
+});

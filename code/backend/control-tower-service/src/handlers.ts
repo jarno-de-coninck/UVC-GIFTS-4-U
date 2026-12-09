@@ -7,6 +7,7 @@ import { orderReceivedSchema, stockLevelChangedSchema, type EventEnvelope } from
 import { handleOrderReceived } from './handleOrderReceived.js';
 import { handleStockLevelChanged } from './handleStockLevelChanged.js';
 import { handleException } from './handleException.js';
+import { handleReturnRequested } from './handleReturn.js';
 import { prisma } from './lib/prisma.js';
 import { OrderStatus } from './generated/prisma/enums.js';
 
@@ -75,4 +76,6 @@ export const handlers: Record<string, Handler> = {
   'print.failed': handleException,
   'shipment.delayed': handleException,
   'shipment.failed': handleException,
+  // Return events follow the return of an order and keep its happy flow status
+  'return.requested': handleReturnRequested,
 };
