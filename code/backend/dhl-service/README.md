@@ -49,13 +49,17 @@ The `Dockerfile` is a multi-stage build on `node:24-bookworm-slim`, the same as 
 src/
 ├── app.ts                  # Express app with /health, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ
-└── lib/
-    ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
-    └── rabbitmq.ts             # The shared connection instance
+├── lib/
+│   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
+│   └── rabbitmq.ts             # The shared connection instance, declares the topology on connect
+└── messaging/
+    └── topology.ts         # All exchange, queue and routing key names, and declareTopology()
 tests/
 ├── app.test.ts             # Jest + supertest tests for the app
-└── lib/
-    └── RabbitMQConnection.test.ts  # Retry and reconnect tests with a fake broker
+├── lib/
+│   └── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
+└── messaging/
+    └── topology.test.ts    # Declare tests with a mocked channel
 
 tsconfig.json               # TypeScript config (ESM, NodeNext, src/ → dist/)
 jest.config.js              # Jest config for ESM + TypeScript
@@ -71,6 +75,18 @@ This service uses native ESM, so relative imports end in `.js` (TypeScript resol
 
 DHL only talks to other services through its own API and RabbitMQ. It has no HTTP client and never calls another service directly (US-DHL-17). This keeps DHL independent: it starts and keeps working when the warehouse, PRINTZ, HK Export or the webshop is down.
 
+### RabbitMQ topology
+
+Following the RabbitMQ setup in the API Message Design ([products/api-message-design.md](../../../products/api-message-design.md#rabbitmq-setup)), all services share one `topic` exchange, `gifts4u.events`, with the `event_type` as routing key. Every service declares its own queues and only binds the messages it needs. All names live in [src/messaging/topology.ts](src/messaging/topology.ts).
+
+| Direction | Routing key | Queue |
+| --- | --- | --- |
+| Receives from the Warehouse, PRINTZ, HK Export and the Webshop | `transport.requested` | `dhl.transport-requests` (durable) |
+| Receives from the Control Tower | `shipment.redelivery.requested` | `dhl.redelivery-requests` (durable) |
+| Publishes | `shipment.registered`, `shipment.picked_up`, `shipment.in_transit`, `shipment.delivered`, `shipment.delayed`, `shipment.failed` | None: each receiving service declares its own queue |
+
+DHL declares the exchange, its queues and the bindings after every (re)connect. Declaring is safe to repeat: it only creates what is missing, so the topology comes back after RabbitMQ restarts without its data.
+
 ---
 
 ## Startup and RabbitMQ
@@ -78,6 +94,7 @@ DHL only talks to other services through its own API and RabbitMQ. It has no HTT
 DHL starts without any other service running (US-DHL-15). The HTTP server starts first, then the service connects to RabbitMQ in the background:
 
 - When RabbitMQ is not reachable yet, DHL does not crash but retries with a growing wait: 1s, 2s, 4s, ... up to 30s between attempts.
+- After connecting, DHL declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)). If that fails, the attempt counts as failed and DHL retries.
 - When an open connection is lost, DHL starts reconnecting the same way.
 - `/health` keeps responding the whole time and shows the connection in `broker`.
 

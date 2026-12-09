@@ -17,3 +17,11 @@ export type TrackedOrder = {
   /** The partner that has to act next; null for an order without one */
   responsible_partner: Partner | null;
 };
+
+/** The StockItem resource of the Control Tower API: the last known stock of one SKU. */
+export type StockItem = {
+  sku: string;
+  product_name: string;
+  /** What is left to sell */
+  current_stock: number;
+};

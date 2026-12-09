@@ -23,6 +23,14 @@ export interface TrackedOrder {
   responsible_partner: string | null;
 }
 
+/** The StockItem resource: the last known stock of one SKU. More fields are added per acceptance criterion. */
+export interface StockItem {
+  sku: string;
+  product_name: string;
+  /** quantity_available from the latest stock.level_changed: what is left to sell */
+  current_stock: number;
+}
+
 /** Which page of a list is asked for. */
 export interface Pagination {
   page: number;

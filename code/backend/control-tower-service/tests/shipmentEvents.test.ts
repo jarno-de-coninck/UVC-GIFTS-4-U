@@ -59,4 +59,11 @@ describe('shipment events', () => {
 
     expect(await statusOfOrder()).toBe('READY_TO_SHIP');
   });
+
+  it('AC2: shipment.in_transit for the customer leg changes the status to IN_TRANSIT', async () => {
+    // location is optional in the contract (products/api-message-design.md)
+    await handleEvent(envelope('shipment.in_transit', { ...shipment('PRINTZ_TO_CUSTOMER'), location: 'Utrecht hub' }, 'DHL'));
+
+    expect(await statusOfOrder()).toBe('IN_TRANSIT');
+  });
 });

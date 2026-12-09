@@ -149,3 +149,29 @@ describe('GET /orders', () => {
     expect(res.body).toEqual({ error: { code: 'VALIDATION_FAILED', message: 'page must be a positive whole number.' } });
   });
 });
+
+/** Tests for US-CT-21: the order detail page gets its order from GET /orders/:orderId. */
+describe('GET /orders/:orderId', () => {
+  it('US-CT-21 AC1: returns the order with its order number and current status', async () => {
+    const res = await request(app).get('/orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ order_number: 'G4U-2026-000123', current_status: 'ORDER_RECEIVED' });
+  });
+
+  it('answers 404 NOT_FOUND for an unknown order', async () => {
+    const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+    const res = await request(app).get(`/orders/${unknownOrderId}`);
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Order ${unknownOrderId} not found.` } });
+  });
+
+  it('still answers GET /orders/stream with the live stream, not as an order id', async () => {
+    // A HEAD request ends as soon as the headers are in, so the open stream doesn't keep the test waiting
+    const res = await request(app).head('/orders/stream');
+
+    expect(res.headers['content-type']).toBe('text/event-stream');
+  });
+});
