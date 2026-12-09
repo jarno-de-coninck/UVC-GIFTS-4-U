@@ -1,0 +1,154 @@
+import { randomUUID } from 'node:crypto';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, jest } from '@jest/globals';
+import { createTestDatabase } from '../helpers/testDatabase.js';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { PriorityTier, ReservationStatus } from '../../src/generated/prisma/client.js';
+import { EventPublisher, type MessageSender } from '../../src/messaging/EventPublisher.js';
+import { OutboxRelay } from '../../src/messaging/OutboxRelay.js';
+import type { OrderReceivedEvent } from '../../src/messaging/incomingSchemas.js';
+import { EXCHANGE, RoutingKey } from '../../src/messaging/topology.js';
+
+function makeOrderReceived(
+  items: Array<{ sku: string; quantity: number }>,
+  overrides: Partial<OrderReceivedEvent['data']> = {},
+): OrderReceivedEvent {
+  const orderId = overrides.order_id ?? randomUUID();
+  return {
+    event_id: randomUUID(),
+    event_type: RoutingKey.ORDER_RECEIVED,
+    event_version: 1,
+    occurred_at: '2026-12-09T13:00:00Z',
+    producer: 'WEBSHOP',
+    correlation_id: orderId,
+    data: {
+      order_id: orderId,
+      is_priority: false,
+      items: items.map((item) => ({
+        order_item_id: randomUUID(),
+        sku: item.sku,
+        quantity: item.quantity,
+      })),
+      ...overrides,
+    },
+  };
+}
+
+describe('reservationService', () => {
+  let prisma: PrismaClient;
+  let reserveOrder: typeof import('../../src/services/reservationService.js').reserveOrder;
+
+  beforeAll(async () => {
+    createTestDatabase('test-order-reservation');
+    const prismaMod = await import('../../src/lib/prisma.js');
+    const serviceMod = await import('../../src/services/reservationService.js');
+    prisma = prismaMod.prisma;
+    reserveOrder = serviceMod.reserveOrder;
+  });
+
+  beforeEach(async () => {
+    await prisma.outboxEvent.deleteMany();
+    await prisma.stockReservation.deleteMany();
+    await prisma.seasonalThreshold.deleteMany();
+    await prisma.inventoryItem.deleteMany();
+    const { seedInventory } = await import('../../prisma/seed.js');
+    await seedInventory(prisma);
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  it('AC1 & AC2: reserves stock and queues a valid stock.reserved event in the outbox', async () => {
+    const sender: MessageSender = { send: jest.fn(async () => {}) };
+    const relay = new OutboxRelay(prisma, new EventPublisher(sender));
+    const event = makeOrderReceived([{ sku: 'MUG-001', quantity: 15 }], {
+      is_priority: true,
+    });
+
+    const result = await reserveOrder(event, prisma);
+
+    expect(result.status).toBe('RESERVED');
+    if (result.status !== 'RESERVED') return;
+
+    const reservations = await prisma.stockReservation.findMany({
+      where: { orderId: event.data.order_id },
+    });
+    expect(reservations).toHaveLength(1);
+    expect(reservations[0]).toMatchObject({
+      orderId: event.data.order_id,
+      sku: 'MUG-001',
+      quantity: 15,
+      priorityTier: PriorityTier.B2B,
+      status: ReservationStatus.ACTIVE,
+    });
+
+    expect(result.event.correlation_id).toBe(event.data.order_id);
+    expect(result.event.causation_id).toBe(event.event_id);
+    expect(result.event.data.items).toEqual([
+      { reservation_id: reservations[0].reservationId, sku: 'MUG-001', quantity: 15 },
+    ]);
+
+    const pendingOutbox = await prisma.outboxEvent.findUniqueOrThrow({
+      where: { eventId: result.event.event_id },
+    });
+    expect(pendingOutbox.publishedAt).toBeNull();
+
+    expect(await relay.runOnce()).toBe(1);
+    expect(sender.send).toHaveBeenCalledWith(EXCHANGE, RoutingKey.STOCK_RESERVED, result.event);
+  });
+
+  it('AC3: creates a reservation per SKU for a multi-SKU order', async () => {
+    const event = makeOrderReceived([
+      { sku: 'MUG-001', quantity: 5 },
+      { sku: 'TSH-001', quantity: 10 },
+      { sku: 'PHC-001', quantity: 3 },
+    ]);
+
+    const result = await reserveOrder(event, prisma);
+
+    expect(result.status).toBe('RESERVED');
+    if (result.status !== 'RESERVED') return;
+
+    const reservations = await prisma.stockReservation.findMany({
+      where: { orderId: event.data.order_id },
+      orderBy: { sku: 'asc' },
+    });
+    expect(reservations).toHaveLength(3);
+    expect(reservations.map((r) => ({ sku: r.sku, quantity: r.quantity }))).toEqual([
+      { sku: 'MUG-001', quantity: 5 },
+      { sku: 'PHC-001', quantity: 3 },
+      { sku: 'TSH-001', quantity: 10 },
+    ]);
+    expect(result.event.data.items).toHaveLength(3);
+  });
+
+  it('creates no reservations or outbox events when any SKU lacks enough stock', async () => {
+    const event = makeOrderReceived([
+      { sku: 'MUG-001', quantity: 5 },
+      { sku: 'STF-001', quantity: 999 },
+    ]);
+
+    const result = await reserveOrder(event, prisma);
+
+    expect(result.status).toBe('INSUFFICIENT_STOCK');
+    if (result.status === 'INSUFFICIENT_STOCK') {
+      expect(result.shortages).toEqual([
+        { sku: 'STF-001', quantity_requested: 999, quantity_available: 120 },
+      ]);
+    }
+    expect(await prisma.stockReservation.count()).toBe(0);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('skips duplicate order.received events for the same order_id', async () => {
+    const event = makeOrderReceived([{ sku: 'MUG-001', quantity: 10 }]);
+
+    const first = await reserveOrder(event, prisma);
+    const second = await reserveOrder(event, prisma);
+
+    expect(first.status).toBe('RESERVED');
+    expect(second.status).toBe('DUPLICATE');
+    expect(await prisma.stockReservation.count({ where: { orderId: event.data.order_id } })).toBe(1);
+    expect(await prisma.outboxEvent.count()).toBe(1);
+  });
+});
