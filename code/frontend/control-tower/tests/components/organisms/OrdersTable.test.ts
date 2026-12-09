@@ -88,4 +88,33 @@ describe('OrdersTable', () => {
     expect(screen.getByText('Lost package')).toBeInTheDocument();
     expect(screen.getByText('In transit')).toBeInTheDocument();
   });
+
+  it('US-CT-17 AC2: shows the revised delivery date under the promised date, which stays visible', () => {
+    const delay = orderException({ exception_type: 'MACHINE_BREAKDOWN', revised_delivery_date: '2026-12-05T12:00:00.000Z' });
+
+    render(OrdersTable, { props: { orders: [order({ promised_delivery_date: '2026-12-02T17:00:00.000Z', open_exceptions: [delay] })] } });
+
+    expect(screen.getByText('2 Dec 2026', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText('Revised: 5 Dec 2026')).toBeInTheDocument();
+  });
+
+  it('US-CT-17 AC2: shows the date of the newest open delay', () => {
+    const openExceptions = [
+      orderException({ exception_id: '1', exception_type: 'MACHINE_BREAKDOWN', revised_delivery_date: '2026-12-05T12:00:00.000Z' }),
+      orderException({ exception_id: '2', exception_type: 'MACHINE_BREAKDOWN', revised_delivery_date: '2026-12-07T12:00:00.000Z' }),
+      // A newer exception without a date does not hide the revised date
+      orderException({ exception_id: '3' })
+    ];
+
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: openExceptions })] } });
+
+    expect(screen.getByText('Revised: 7 Dec 2026')).toBeInTheDocument();
+    expect(screen.queryByText('Revised: 5 Dec 2026')).not.toBeInTheDocument();
+  });
+
+  it('US-CT-17 AC2: shows no revised date for an order without a delay', () => {
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: [orderException()] })] } });
+
+    expect(screen.queryByText(/Revised/)).not.toBeInTheDocument();
+  });
 });
