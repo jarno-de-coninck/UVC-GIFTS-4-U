@@ -8,8 +8,11 @@
   let orders: TrackedOrder[] = $state([]);
   let stock: StockItem[] = $state([]);
 
+  /** Loads orders and stock side by side. allSettled: when one fails, the other still updates and the failed one keeps its last list */
   async function load() {
-    [orders, stock] = await Promise.all([fetchOrders(), fetchStock()]);
+    const [ordersResult, stockResult] = await Promise.allSettled([fetchOrders(), fetchStock()]);
+    if (ordersResult.status === 'fulfilled') orders = ordersResult.value;
+    if (stockResult.status === 'fulfilled') stock = stockResult.value;
   }
 
   onMount(() => {

@@ -82,4 +82,12 @@ describe('overview page', () => {
     expect(await screen.findByText('Mug')).toBeInTheDocument();
     expect(screen.getByText('48')).toBeInTheDocument();
   });
+
+  it('US-CT-22 AC1: still shows the orders when the stock fails to load', async () => {
+    vi.mocked(fetchStock).mockRejectedValueOnce(new Error('Could not load the stock (500)'));
+
+    render(Page);
+
+    expect(await screen.findByText('G4U-2026-000123')).toBeInTheDocument();
+  });
 });
