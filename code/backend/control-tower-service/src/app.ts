@@ -8,6 +8,7 @@
 import express from 'express';
 import { ordersRouter } from './routes/orders.js';
 import { stockRouter } from './routes/stock.js';
+import { actionsRouter } from './routes/actions.js';
 import { errorHandler } from './middleware/errorHandling.js';
 
 /** The configured Express app with all routes mounted. */
@@ -22,6 +23,7 @@ app.get('/health', (_req, res) => {
 
 app.use('/orders', ordersRouter);
 app.use('/stock', stockRouter);
+app.use('/actions', actionsRouter);
 
 // Last, so it catches the errors of every route above
 app.use(errorHandler);

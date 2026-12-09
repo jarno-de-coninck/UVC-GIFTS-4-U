@@ -3,7 +3,7 @@
  *
  * @module types
  */
-import type { ExceptionType, OrderStatus } from '../generated/prisma/enums.js';
+import type { ActionStatus, ActionType, ExceptionType, OrderStatus } from '../generated/prisma/enums.js';
 
 /** The OrderException resource: a problem a partner reported on an order. More fields are added per acceptance criterion. */
 export interface OrderException {
@@ -49,6 +49,22 @@ export interface OrderEvent {
   event_type: string;
   /** ISO 8601 timestamp of when it happened at the partner, not when the Control Tower received it */
   occurred_at: string;
+}
+
+/** The PartnerAction resource: an action the employee started at a partner. */
+export interface PartnerAction {
+  action_id: string;
+  /** Null for an action that is not about one order, such as an extra restock */
+  order_id: string | null;
+  /** The Partner the command goes to, for example `WAREHOUSE` */
+  partner: string;
+  action_type: ActionType;
+  /** REQUESTED until the partner answers */
+  status: ActionStatus;
+  /** The reason the employee entered */
+  notes: string;
+  /** ISO 8601 timestamp of when the employee started the action */
+  triggered_at: string;
 }
 
 /** Which page of a list is asked for. */
