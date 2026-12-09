@@ -50,3 +50,25 @@ describe('US-CT-08 register exceptions', () => {
     ]);
   });
 });
+
+/** Tests for US-CT-17: a PRINTZ delay gives its orders a revised delivery date. */
+describe('US-CT-17 revised delivery date of a PRINTZ delay', () => {
+  it('AC1: print.delayed saves the new ready date plus the DHL transit time', async () => {
+    await handleEvent(
+      envelope(
+        'print.delayed',
+        {
+          print_job_id: '4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09',
+          order_id: ORDER_ID,
+          is_reprint: false,
+          ...exceptionInfo('MACHINE_BREAKDOWN', 'TIME', '2026-12-03T12:00:00Z'),
+        },
+        'PRINTZ',
+      ),
+    );
+
+    expect(await exceptionsOfOrder()).toEqual([
+      expect.objectContaining({ exceptionType: 'MACHINE_BREAKDOWN', revisedDeliveryDate: new Date('2026-12-05T12:00:00Z') }),
+    ]);
+  });
+});
