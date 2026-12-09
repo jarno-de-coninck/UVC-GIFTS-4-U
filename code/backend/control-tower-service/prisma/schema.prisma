@@ -165,7 +165,7 @@ enum ReturnReason {
   OTHER
 }
 
-/// A return of an order (US-CT-11). Not in the Control Tower ERD yet.
+/// ORDER_RETURN from the Control Tower ERD: a return of an order, from request to agreed outcome.
 model OrderReturn {
   /// Same id as return_id in the return events
   returnId    String       @id @map("return_id")
