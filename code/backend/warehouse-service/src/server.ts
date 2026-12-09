@@ -1,9 +1,13 @@
 import 'dotenv/config';
 import { app } from './app.js';
-import { rabbitMQConnection } from './lib/rabbitmq.js';
+import { prisma } from './lib/prisma.js';
+import { eventPublisher, rabbitMQConnection } from './lib/rabbitmq.js';
+import { OutboxRelay } from './messaging/OutboxRelay.js';
 
 const PORT = process.env.PORT || 4003;
 const NODE_ENV = process.env.NODE_ENV || 'development';
+
+const outboxRelay = new OutboxRelay(prisma, eventPublisher);
 
 app.listen(PORT, () => {
   console.log(`Server running at http://localhost:${PORT}`);
@@ -11,3 +15,4 @@ app.listen(PORT, () => {
 });
 
 void rabbitMQConnection.connect();
+outboxRelay.start();
