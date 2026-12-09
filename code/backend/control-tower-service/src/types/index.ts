@@ -40,6 +40,13 @@ export interface StockItem {
   current_stock: number;
 }
 
+/** The OrderEvent resource: one event in the timeline of an order. More fields are added per acceptance criterion. */
+export interface OrderEvent {
+  event_id: string;
+  /** The event type of the message, for example `print.started` */
+  event_type: string;
+}
+
 /** Which page of a list is asked for. */
 export interface Pagination {
   page: number;

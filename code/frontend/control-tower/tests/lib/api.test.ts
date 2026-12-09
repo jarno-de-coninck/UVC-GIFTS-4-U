@@ -1,0 +1,46 @@
+/**
+ * Unit tests for the calls to the Control Tower API. `fetch` is mocked, so they don't need the API gateway.
+ *
+ * @module tests/lib/api
+ */
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { fetchOrderEvents } from '../../src/lib/api.js';
+import { orderEvent } from '../helpers/testData.js';
+
+/** A successful response of a list endpoint, in the list format of the API spec. */
+const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** Tests for loading the timeline of an order. */
+describe('fetchOrderEvents', () => {
+  it('US-CT-21 AC2: loads every page, so no event of a long timeline is missing', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(page([orderEvent({ event_id: '1' }), orderEvent({ event_id: '2' })], 3))
+      .mockResolvedValueOnce(page([orderEvent({ event_id: '3' })], 3));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const events = await fetchOrderEvents('abc');
+
+    expect(events.map((event) => event.event_id)).toEqual(['1', '2', '3']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.stringContaining('/orders/abc/events?page=2'));
+  });
+
+  it('stops at an empty page, even when the total says there are more', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(page([orderEvent()], 5)).mockResolvedValueOnce(page([], 5));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await fetchOrderEvents('abc')).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('throws when the API answers with an error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+
+    await expect(fetchOrderEvents('abc')).rejects.toThrow('Could not load the events of the order (404)');
+  });
+});
