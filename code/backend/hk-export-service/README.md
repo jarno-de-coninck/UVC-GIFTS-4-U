@@ -67,9 +67,10 @@ src/
 │   └── OutboxRelay.ts      # Background job that publishes unpublished outbox events in batches, every second by default
 ├── restock/
 │   ├── deliveryDate.ts     # Expected delivery date: order date + 14 days
+│   ├── dispatchRestockOrder.ts # Sets an order to DISPATCHED and writes restock.dispatched to the outbox
 │   └── restockOrderResource.ts # Turns a database row into the SupplierRestockOrder of the API
 └── routes/
-    └── restockOrders.ts    # GET /restock-orders and GET /restock-orders/:restockOrderId
+    └── restockOrders.ts    # GET /restock-orders, GET /restock-orders/:restockOrderId and POST .../dispatch
 prisma/
 ├── schema.prisma           # Database models, see "Database" below
 └── migrations/             # SQL migrations, applied with prisma migrate
@@ -92,9 +93,10 @@ tests/
 │   ├── ChannelSender.test.ts   # Publishes persistent JSON, resolves on the confirm, rejects on a nack, a close or no channel
 │   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down, confirms 1 and 50 orders within 5 seconds
 ├── restock/
-│   └── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year
+│   ├── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year
+│   └── dispatchRestockOrder.test.ts  # DISPATCHED with quantity and time, one valid restock.dispatched in the outbox, unknown order
 └── routes/
-    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404
+    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404, dispatch 200 and 404
 
 data/                       # Local SQLite databases (git-ignored)
 entrypoint.sh               # Docker start: runs the migrations, then the server
@@ -253,6 +255,7 @@ After changing `prisma/schema.prisma`, create a new migration with `npm run pris
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "hk-export-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while HK is (re)connecting to RabbitMQ |
 | `GET` | `/restock-orders` | All restock orders, newest first, as `{ "data": [...], "page": 1, "page_size": 25, "total": 2 }`. Optional `page` and `page_size` (whole numbers of at least 1; defaults 1 and 25). An invalid value gives `400` `VALIDATION_FAILED` |
 | `GET` | `/restock-orders/:restockOrderId` | One restock order with its `exceptions`. `404` `NOT_FOUND` for an unknown id |
+| `POST` | `/restock-orders/:restockOrderId/dispatch` | Body `{ "quantity_dispatched": 50 }`. Sets the order to `DISPATCHED` with `quantity_dispatched` and `dispatched_at`, writes a `restock.dispatched` to the outbox and returns the order. `404` `NOT_FOUND` for an unknown id |
 
 The endpoints follow the HK Export section of [products/api-specification.md](../../../products/api-specification.md#hk-export). Each order is a `SupplierRestockOrder`: the `supplier_restock_order` columns in `snake_case` plus `exceptions` with its `dispatch_exception` rows. Dates are ISO 8601 in UTC, and `dispatched_at` is `null` until the order is dispatched:
 
@@ -281,7 +284,17 @@ docker compose up --build -d hk-export-service
 docker compose up --build -d --no-deps api-gateway-service   # --no-deps: the gateway's other upstreams are not needed for HK
 curl http://127.0.0.1:3000/api/hk-export/restock-orders
 curl http://127.0.0.1:3000/api/hk-export/restock-orders/aaaaaaaa-1111-4111-8111-111111111111
+curl -X POST -H "Content-Type: application/json" -d '{"quantity_dispatched":50}' \
+  http://127.0.0.1:3000/api/hk-export/restock-orders/aaaaaaaa-1111-4111-8111-111111111111/dispatch
 ```
+
+The dispatch returns the order with `"status": "DISPATCHED"`. To see the `restock.dispatched` event, catch it in a queue as in [Publishing events](#publishing-events-outbox), with routing key `restock.dispatched`.
+
+### Dispatching a restock order
+
+`dispatchRestockOrder` updates the order and writes the `restock.dispatched` (`quantity_ordered`, `quantity_dispatched`, `is_partial: false`, `dispatched_at`) to the outbox in one transaction (US-HK-04 AC1), so there is never a dispatched order without its event.
+
+For now it covers a full dispatch only and checks nothing about the body: every dispatch sets the order to `DISPATCHED`, also with a smaller `quantity_dispatched` or for an order that is already dispatched. Partial dispatches (CODE-HK-15), refusing an order that is already dispatched (CODE-HK-14), validating `quantity_dispatched` (CODE-HK-16) and the `transport.requested` to DHL (CODE-HK-13) follow in their own issues.
 
 ---
 
