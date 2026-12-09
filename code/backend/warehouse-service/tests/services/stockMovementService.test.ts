@@ -1,8 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeAll, beforeEach, afterAll, jest } from '@jest/globals';
 import { createTestDatabase } from '../helpers/testDatabase.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { MovementType, ReservationStatus } from '../../src/generated/prisma/client.js';
 import { BusinessRuleError, NotFoundError, ValidationError } from '../../src/lib/errors.js';
+import { EventPublisher, type MessageSender } from '../../src/messaging/EventPublisher.js';
+import { OutboxRelay } from '../../src/messaging/OutboxRelay.js';
+import { EXCHANGE, RoutingKey } from '../../src/messaging/topology.js';
 
 describe('stockMovementService', () => {
   let prisma: PrismaClient;
@@ -23,6 +27,7 @@ describe('stockMovementService', () => {
   });
 
   beforeEach(async () => {
+    await prisma.outboxEvent.deleteMany();
     await prisma.stockMovement.deleteMany();
     await prisma.stockReservation.deleteMany();
     await prisma.seasonalThreshold.deleteMany();
@@ -223,7 +228,88 @@ describe('stockMovementService', () => {
     const after = await prisma.inventoryItem.findUniqueOrThrow({ where: { sku: 'MUG-001' } });
     expect(after.quantityOnHand).toBe(2);
     expect(await prisma.stockMovement.count({ where: { sku: 'MUG-001' } })).toBe(0);
+    expect(await prisma.outboxEvent.count()).toBe(0);
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('MUG-001'));
     warnSpy.mockRestore();
+  });
+
+  it('US-WH-17 AC1 & US-WH-05 AC1/AC3: saves a contract-valid stock.level_changed event in outbox in the same transaction', async () => {
+    const orderId = randomUUID();
+    const now = new Date();
+    await prisma.seasonalThreshold.create({
+      data: {
+        sku: 'TSH-001',
+        label: 'Peak season',
+        minStockLevel: 260,
+        batchSize: 300,
+        startDate: new Date(now.getTime() - 24 * 60 * 60 * 1000),
+        endDate: new Date(now.getTime() + 24 * 60 * 60 * 1000),
+      },
+    });
+    await prisma.stockReservation.create({
+      data: {
+        orderId,
+        sku: 'TSH-001',
+        quantity: 20,
+        priorityTier: 'B2B',
+        status: ReservationStatus.ACTIVE,
+      },
+    });
+
+    await recordBlanksShipped(
+      { sku: 'TSH-001', quantity: 20, orderId, idempotencyKey: `ship:${orderId}:TSH-001` },
+      prisma,
+    );
+
+    const outboxRows = await prisma.outboxEvent.findMany();
+    expect(outboxRows).toHaveLength(1);
+    expect(outboxRows[0].eventType).toBe(RoutingKey.STOCK_LEVEL_CHANGED);
+    expect(outboxRows[0].correlationId).toBe(orderId);
+    expect(outboxRows[0].publishedAt).toBeNull();
+
+    const sender: MessageSender = { send: jest.fn(async () => {}) };
+    const relay = new OutboxRelay(prisma, new EventPublisher(sender));
+
+    expect(await relay.runOnce()).toBe(1);
+    expect(sender.send).toHaveBeenCalledWith(
+      EXCHANGE,
+      RoutingKey.STOCK_LEVEL_CHANGED,
+      expect.objectContaining({
+        correlation_id: orderId,
+        data: expect.objectContaining({
+          sku: 'TSH-001',
+          quantity_on_hand: 520,
+          quantity_reserved: 0,
+          quantity_available: 520,
+          reorder_point: 260,
+          quantity_delta: -20,
+        }),
+      }),
+    );
+  });
+
+  it('US-WH-05 AC2: publishes 50 stock changes through OutboxRelay within 5 seconds', async () => {
+    const start = Date.now();
+    for (let i = 1; i <= 50; i++) {
+      await recordRestockDelivery(
+        {
+          sku: 'MUG-001',
+          quantity: 1,
+          restockOrderId: randomUUID(),
+          idempotencyKey: `bulk-restock-${i}`,
+        },
+        prisma,
+      );
+    }
+
+    const sender: MessageSender = { send: jest.fn(async () => {}) };
+    const relay = new OutboxRelay(prisma, new EventPublisher(sender));
+    const published = await relay.runOnce();
+    const elapsedMs = Date.now() - start;
+
+    expect(published).toBe(50);
+    expect(elapsedMs).toBeLessThan(5000);
+    expect(sender.send).toHaveBeenCalledTimes(50);
+    expect(await prisma.outboxEvent.count({ where: { publishedAt: null } })).toBe(0);
   });
 });

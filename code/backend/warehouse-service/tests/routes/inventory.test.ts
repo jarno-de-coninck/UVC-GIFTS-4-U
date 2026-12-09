@@ -17,6 +17,7 @@ describe('inventory routes', () => {
   });
 
   beforeEach(async () => {
+    await prisma.outboxEvent.deleteMany();
     await prisma.stockMovement.deleteMany();
     await prisma.stockReservation.deleteMany();
     await prisma.seasonalThreshold.deleteMany();

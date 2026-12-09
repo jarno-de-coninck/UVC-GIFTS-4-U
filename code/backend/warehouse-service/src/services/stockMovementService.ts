@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import {
   MovementType,
   ReservationStatus,
@@ -7,6 +9,11 @@ import {
 import { prisma } from '../lib/prisma.js';
 import { BusinessRuleError, NotFoundError, ValidationError } from '../lib/errors.js';
 import type { PaginationParams } from '../lib/pagination.js';
+import { enqueueOutboxEvent } from '../messaging/OutboxRelay.js';
+import type { WarehouseEvent } from '../messaging/schemas.js';
+import { RoutingKey } from '../messaging/topology.js';
+
+const uuidSchema = z.uuid();
 
 export interface StockMovementDto {
   movement_id: string;
@@ -78,9 +85,14 @@ function assertPositiveInteger(quantity: number, label: string): void {
   }
 }
 
+function toCorrelationId(referenceId: string): string {
+  return uuidSchema.safeParse(referenceId).success ? referenceId : randomUUID();
+}
+
 async function applyStockMovementInTx(
   tx: Prisma.TransactionClient,
   input: ApplyStockMovementInput,
+  beforeOutbox?: (tx: Prisma.TransactionClient) => Promise<void>,
 ): Promise<ApplyStockMovementResult> {
   const existing = await tx.stockMovement.findUnique({
     where: { idempotencyKey: input.idempotencyKey },
@@ -114,10 +126,9 @@ async function applyStockMovementInTx(
     throw new BusinessRuleError(reason);
   }
 
-  const updatedItem = await tx.inventoryItem.update({
+  await tx.inventoryItem.update({
     where: { sku: input.sku },
     data: { quantityOnHand: { increment: input.quantityDelta } },
-    select: { quantityOnHand: true },
   });
 
   const movement = await tx.stockMovement.create({
@@ -130,10 +141,61 @@ async function applyStockMovementInTx(
     },
   });
 
+  if (beforeOutbox) {
+    await beforeOutbox(tx);
+  }
+
+  const now = new Date();
+  const snapshot = await tx.inventoryItem.findUniqueOrThrow({
+    where: { sku: input.sku },
+    include: {
+      stockReservations: {
+        where: { status: ReservationStatus.ACTIVE },
+        select: { quantity: true },
+      },
+      seasonalThresholds: {
+        where: { startDate: { lte: now }, endDate: { gte: now } },
+        orderBy: { minStockLevel: 'desc' },
+        take: 1,
+        select: { minStockLevel: true },
+      },
+    },
+  });
+
+  const quantityReserved = snapshot.stockReservations.reduce((sum, r) => sum + r.quantity, 0);
+  if (snapshot.quantityOnHand < quantityReserved) {
+    const reason = `Refused stock movement for '${input.sku}' (${input.movementType}, delta ${input.quantityDelta}): ${quantityReserved} units are actively reserved (ref ${input.referenceId}).`;
+    console.warn(reason);
+    throw new BusinessRuleError(reason);
+  }
+  const quantityAvailable = snapshot.quantityOnHand - quantityReserved;
+  const reorderPoint = snapshot.seasonalThresholds[0]?.minStockLevel ?? snapshot.defaultReorderPoint;
+
+  const stockChangedEvent: Extract<WarehouseEvent, { event_type: 'stock.level_changed' }> = {
+    event_id: randomUUID(),
+    event_type: RoutingKey.STOCK_LEVEL_CHANGED,
+    event_version: 1,
+    occurred_at: now.toISOString(),
+    producer: 'WAREHOUSE',
+    correlation_id: toCorrelationId(input.referenceId),
+    data: {
+      sku: snapshot.sku,
+      product_name: snapshot.productName,
+      quantity_on_hand: snapshot.quantityOnHand,
+      quantity_reserved: quantityReserved,
+      quantity_available: quantityAvailable,
+      reorder_point: reorderPoint,
+      physical_store_stock: snapshot.physicalStoreStock,
+      quantity_delta: input.quantityDelta,
+    },
+  };
+
+  await enqueueOutboxEvent(tx, stockChangedEvent);
+
   return {
     applied: true,
     movement: toMovementDto(movement),
-    quantity_on_hand: updatedItem.quantityOnHand,
+    quantity_on_hand: snapshot.quantityOnHand,
   };
 }
 
@@ -170,28 +232,28 @@ export function recordBlanksShipped(
   db: PrismaClient = prisma,
 ): Promise<ApplyStockMovementResult> {
   assertPositiveInteger(params.quantity, 'quantity');
-  return db.$transaction(async (tx) => {
-    const result = await applyStockMovementInTx(tx, {
-      sku: params.sku,
-      movementType: MovementType.ORDER_RESERVATION,
-      quantityDelta: -params.quantity,
-      referenceId: params.orderId,
-      idempotencyKey: params.idempotencyKey,
-    });
-
-    if (result.applied) {
-      await tx.stockReservation.updateMany({
-        where: {
-          orderId: params.orderId,
-          sku: params.sku,
-          status: ReservationStatus.ACTIVE,
-        },
-        data: { status: ReservationStatus.DISPATCHED },
-      });
-    }
-
-    return result;
-  });
+  return db.$transaction((tx) =>
+    applyStockMovementInTx(
+      tx,
+      {
+        sku: params.sku,
+        movementType: MovementType.ORDER_RESERVATION,
+        quantityDelta: -params.quantity,
+        referenceId: params.orderId,
+        idempotencyKey: params.idempotencyKey,
+      },
+      async (innerTx) => {
+        await innerTx.stockReservation.updateMany({
+          where: {
+            orderId: params.orderId,
+            sku: params.sku,
+            status: ReservationStatus.ACTIVE,
+          },
+          data: { status: ReservationStatus.DISPATCHED },
+        });
+      },
+    ),
+  );
 }
 
 export function recordReturnReceipt(
