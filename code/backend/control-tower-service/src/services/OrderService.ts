@@ -8,10 +8,15 @@ import { NotFoundError } from '../lib/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Page, Pagination, TrackedOrder } from '../types/index.js';
 
-/** What is loaded with every order: only the SKU of each of its items, and the name of its responsible partner. */
+/**
+ * What is loaded with every order: only the SKU of each of its items, the name of its responsible partner,
+ * and its exceptions that are not resolved, oldest first.
+ */
 const include = {
   items: { select: { sku: true } },
   responsiblePartner: { select: { name: true } },
+  // The follow-up status, not resolved_at: PATCH /exceptions changes the follow-up status (api-specification.md)
+  exceptions: { where: { followUpStatus: { not: 'RESOLVED' } }, orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.TrackedOrderInclude;
 
 /** A tracked order row as loaded with {@link include}. */
@@ -27,6 +32,10 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
   promised_delivery_date: order.promisedDeliveryDate.toISOString(),
   last_updated_at: order.lastUpdatedAt.toISOString(),
   responsible_partner: order.responsiblePartner?.name ?? null,
+  open_exceptions: order.exceptions.map((exception) => ({
+    exception_id: exception.exceptionId,
+    exception_type: exception.exceptionType,
+  })),
 });
 
 /** Reads tracked orders and returns them as API resources. */

@@ -3,7 +3,14 @@
  *
  * @module types
  */
-import type { OrderStatus } from '../generated/prisma/enums.js';
+import type { ExceptionType, OrderStatus } from '../generated/prisma/enums.js';
+
+/** The OrderException resource: a problem a partner reported on an order. More fields are added per acceptance criterion. */
+export interface OrderException {
+  exception_id: string;
+  /** ExceptionType from products/api-message-design.md, for example `LOST_PACKAGE` */
+  exception_type: ExceptionType;
+}
 
 /** The TrackedOrder resource. More fields are added per acceptance criterion. */
 export interface TrackedOrder {
@@ -21,6 +28,8 @@ export interface TrackedOrder {
   last_updated_at: string;
   /** The Partner that has to act next, for example `WAREHOUSE`; null for an order without one */
   responsible_partner: string | null;
+  /** The exceptions that are not resolved, oldest first; empty for an order without problems */
+  open_exceptions: OrderException[];
 }
 
 /** The StockItem resource: the last known stock of one SKU. More fields are added per acceptance criterion. */
