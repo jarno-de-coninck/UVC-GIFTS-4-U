@@ -10,6 +10,7 @@ import { describe, it, expect, vi } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
 import { fetchOrders, fetchStock } from '../../src/lib/api.js';
 import { order, stockItem } from '../helpers/testData.js';
+import type { TrackedOrder } from '../../src/lib/types.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
 const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
@@ -51,6 +52,25 @@ describe('overview page', () => {
     live.sendUpdate();
 
     expect(await screen.findByText('Ready to ship')).toBeInTheDocument();
+  });
+
+  it('US-CT-02 AC1: keeps the newest status when an older load finishes last', async () => {
+    let finishOlderLoad: (orders: TrackedOrder[]) => void = () => {};
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce([order({ current_status: 'PRINTING' })])
+      .mockReturnValueOnce(new Promise((resolve) => (finishOlderLoad = resolve)))
+      .mockResolvedValueOnce([order({ current_status: 'READY_TO_SHIP' })]);
+    render(Page);
+    await screen.findByText('Printing');
+
+    // Two events in a burst: the second load finishes first, then the first one
+    live.sendUpdate();
+    live.sendUpdate();
+    await screen.findByText('Ready to ship');
+    finishOlderLoad([order({ current_status: 'PRINTING' })]);
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(screen.getByText('Ready to ship')).toBeInTheDocument();
   });
 
   it('US-CT-02 AC1: closes the live stream when the page is left', () => {

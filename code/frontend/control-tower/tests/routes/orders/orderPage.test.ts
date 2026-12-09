@@ -10,6 +10,7 @@ import { describe, it, expect, vi } from 'vitest';
 import Page from '../../../src/routes/orders/[orderId]/+page.svelte';
 import { fetchOrder, fetchOrderEvents } from '../../../src/lib/api.js';
 import { order, orderEvent } from '../../helpers/testData.js';
+import type { OrderEvent } from '../../../src/lib/types.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
 const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
@@ -67,6 +68,28 @@ describe('order detail page', () => {
 
     expect(await screen.findByText('Printing started')).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('US-CT-21 AC6: keeps the newest timeline when an older load finishes last', async () => {
+    const received = orderEvent({ event_id: '1', event_type: 'order.received' });
+    const started = orderEvent({ event_id: '2', event_type: 'print.started' });
+    let finishOlderLoad: (events: OrderEvent[]) => void = () => {};
+    vi.mocked(fetchOrder).mockResolvedValue(order({ order_id: '1' }));
+    vi.mocked(fetchOrderEvents)
+      .mockResolvedValueOnce([received])
+      .mockReturnValueOnce(new Promise((resolve) => (finishOlderLoad = resolve)))
+      .mockResolvedValueOnce([received, started]);
+    render(Page, { props: { data: { orderId: '1' } } });
+    await screen.findByText('Order received');
+
+    // Two events in a burst: the second load finishes first, then the first one
+    live.sendUpdate();
+    live.sendUpdate();
+    await screen.findByText('Printing started');
+    finishOlderLoad([received]);
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(screen.getByText('Printing started')).toBeInTheDocument();
   });
 
   it('US-CT-21 AC6: closes the live stream when the page is left', () => {
