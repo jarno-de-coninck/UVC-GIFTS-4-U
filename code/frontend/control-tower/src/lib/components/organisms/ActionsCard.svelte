@@ -15,6 +15,8 @@
   let reason = $state('');
   /** What happened to the last request, shown under the buttons */
   let status = $state('');
+  /** True while the request is on its way, so a double click doesn't send two reprints */
+  let sending = $state(false);
 
   /** Opens the reprint form, empty and with the first item chosen. */
   function openForm() {
@@ -28,15 +30,35 @@
   /** Sends the reprint request; the form stays open when it fails, so the employee can try again. */
   async function send(event: SubmitEvent) {
     event.preventDefault();
+    // `required` accepts a reason of only spaces, which the API refuses
+    if (!reason.trim()) {
+      status = 'Enter a reason.';
+      return;
+    }
+    sending = true;
     try {
       await requestAction({ action_type: 'REPRINT', order_id: order.order_id, order_item_id: orderItemId, quantity, reason });
       formOpen = false;
       status = 'Request sent';
     } catch {
       status = 'The request could not be sent. Try again.';
+    } finally {
+      sending = false;
     }
   }
+
+  /** Closes the form on Escape, as a dialog does. */
+  function closeOnEscape(event: KeyboardEvent) {
+    if (formOpen && event.key === 'Escape') formOpen = false;
+  }
+
+  /** Moves the focus into the dialog when it opens, so a keyboard user starts at the first field. */
+  function focusOnOpen(node: HTMLElement) {
+    node.focus();
+  }
 </script>
+
+<svelte:window onkeydown={closeOnEscape} />
 
 <!-- The "Actions" card of the order detail page, as in the prototype -->
 <section class="border-2 border-ink bg-white p-4 shadow-[4px_4px_0_var(--color-ink)]">
@@ -61,7 +83,7 @@
         <p class="mb-3">Order {order.order_number}. The request goes to the partner through the message broker.</p>
         <label class="mb-3 block text-sm font-semibold">
           Item
-          <select class={field} bind:value={orderItemId}>
+          <select class={field} bind:value={orderItemId} use:focusOnOpen>
             {#each order.items as item (item.order_item_id)}
               <option value={item.order_item_id}>{item.sku}</option>
             {/each}
@@ -78,7 +100,7 @@
         {#if status}
           <p role="alert" class="mb-3 font-semibold text-magenta">{status}</p>
         {/if}
-        <button type="submit" class="{button} bg-yellow">Send request</button>
+        <button type="submit" class="{button} bg-yellow" disabled={sending}>Send request</button>
         <button type="button" class="{button} mt-3 bg-page" onclick={() => (formOpen = false)}>Cancel</button>
       </form>
     </div>

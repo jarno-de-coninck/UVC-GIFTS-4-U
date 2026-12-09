@@ -60,6 +60,39 @@ describe('ActionsCard', () => {
     expect(screen.getByLabelText('Reason')).toHaveValue('Logo printed upside down');
   });
 
+  it('AC1: sends one request when Send request is clicked twice', async () => {
+    vi.mocked(requestAction).mockClear().mockReturnValueOnce(new Promise(() => {}));
+    render(ActionsCard, { props: { order: tshirtOrder } });
+    await fillInReprint();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+
+    expect(screen.getByRole('button', { name: 'Send request' })).toBeDisabled();
+    expect(requestAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for a reason instead of sending one of only spaces', async () => {
+    vi.mocked(requestAction).mockClear();
+    render(ActionsCard, { props: { order: tshirtOrder } });
+    await fillInReprint();
+    await fireEvent.input(screen.getByLabelText('Reason'), { target: { value: '   ' } });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a reason.');
+    expect(requestAction).not.toHaveBeenCalled();
+  });
+
+  it('moves the focus into the form when it opens and closes it on Escape', async () => {
+    render(ActionsCard, { props: { order: tshirtOrder } });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Request reprint' }));
+    expect(screen.getByLabelText('Item')).toHaveFocus();
+
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('sends nothing when the employee cancels', async () => {
     vi.mocked(requestAction).mockClear();
     render(ActionsCard, { props: { order: tshirtOrder } });
