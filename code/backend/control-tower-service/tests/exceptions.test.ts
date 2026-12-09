@@ -100,3 +100,34 @@ describe('US-CT-17 revised delivery date of a PRINTZ delay', () => {
     }
   });
 });
+
+/** Tests for US-CT-18: a DHL delay gives its order a revised delivery date. */
+describe('US-CT-18 revised delivery date of a DHL delay', () => {
+  it('AC1: a customs delay saves the revised date and the reason, without adding transit time', async () => {
+    await handleEvent(
+      envelope(
+        'shipment.delayed',
+        {
+          shipment_id: '6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d',
+          tracking_number: 'JVGL0612345678',
+          request_id: '1f2e3d4c-5b6a-4987-8a6b-5c4d3e2f1a0b',
+          leg: 'PRINTZ_TO_CUSTOMER',
+          reference_type: 'ORDER',
+          reference_id: ORDER_ID,
+          is_redelivery: false,
+          // DHL's revised_date is already the delivery date (products/api-message-design.md)
+          exception: { exception_type: 'CUSTOMS_DELAY', problem_dimension: 'TIME', reason: 'Customs', revised_date: '2026-12-09T12:00:00Z' },
+        },
+        'DHL',
+      ),
+    );
+
+    expect(await exceptionsOfOrder()).toEqual([
+      expect.objectContaining({
+        exceptionType: 'CUSTOMS_DELAY',
+        reason: 'Customs',
+        revisedDeliveryDate: new Date('2026-12-09T12:00:00Z'),
+      }),
+    ]);
+  });
+});
