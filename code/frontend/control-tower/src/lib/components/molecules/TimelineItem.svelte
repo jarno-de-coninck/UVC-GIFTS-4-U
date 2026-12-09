@@ -1,9 +1,21 @@
 <script lang="ts">
+  import Icon from '../atoms/Icon.svelte';
   import { eventLabel } from '#lib/events.js';
   import type { OrderEvent } from '#lib/types.js';
 
-  /** One event in the timeline of an order, with its readable event type. */
-  let { event }: { event: OrderEvent } = $props();
+  /** One event in the timeline of an order, with its readable event type. `first` marks where the timeline starts. */
+  let { event, first = false }: { event: OrderEvent; first?: boolean } = $props();
 </script>
 
-<li class="border-l-4 border-ink py-1 pl-3">{eventLabel(event.event_type)}</li>
+<!-- The line down to the next event: a blue line from under the circle, none after the last event -->
+<li
+  class="relative flex items-center gap-3 pb-4 before:absolute before:top-8 before:bottom-0 before:left-[14px] before:w-1 before:bg-blue last:pb-0 last:before:hidden"
+>
+  <!-- Blue with an ink border and icon, like the blue badges of the styleguide.
+       Magenta stays free for exceptions, yellow for priority and warnings -->
+  <span class="grid size-8 shrink-0 place-items-center rounded-full border-2 border-ink bg-blue text-ink [&_.material-icons]:text-[18px]">
+    <Icon name="check" />
+  </span>
+  <span>{eventLabel(event.event_type)}</span>
+  {#if first}<span class="text-xs font-semibold tracking-wide uppercase">Start</span>{/if}
+</li>

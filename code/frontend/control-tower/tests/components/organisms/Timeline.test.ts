@@ -19,11 +19,20 @@ describe('Timeline', () => {
 
     render(Timeline, { props: { events } });
 
-    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Order received',
-      'Stock reserved',
-      'Printing started',
-    ]);
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent('Order received');
+    expect(items[1]).toHaveTextContent('Stock reserved');
+    expect(items[2]).toHaveTextContent('Printing started');
+  });
+
+  it('AC2: marks the first event as the start, and says the timeline is oldest first', () => {
+    render(Timeline, { props: { events: [orderEvent({ event_id: '1' }), orderEvent({ event_id: '2', event_type: 'stock.reserved' })] } });
+
+    const items = screen.getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Start');
+    expect(items[1]).not.toHaveTextContent('Start');
+    expect(screen.getByText('Oldest first')).toBeInTheDocument();
   });
 
   it('AC2: shows the code of an event type without a readable label, so no event is hidden', () => {
