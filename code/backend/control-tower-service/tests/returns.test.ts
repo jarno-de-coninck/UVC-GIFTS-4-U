@@ -5,7 +5,7 @@
  *
  * @module tests/returns
  */
-import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { describe, it, expect, beforeEach, afterAll, jest } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
 import { envelope, orderReceived, OCCURRED_AT, ORDER_ID } from './helpers/events.js';
 
@@ -58,5 +58,29 @@ describe('US-CT-11 register return events', () => {
     expect(await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } })).toMatchObject({
       currentStatus: 'ORDER_RECEIVED',
     });
+  });
+
+  it('a return.requested that arrives again changes nothing', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+    // A later AC moves the step forward; a repeated request must not move it back
+    await prisma.orderReturn.update({ where: { returnId: RETURN_ID }, data: { step: 'ASSESSED' } });
+
+    await handleEvent(envelope('return.requested', { ...returnRequested, reason: 'DAMAGED' }, 'WEBSHOP'));
+
+    expect(await prisma.orderReturn.findMany()).toEqual([
+      expect.objectContaining({ returnId: RETURN_ID, step: 'ASSESSED', reason: 'WRONG_PRINT' }),
+    ]);
+  });
+
+  it('a return for an unknown order saves no return, logs a warning and still logs the event', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+    await handleEvent(envelope('return.requested', { ...returnRequested, order_id: unknownOrderId }, 'WEBSHOP', unknownOrderId));
+
+    expect(await prisma.orderReturn.count()).toBe(0);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(unknownOrderId));
+    expect(await prisma.orderEvent.count({ where: { eventType: 'return.requested' } })).toBe(1);
+    warn.mockRestore();
   });
 });
