@@ -8,9 +8,15 @@
   let orders: TrackedOrder[] = $state([]);
   let stock: StockItem[] = $state([]);
 
+  /** Counts the loads, so only the newest one shows its result. */
+  let latestLoad = 0;
+
   /** Loads orders and stock side by side. allSettled: when one fails, the other still updates and the failed one keeps its last list */
   async function load() {
+    const thisLoad = ++latestLoad;
     const [ordersResult, stockResult] = await Promise.allSettled([fetchOrders(), fetchStock()]);
+    // A burst of events starts several loads that can finish in any order: an older one must not overwrite a newer one
+    if (thisLoad !== latestLoad) return;
     if (ordersResult.status === 'fulfilled') orders = ordersResult.value;
     if (stockResult.status === 'fulfilled') stock = stockResult.value;
   }

@@ -11,9 +11,15 @@
   let order: TrackedOrder | undefined = $state();
   let events: OrderEvent[] = $state([]);
 
+  /** Counts the loads, so only the newest one shows its result. */
+  let latestLoad = 0;
+
   /** Loads the order and its events side by side. allSettled: when one fails, the other still updates and the failed one keeps what it showed */
   async function load() {
+    const thisLoad = ++latestLoad;
     const [orderResult, eventsResult] = await Promise.allSettled([fetchOrder(data.orderId), fetchOrderEvents(data.orderId)]);
+    // A burst of events starts several loads that can finish in any order: an older one must not overwrite a newer one
+    if (thisLoad !== latestLoad) return;
     if (orderResult.status === 'fulfilled') order = orderResult.value;
     if (eventsResult.status === 'fulfilled') events = eventsResult.value;
   }
