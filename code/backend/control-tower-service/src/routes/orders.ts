@@ -51,7 +51,7 @@ ordersRouter.get('/:orderId', async (req, res) => {
  * // Request
  * GET /orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events
  * // Response 200
- * { "data": [{ "event_id": "5f0c3a52-…", "event_type": "order.received" }], "page": 1, "page_size": 25, "total": 1 }
+ * { "data": [{ "event_id": "5f0c3a52-…", "event_type": "order.received", "occurred_at": "2026-11-26T14:03:00.000Z" }], "page": 1, "page_size": 25, "total": 1 }
  * // Response 404
  * { "error": { "code": "NOT_FOUND", "message": "Order … not found." } }
  */

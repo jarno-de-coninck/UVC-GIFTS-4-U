@@ -12,6 +12,7 @@ import type { OrderEvent, Page, Pagination } from '../types/index.js';
 const toOrderEvent = (event: OrderEventRow): OrderEvent => ({
   event_id: event.eventId,
   event_type: event.eventType,
+  occurred_at: event.occurredAt.toISOString(),
 });
 
 /** Reads the event log and returns it as API resources. */

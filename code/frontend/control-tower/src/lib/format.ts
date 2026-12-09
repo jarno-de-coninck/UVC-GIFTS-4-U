@@ -1,5 +1,5 @@
 /**
- * Formats dates for the overview.
+ * Formats dates for the overview and the timeline of an order.
  * A fixed time zone, so the overview and the tests show the same date on every computer.
  */
 const TIME_ZONE = 'Europe/Amsterdam';

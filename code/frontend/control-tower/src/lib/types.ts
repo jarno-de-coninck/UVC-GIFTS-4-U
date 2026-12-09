@@ -32,6 +32,8 @@ export type OrderEvent = {
   event_id: string;
   /** The event type of the message, for example `print.started` */
   event_type: string;
+  /** ISO 8601 timestamp of when it happened at the partner */
+  occurred_at: string;
 };
 
 /** The StockItem resource of the Control Tower API: the last known stock of one SKU. */
