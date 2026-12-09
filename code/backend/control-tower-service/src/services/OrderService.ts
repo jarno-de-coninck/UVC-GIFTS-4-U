@@ -38,18 +38,21 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
   })),
 });
 
+/** An order is open until it is delivered: the overview only lists open orders. */
+const openOrders = { currentStatus: { not: 'DELIVERED' } } satisfies Prisma.TrackedOrderWhereInput;
+
 /** Reads tracked orders and returns them as API resources. */
 export class OrderService {
   /**
-   * One page of the orders for the overview, sorted by order number so every page stays the same.
+   * One page of the open orders for the overview, sorted by order number so every page stays the same.
    *
    * @param pagination - Which page, and how many orders per page.
    */
   async listOrders({ page, pageSize }: Pagination): Promise<Page<TrackedOrder>> {
-    // One transaction, so the page and the total come from the same moment
+    // One transaction, so the page and the total come from the same moment. Both count only open orders
     const [orders, total] = await prisma.$transaction([
-      prisma.trackedOrder.findMany({ include, orderBy: { orderNumber: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
-      prisma.trackedOrder.count(),
+      prisma.trackedOrder.findMany({ where: openOrders, include, orderBy: { orderNumber: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.trackedOrder.count({ where: openOrders }),
     ]);
     return { data: orders.map(toTrackedOrder), page, page_size: pageSize, total };
   }
