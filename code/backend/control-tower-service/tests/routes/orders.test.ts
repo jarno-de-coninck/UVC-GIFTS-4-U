@@ -240,6 +240,15 @@ describe('GET /orders/:orderId/events', () => {
     expect(res.body).toMatchObject({ data: [], total: 0 });
   });
 
+  it('AC3: returns the time every event happened at the partner', async () => {
+    await sendAt('print.started', 'PRINTZ', '2026-11-27T10:00:00Z');
+
+    const res = await request(app).get('/orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events');
+
+    // An ISO 8601 string with milliseconds, as toISOString() writes it
+    expect(res.body.data).toEqual([expect.objectContaining({ event_type: 'print.started', occurred_at: '2026-11-27T10:00:00.000Z' })]);
+  });
+
   it('answers 404 NOT_FOUND for an unknown order', async () => {
     const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
 
