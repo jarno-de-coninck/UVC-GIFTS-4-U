@@ -81,4 +81,13 @@ describe('OrdersTable', () => {
 
     expect(screen.getByRole('link', { name: 'G4U-1' })).toHaveAttribute('href', '/orders/abc');
   });
+
+  it('US-CT-09 AC1: shows the exception of an order as a label, next to its status', () => {
+    const lostPackage = { exception_id: '1', exception_type: 'LOST_PACKAGE' } as const;
+
+    render(OrdersTable, { props: { orders: [order({ current_status: 'IN_TRANSIT', open_exceptions: [lostPackage] })] } });
+
+    expect(screen.getByText('Lost package')).toBeInTheDocument();
+    expect(screen.getByText('In transit')).toBeInTheDocument();
+  });
 });

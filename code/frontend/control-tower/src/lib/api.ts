@@ -1,5 +1,5 @@
 /** Calls to the Control Tower API, through the API gateway. */
-import type { StockItem, TrackedOrder } from './types';
+import type { OrderEvent, StockItem, TrackedOrder } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
 
@@ -15,6 +15,22 @@ export async function fetchOrder(orderId: string): Promise<TrackedOrder> {
   const res = await fetch(`${API_URL}/orders/${orderId}`);
   if (!res.ok) throw new Error(`Could not load the order (${res.status})`);
   return res.json();
+}
+
+/**
+ * All events of one order for its timeline, oldest first.
+ * The API returns them in pages, so this loads page after page until it has every event.
+ */
+export async function fetchOrderEvents(orderId: string): Promise<OrderEvent[]> {
+  const events: OrderEvent[] = [];
+  for (let page = 1; ; page++) {
+    const res = await fetch(`${API_URL}/orders/${orderId}/events?page=${page}`);
+    if (!res.ok) throw new Error(`Could not load the events of the order (${res.status})`);
+    const body: { data: OrderEvent[]; total: number } = await res.json();
+    events.push(...body.data);
+    // An empty page also stops, so a total that changed while loading can never loop forever
+    if (events.length >= body.total || body.data.length === 0) return events;
+  }
 }
 
 /**

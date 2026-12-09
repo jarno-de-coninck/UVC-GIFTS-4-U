@@ -3,7 +3,7 @@
  *
  * @module tests/helpers/testData
  */
-import type { StockItem, TrackedOrder } from '../../src/lib/types.js';
+import type { OrderEvent, StockItem, TrackedOrder } from '../../src/lib/types.js';
 
 /** A TrackedOrder as the API returns it, for component tests. */
 export const order = (overrides: Partial<TrackedOrder> = {}): TrackedOrder => ({
@@ -15,6 +15,7 @@ export const order = (overrides: Partial<TrackedOrder> = {}): TrackedOrder => ({
   promised_delivery_date: '2026-12-02T17:00:00.000Z',
   last_updated_at: '2026-11-26T14:03:00.000Z',
   responsible_partner: 'PRINTZ',
+  open_exceptions: [],
   ...overrides
 });
 
@@ -23,5 +24,12 @@ export const stockItem = (overrides: Partial<StockItem> = {}): StockItem => ({
   sku: 'MUG-WHT-330ML-001',
   product_name: 'Mug',
   current_stock: 48,
+  ...overrides
+});
+
+/** An OrderEvent as the API returns it, for component tests. */
+export const orderEvent = (overrides: Partial<OrderEvent> = {}): OrderEvent => ({
+  event_id: '5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11',
+  event_type: 'order.received',
   ...overrides
 });

@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
 import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
-import { envelope, OCCURRED_AT } from '../helpers/events.js';
+import { envelope, exceptionInfo, OCCURRED_AT, ORDER_ID } from '../helpers/events.js';
 import type { OrderReceived } from '../../src/events.js';
 
 createTestDatabase('test-orders-api');
@@ -122,6 +122,26 @@ describe('GET /orders', () => {
     ]);
   });
 
+  it('US-CT-09 AC1: returns the open exceptions of every order', async () => {
+    // The order from beforeEach; LOST_PACKAGE is a quantity problem (products/api-message-design.md)
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ open_exceptions: [expect.objectContaining({ exception_type: 'LOST_PACKAGE' })] }),
+    ]);
+  });
+
+  it('US-CT-09 AC1: leaves out resolved exceptions', async () => {
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+    await prisma.orderException.updateMany({ data: { followUpStatus: 'RESOLVED' } });
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([expect.objectContaining({ open_exceptions: [] })]);
+  });
+
   it('returns the first page of 25 orders when no page is asked for', async () => {
     const res = await request(app).get('/orders');
 
@@ -173,5 +193,59 @@ describe('GET /orders/:orderId', () => {
     const res = await request(app).head('/orders/stream');
 
     expect(res.headers['content-type']).toBe('text/event-stream');
+  });
+});
+
+/** Tests for US-CT-21: the timeline of the order detail page gets its events from GET /orders/:orderId/events. */
+describe('GET /orders/:orderId/events', () => {
+  /** Sends an event about the order from beforeEach, at the given time. */
+  const sendAt = (eventType: string, producer: 'WAREHOUSE' | 'PRINTZ', occurredAt: string) =>
+    handleEvent({ ...envelope(eventType, {}, producer), occurred_at: occurredAt });
+
+  it('AC2: returns all events of the order in time order, oldest first', async () => {
+    // Received out of order, as messages can arrive late
+    await sendAt('print.started', 'PRINTZ', '2026-11-27T10:00:00Z');
+    await sendAt('stock.reserved', 'WAREHOUSE', '2026-11-26T15:00:00Z');
+    await sendAt('print.requested', 'WAREHOUSE', '2026-11-26T16:00:00Z');
+
+    const res = await request(app).get('/orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((event: { event_type: string }) => event.event_type)).toEqual([
+      'stock.reserved',
+      'print.requested',
+      'print.started',
+    ]);
+  });
+
+  it('AC2: sorts events of the same time by event id, so every request gives the same order', async () => {
+    const sameTime = '2026-11-27T11:00:00Z';
+    const later = { ...envelope('print.completed', {}, 'PRINTZ'), event_id: 'ffffffff-0000-4000-8000-000000000000', occurred_at: sameTime };
+    const earlier = { ...envelope('transport.requested', {}, 'PRINTZ'), event_id: '00000000-0000-4000-8000-000000000000', occurred_at: sameTime };
+    await handleEvent(later);
+    await handleEvent(earlier);
+
+    const res = await request(app).get('/orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events');
+
+    expect(res.body.data.map((event: { event_id: string }) => event.event_id)).toEqual([earlier.event_id, later.event_id]);
+  });
+
+  it('AC2: leaves out the events of other orders', async () => {
+    const otherOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await receiveOrder(orderReceived(otherOrderId, 'G4U-2026-000124'));
+    await handleEvent(envelope('stock.reserved', {}, 'WAREHOUSE', otherOrderId));
+
+    const res = await request(app).get('/orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events');
+
+    expect(res.body).toMatchObject({ data: [], total: 0 });
+  });
+
+  it('answers 404 NOT_FOUND for an unknown order', async () => {
+    const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+    const res = await request(app).get(`/orders/${unknownOrderId}/events`);
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Order ${unknownOrderId} not found.` } });
   });
 });

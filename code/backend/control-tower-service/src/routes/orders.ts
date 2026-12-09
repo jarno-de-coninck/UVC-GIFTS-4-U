@@ -1,12 +1,12 @@
 /**
  * Routes for /orders (products/api-specification.md, Control Tower).
  *
- * Routes only translate HTTP to service calls; the logic lives in {@link OrderService}.
+ * Routes only translate HTTP to service calls; the logic lives in {@link OrderService} and {@link EventService}.
  *
  * @module routes/orders
  */
 import { Router } from 'express';
-import { orderService } from '../services/index.js';
+import { eventService, orderService } from '../services/index.js';
 import { parsePagination } from '../lib/pagination.js';
 import { subscribe } from '../lib/live.js';
 
@@ -42,4 +42,19 @@ ordersRouter.get('/stream', (_req, res) => subscribe(res));
  */
 ordersRouter.get('/:orderId', async (req, res) => {
   res.json(await orderService.getOrder(req.params.orderId));
+});
+
+/**
+ * `GET /orders/:orderId/events` - one page of the timeline of an order, oldest first.
+ *
+ * @example
+ * // Request
+ * GET /orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events
+ * // Response 200
+ * { "data": [{ "event_id": "5f0c3a52-…", "event_type": "order.received" }], "page": 1, "page_size": 25, "total": 1 }
+ * // Response 404
+ * { "error": { "code": "NOT_FOUND", "message": "Order … not found." } }
+ */
+ordersRouter.get('/:orderId/events', async (req, res) => {
+  res.json(await eventService.listOrderEvents(req.params.orderId, parsePagination(req.query)));
 });
