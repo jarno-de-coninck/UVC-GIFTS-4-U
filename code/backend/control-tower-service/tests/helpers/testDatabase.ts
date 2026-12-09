@@ -31,6 +31,7 @@ export function createTestDatabase(name: string): void {
  * @param prisma - The client of the test file.
  */
 export async function clearOrders(prisma: PrismaClient): Promise<void> {
+  await prisma.orderReturn.deleteMany();
   await prisma.orderException.deleteMany();
   await prisma.orderEvent.deleteMany();
   await prisma.trackedOrderItem.deleteMany();

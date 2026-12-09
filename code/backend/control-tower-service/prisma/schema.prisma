@@ -62,6 +62,7 @@ model TrackedOrder {
   responsiblePartner   Partner? @relation(fields: [responsiblePartnerId], references: [partnerId])
   events               OrderEvent[]
   exceptions           OrderException[]
+  returns              OrderReturn[]
 
   @@map("tracked_order")
 }
@@ -147,6 +148,35 @@ model OrderException {
   order               TrackedOrder   @relation(fields: [orderId], references: [orderId])
 
   @@map("order_exception")
+}
+
+/// The steps of a return, in order (products/requirements.md, FR007).
+enum ReturnStep {
+  REQUESTED
+  ASSESSED
+  RECEIVED
+}
+
+/// ReturnReason from products/api-message-design.md.
+enum ReturnReason {
+  WRONG_PRODUCT
+  WRONG_PRINT
+  DAMAGED
+  OTHER
+}
+
+/// A return of an order (US-CT-11). Not in the Control Tower ERD yet.
+model OrderReturn {
+  /// Same id as return_id in the return events
+  returnId    String       @id @map("return_id")
+  orderId     String       @map("order_id")
+  step        ReturnStep
+  reason      ReturnReason
+  /// occurred_at of the return.requested event
+  requestedAt DateTime     @map("requested_at")
+  order       TrackedOrder @relation(fields: [orderId], references: [orderId])
+
+  @@map("order_return")
 }
 
 /// STOCK_SNAPSHOT from the Control Tower ERD: the last known stock per SKU.
