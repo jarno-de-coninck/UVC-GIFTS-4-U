@@ -66,4 +66,10 @@ describe('shipment events', () => {
 
     expect(await statusOfOrder()).toBe('IN_TRANSIT');
   });
+
+  it('AC3: shipment.delivered for the customer leg changes the status to DELIVERED', async () => {
+    await handleEvent(envelope('shipment.delivered', { ...shipment('PRINTZ_TO_CUSTOMER'), delivered_at: '2026-11-30T11:00:00Z' }, 'DHL'));
+
+    expect(await statusOfOrder()).toBe('DELIVERED');
+  });
 });
