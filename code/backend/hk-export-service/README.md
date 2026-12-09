@@ -170,11 +170,11 @@ The message is acknowledged only after it is saved, so it is not lost when HK st
 
 ```bash
 docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routing_key=restock.ordered \
-  payload='{"event_id":"5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11","event_type":"restock.ordered","event_version":1,"occurred_at":"2026-12-02T10:00:00Z","producer":"WAREHOUSE","correlation_id":"aaaaaaaa-1111-4111-8111-111111111111","data":{"restock_order_id":"aaaaaaaa-1111-4111-8111-111111111111","sku":"MUG-001","quantity_ordered":50,"trigger_type":"AUTOMATIC","requested_delivery_date":"2026-12-16T10:00:00Z"}}'
+  payload='{"event_id":"5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11","event_type":"restock.ordered","event_version":1,"occurred_at":"2026-12-02T10:00:00Z","producer":"WAREHOUSE","correlation_id":"aaaaaaaa-1111-4111-8111-111111111111","data":{"restock_order_id":"aaaaaaaa-1111-4111-8111-111111111111","sku":"MUG-WHT-330ML-001","quantity_ordered":50,"trigger_type":"AUTOMATIC","requested_delivery_date":"2026-12-16T10:00:00Z"}}'
 docker compose logs hk-export-service
 ```
 
-The log shows `Restock order aaaaaaaa-... saved as CONFIRMED (AUTOMATIC, 50 × MUG-001)`. Change `quantity_ordered` to `0` (and the IDs, or it is ignored as a duplicate) to see an order being rejected. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `restock.ordered`.
+The log shows `Restock order aaaaaaaa-... saved as CONFIRMED (AUTOMATIC, 50 × MUG-WHT-330ML-001)`. Change `quantity_ordered` to `0` (and the IDs, or it is ignored as a duplicate) to see an order being rejected. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `restock.ordered`.
 
 ### Publishing events (outbox)
 
@@ -259,7 +259,7 @@ The endpoints follow the HK Export section of [products/api-specification.md](..
 ```json
 {
   "restock_order_id": "aaaaaaaa-1111-4111-8111-111111111111",
-  "sku": "MUG-001",
+  "sku": "MUG-WHT-330ML-001",
   "quantity_ordered": 50,
   "quantity_dispatched": 0,
   "status": "CONFIRMED",
