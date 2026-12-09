@@ -3,11 +3,20 @@
  *
  * @module handleException
  */
+import { z } from 'zod';
 import { exceptionEventSchema, type EventEnvelope } from './events.js';
 import { prisma } from './lib/prisma.js';
 
-/** Days DHL needs from PRINTZ to the customer (US-CT-17). */
-const DHL_TRANSIT_DAYS = Number(process.env.DHL_TRANSIT_DAYS ?? 2);
+/**
+ * DHL_TRANSIT_DAYS: whole days DHL needs from PRINTZ to the customer (US-CT-17), 2 when not set.
+ * Checked when the service starts, so a typo stops it instead of losing every PRINTZ delay.
+ */
+export const transitDaysSchema = z
+  .string()
+  .regex(/^\d+$/, 'DHL_TRANSIT_DAYS must be a whole number of days')
+  .transform(Number)
+  .default(2);
+const DHL_TRANSIT_DAYS = transitDaysSchema.parse(process.env.DHL_TRANSIT_DAYS);
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
 /**
