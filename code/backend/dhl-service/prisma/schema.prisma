@@ -1,0 +1,118 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// Shipment status from the API specification. Normal path: REGISTERED -> PICKED_UP -> IN_TRANSIT -> DELIVERED.
+// DELAYED and FAILED are set by the scenario buttons.
+enum ShipmentStatus {
+  REGISTERED
+  PICKED_UP
+  IN_TRANSIT
+  DELIVERED
+  DELAYED
+  FAILED
+}
+
+// Shared enums from the API Message Design
+enum TransportLeg {
+  SUPPLIER_TO_WAREHOUSE
+  WAREHOUSE_TO_PRINTZ
+  PRINTZ_TO_CUSTOMER
+  CUSTOMER_TO_WAREHOUSE
+}
+
+enum ReferenceType {
+  ORDER
+  RESTOCK_ORDER
+  RETURN
+}
+
+enum ProblemDimension {
+  QUANTITY
+  QUALITY
+  TIME
+}
+
+// Only the exception types DHL can cause (shared ExceptionType enum in the API Message Design)
+enum ExceptionType {
+  CUSTOMS_DELAY
+  VEHICLE_SHORTAGE
+  STAFF_UNAVAILABLE
+  LOST_PACKAGE
+  FAILED_DELIVERY
+  WRONG_ADDRESS
+}
+
+model Shipment {
+  shipmentId           String         @id @default(uuid()) @map("shipment_id")
+  trackingNumber       String         @unique @map("tracking_number")
+  // The transport.requested this shipment belongs to (ShipmentBase in the API Message Design).
+  // Not unique: a re-delivery keeps the request_id of the original shipment.
+  requestId            String         @map("request_id")
+  referenceType        ReferenceType  @map("reference_type")
+  referenceId          String         @map("reference_id")
+  leg                  TransportLeg
+  isRedelivery         Boolean        @default(false) @map("is_redelivery")
+  originAddress        String         @map("origin_address")
+  originCountry        String         @map("origin_country")
+  destinationAddress   String         @map("destination_address")
+  destinationCountry   String         @map("destination_country")
+  weightKg             Decimal        @map("weight_kg")
+  volumeCm3            Decimal        @map("volume_cm3")
+  status               ShipmentStatus @default(REGISTERED)
+  expectedDeliveryDate DateTime       @map("expected_delivery_date")
+  createdAt            DateTime       @default(now()) @map("created_at")
+
+  events ShipmentEvent[]
+
+  @@index([requestId])
+  @@index([referenceId])
+  @@map("shipment")
+}
+
+// One row per status change, so the full history of a shipment can be shown
+model ShipmentEvent {
+  eventId             String            @id @default(uuid()) @map("event_id")
+  shipmentId          String            @map("shipment_id")
+  // The status the shipment moved to
+  eventType           ShipmentStatus    @map("event_type")
+  // Only filled for DELAYED and FAILED, so shipment.delayed/failed can send the ExceptionInfo
+  exceptionType       ExceptionType?    @map("exception_type")
+  problemDimension    ProblemDimension? @map("problem_dimension")
+  reason              String?
+  revisedDeliveryDate DateTime?         @map("revised_delivery_date")
+  occurredAt          DateTime          @default(now()) @map("occurred_at")
+
+  shipment Shipment @relation(fields: [shipmentId], references: [shipmentId])
+
+  @@index([shipmentId])
+  @@map("shipment_event")
+}
+
+// Van capacity table for the van estimate (DHL-FR003). Filled by the seed_van_capacity migration.
+model VanCapacity {
+  vanType      String  @id @map("van_type")
+  maxWeightKg  Decimal @map("max_weight_kg")
+  maxVolumeCm3 Decimal @map("max_volume_cm3")
+
+  @@map("van_capacity")
+}
+
+// Same outbox as hk-export-service and warehouse-service, so events survive a RabbitMQ outage (DHL-FR012)
+model OutboxEvent {
+  eventId       String    @id @default(uuid()) @map("event_id")
+  eventType     String    @map("event_type")
+  correlationId String    @map("correlation_id")
+  payload       String
+  publishedAt   DateTime? @map("published_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@map("outbox_event")
+}
