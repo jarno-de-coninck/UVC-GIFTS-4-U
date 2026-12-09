@@ -63,7 +63,7 @@ describe('RestockOrderConsumer', () => {
     const order = await prisma.supplierRestockOrder.findUnique({
       where: { restockOrderId: 'b7d2c1e4-3a5f-4c6d-9e8f-1a2b3c4d5e6f' },
     });
-    expect(order).toMatchObject({ sku: 'MUG-001', quantityOrdered: 50, quantityDispatched: 0, status: 'CONFIRMED' });
+    expect(order).toMatchObject({ sku: 'MUG-WHT-330ML-001', quantityOrdered: 50, quantityDispatched: 0, status: 'CONFIRMED' });
   });
 
   it('saves an AUTOMATIC and a MANUAL restock order the same way', async () => {
@@ -72,8 +72,8 @@ describe('RestockOrderConsumer', () => {
 
     const orders = await prisma.supplierRestockOrder.findMany({ orderBy: { restockOrderId: 'asc' } });
     expect(orders.map(({ status, sku, quantityOrdered }) => ({ status, sku, quantityOrdered }))).toEqual([
-      { status: 'CONFIRMED', sku: 'MUG-001', quantityOrdered: 50 },
-      { status: 'CONFIRMED', sku: 'MUG-001', quantityOrdered: 50 },
+      { status: 'CONFIRMED', sku: 'MUG-WHT-330ML-001', quantityOrdered: 50 },
+      { status: 'CONFIRMED', sku: 'MUG-WHT-330ML-001', quantityOrdered: 50 },
     ]);
   });
 
@@ -128,7 +128,7 @@ describe('RestockOrderConsumer outbox', () => {
       causation_id: EVENT_ID,
       data: {
         restock_order_id: ORDER_ID,
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         quantity_ordered: 50,
         expected_delivery_date: order.expectedDeliveryDate.toISOString(),
       },

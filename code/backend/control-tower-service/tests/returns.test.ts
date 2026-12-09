@@ -1,0 +1,86 @@
+/**
+ * Integration tests for Epic D: return events.
+ *
+ * Runs against a real SQLite database in `data/test-returns.sqlite`.
+ *
+ * @module tests/returns
+ */
+import { describe, it, expect, beforeEach, afterAll, jest } from '@jest/globals';
+import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
+import { envelope, orderReceived, OCCURRED_AT, ORDER_ID } from './helpers/events.js';
+
+createTestDatabase('test-returns');
+
+// Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
+const { prisma } = await import('../src/lib/prisma.js');
+const { handleEvent } = await import('../src/handleEvent.js');
+
+const RETURN_ID = '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e';
+
+/** The data of a return.requested event as described in products/api-message-design.md, for one product of the test order. */
+const returnRequested = {
+  return_id: RETURN_ID,
+  order_id: ORDER_ID,
+  order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e',
+  sku: 'TSH-BLK-L-001',
+  quantity: 1,
+  reason: 'WRONG_PRINT',
+};
+
+beforeEach(async () => {
+  await clearOrders(prisma);
+  await handleEvent(envelope('order.received', orderReceived));
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
+/** Tests for US-CT-11: every return event is saved on the return of its order. */
+describe('US-CT-11 register return events', () => {
+  it('AC1: return.requested saves the return on the order with step REQUESTED and the reason', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    expect(await prisma.orderReturn.findMany()).toEqual([
+      {
+        returnId: RETURN_ID,
+        orderId: ORDER_ID,
+        step: 'REQUESTED',
+        reason: 'WRONG_PRINT',
+        requestedAt: new Date(OCCURRED_AT),
+      },
+    ]);
+  });
+
+  it('AC1: return.requested keeps the happy flow status of the order', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    expect(await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } })).toMatchObject({
+      currentStatus: 'ORDER_RECEIVED',
+    });
+  });
+
+  it('a return.requested that arrives again changes nothing', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+    // A later AC moves the step forward; a repeated request must not move it back
+    await prisma.orderReturn.update({ where: { returnId: RETURN_ID }, data: { step: 'ASSESSED' } });
+
+    await handleEvent(envelope('return.requested', { ...returnRequested, reason: 'DAMAGED' }, 'WEBSHOP'));
+
+    expect(await prisma.orderReturn.findMany()).toEqual([
+      expect.objectContaining({ returnId: RETURN_ID, step: 'ASSESSED', reason: 'WRONG_PRINT' }),
+    ]);
+  });
+
+  it('a return for an unknown order saves no return, logs a warning and still logs the event', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+    await handleEvent(envelope('return.requested', { ...returnRequested, order_id: unknownOrderId }, 'WEBSHOP', unknownOrderId));
+
+    expect(await prisma.orderReturn.count()).toBe(0);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(unknownOrderId));
+    expect(await prisma.orderEvent.count({ where: { eventType: 'return.requested' } })).toBe(1);
+    warn.mockRestore();
+  });
+});

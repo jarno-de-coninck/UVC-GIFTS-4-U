@@ -187,7 +187,7 @@ describe('OutboxRelay with RestockOrderConsumer', () => {
       producer: 'HK_EXPORT',
       correlation_id: ordered.data.restock_order_id,
       causation_id: ordered.event_id,
-      data: { restock_order_id: ordered.data.restock_order_id, sku: 'MUG-001', quantity_ordered: 50 },
+      data: { restock_order_id: ordered.data.restock_order_id, sku: 'MUG-WHT-330ML-001', quantity_ordered: 50 },
     });
     expect(await unpublished()).toBe(0);
   });
