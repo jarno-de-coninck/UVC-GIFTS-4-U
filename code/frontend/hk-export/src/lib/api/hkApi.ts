@@ -1,3 +1,5 @@
+import type { RestockOrder } from '../types.js';
+
 /** Gateway prefix of hk-export-service (products/api-specification.md). */
 export const DEFAULT_HK_API_BASE = '/api/hk-export';
 
@@ -7,4 +9,15 @@ export const DEFAULT_HK_API_BASE = '/api/hk-export';
 export function getHkApiBase(configuredBase?: string): string {
   const raw = configuredBase ?? import.meta.env.VITE_HK_API_URL ?? DEFAULT_HK_API_BASE;
   return raw.replace(/\/+$/, '');
+}
+
+/**
+ * The first page of restock orders, newest first (`GET /restock-orders`).
+ *
+ * @throws When the API answers with an error status or cannot be reached.
+ */
+export async function fetchRestockOrders(base = getHkApiBase()): Promise<RestockOrder[]> {
+  const res = await fetch(`${base}/restock-orders`);
+  if (!res.ok) throw new Error(`Could not load the restock orders (${res.status})`);
+  return (await res.json()).data;
 }
