@@ -20,12 +20,12 @@ const UNKNOWN_ID = '99999999-9999-4999-8999-999999999999';
 let prisma: PrismaClient;
 let app: express.Express;
 
-/** Saves a confirmed restock order of 50 × MUG-001 created at `createdAt`. */
+/** Saves a confirmed restock order of 50 × MUG-WHT-330ML-001 created at `createdAt`. */
 const addOrder = (restockOrderId: string, createdAt: string) =>
   prisma.supplierRestockOrder.create({
     data: {
       restockOrderId,
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       quantityOrdered: 50,
       createdAt: new Date(createdAt),
       expectedDeliveryDate: new Date('2026-12-16T10:00:00Z'),
@@ -58,7 +58,7 @@ describe('GET /restock-orders', () => {
     expect(res.body.data).toEqual([
       {
         restock_order_id: OLDER_ID,
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         quantity_ordered: 50,
         quantity_dispatched: 0,
         status: 'CONFIRMED',
@@ -125,7 +125,7 @@ describe('GET /restock-orders/:restockOrderId', () => {
     const res = await request(app).get(`/restock-orders/${OLDER_ID}`);
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ restock_order_id: OLDER_ID, sku: 'MUG-001', status: 'CONFIRMED' });
+    expect(res.body).toMatchObject({ restock_order_id: OLDER_ID, sku: 'MUG-WHT-330ML-001', status: 'CONFIRMED' });
     expect(res.body.exceptions).toEqual([
       {
         exception_id: '33333333-3333-4333-8333-333333333333',
