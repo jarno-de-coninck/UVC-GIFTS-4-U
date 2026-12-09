@@ -68,6 +68,7 @@ export const handlers: Record<string, Handler> = {
   // The Control Tower has no "picked up" status: once DHL has the parcel, it is on its way (products/api-message-design.md)
   'shipment.picked_up': customerLegOnly(setStatus('IN_TRANSIT')),
   'shipment.in_transit': customerLegOnly(setStatus('IN_TRANSIT')),
+  'shipment.delivered': customerLegOnly(setStatus('DELIVERED')),
   // Problem events add an exception to the order and keep its status
   'stock.out_of_stock': handleException,
   'print.delayed': handleException,

@@ -34,7 +34,7 @@ describe('happy flow', () => {
   it('AC3: the statuses are declared in happy flow order, which setStatus relies on', () => {
     // The status table of products/api-message-design.md. A status added in the wrong place in schema.prisma fails here
     expect(Object.values(OrderStatus)).toEqual([
-      'ORDER_RECEIVED', 'STOCK_RESERVED', 'SENT_TO_PRINT', 'PRINTING', 'READY_TO_SHIP', 'IN_TRANSIT',
+      'ORDER_RECEIVED', 'STOCK_RESERVED', 'SENT_TO_PRINT', 'PRINTING', 'READY_TO_SHIP', 'IN_TRANSIT', 'DELIVERED',
     ]);
   });
 
