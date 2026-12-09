@@ -161,6 +161,41 @@ describe('GET /orders', () => {
     expect(res.body.data).toEqual([expect.objectContaining({ open_exceptions: [] })]);
   });
 
+  it('US-CT-17 AC2: returns the revised delivery date of a delay next to the promised date', async () => {
+    await handleEvent(
+      envelope(
+        'print.delayed',
+        {
+          print_job_id: '4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09',
+          order_id: ORDER_ID,
+          is_reprint: false,
+          ...exceptionInfo('MACHINE_BREAKDOWN', 'TIME', '2026-12-03T12:00:00Z'),
+        },
+        'PRINTZ',
+      ),
+    );
+
+    const res = await request(app).get('/orders');
+
+    // The new ready date + 2 days of DHL transit; the promised date stays as it was
+    expect(res.body.data).toEqual([
+      expect.objectContaining({
+        promised_delivery_date: '2026-12-02T17:00:00.000Z',
+        open_exceptions: [expect.objectContaining({ exception_type: 'MACHINE_BREAKDOWN', revised_delivery_date: '2026-12-05T12:00:00.000Z' })],
+      }),
+    ]);
+  });
+
+  it('US-CT-17 AC2: returns no revised delivery date for an exception that is not a delay', async () => {
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ open_exceptions: [expect.objectContaining({ exception_type: 'LOST_PACKAGE', revised_delivery_date: null })] }),
+    ]);
+  });
+
   it('returns the first page of 25 orders when no page is asked for', async () => {
     const res = await request(app).get('/orders');
 

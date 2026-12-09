@@ -10,6 +10,8 @@ export interface OrderException {
   exception_id: string;
   /** ExceptionType from products/api-message-design.md, for example `LOST_PACKAGE` */
   exception_type: ExceptionType;
+  /** ISO 8601 timestamp of the new expected delivery date of a delay; null for other exceptions */
+  revised_delivery_date: string | null;
 }
 
 /** The TrackedOrder resource. More fields are added per acceptance criterion. */

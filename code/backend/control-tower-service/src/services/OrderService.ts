@@ -35,6 +35,7 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
   open_exceptions: order.exceptions.map((exception) => ({
     exception_id: exception.exceptionId,
     exception_type: exception.exceptionType,
+    revised_delivery_date: exception.revisedDeliveryDate?.toISOString() ?? null,
   })),
 });
 
