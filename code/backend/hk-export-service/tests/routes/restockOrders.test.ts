@@ -172,12 +172,16 @@ describe('POST /restock-orders/:restockOrderId/dispatch', () => {
     expect(res.body.dispatched_at).toEqual(expect.any(String));
   });
 
-  it('writes a restock.dispatched to the outbox', async () => {
+  it('writes a restock.dispatched and a transport.requested to the outbox', async () => {
     await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
 
     await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 50 });
 
-    expect(await prisma.outboxEvent.findMany()).toEqual([expect.objectContaining({ eventType: 'restock.dispatched', correlationId: OLDER_ID })]);
+    const rows = await prisma.outboxEvent.findMany({ orderBy: { eventType: 'asc' } });
+    expect(rows).toEqual([
+      expect.objectContaining({ eventType: 'restock.dispatched', correlationId: OLDER_ID }),
+      expect.objectContaining({ eventType: 'transport.requested', correlationId: OLDER_ID }),
+    ]);
   });
 
   it('returns 404 NOT_FOUND for an unknown restock order', async () => {
