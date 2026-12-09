@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeAll, beforeEach, afterAll, jest } from '@jest/globals';
 import { createTestDatabase } from '../helpers/testDatabase.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
-import { PriorityTier, ReservationStatus } from '../../src/generated/prisma/client.js';
+import {
+  PriorityTier,
+  ReservationStatus,
+  RestockStatus,
+  RestockTrigger,
+} from '../../src/generated/prisma/client.js';
 import { EventPublisher, type MessageSender } from '../../src/messaging/EventPublisher.js';
 import { OutboxRelay } from '../../src/messaging/OutboxRelay.js';
 import type { OrderReceivedEvent } from '../../src/messaging/incomingSchemas.js';
@@ -47,6 +52,7 @@ describe('reservationService', () => {
 
   beforeEach(async () => {
     await prisma.outboxEvent.deleteMany();
+    await prisma.restockOrder.deleteMany();
     await prisma.stockReservation.deleteMany();
     await prisma.seasonalThreshold.deleteMany();
     await prisma.inventoryItem.deleteMany();
@@ -122,22 +128,80 @@ describe('reservationService', () => {
     expect(result.event.data.items).toHaveLength(3);
   });
 
-  it('creates no reservations or outbox events when any SKU lacks enough stock', async () => {
+  it('US-WH-07 AC1 & AC2: creates no reservations and publishes one stock.out_of_stock event per short SKU', async () => {
+    const openRestockId = randomUUID();
+    await prisma.restockOrder.create({
+      data: {
+        restockOrderId: openRestockId,
+        sku: 'STF-001',
+        quantityOrdered: 150,
+        triggerType: RestockTrigger.AUTOMATIC,
+        status: RestockStatus.ORDERED,
+      },
+    });
+    // Received restock order should not be linked as open
+    await prisma.restockOrder.create({
+      data: {
+        restockOrderId: randomUUID(),
+        sku: 'MUG-001',
+        quantityOrdered: 100,
+        quantityReceived: 100,
+        triggerType: RestockTrigger.AUTOMATIC,
+        status: RestockStatus.RECEIVED,
+      },
+    });
+
+    const sender: MessageSender = { send: jest.fn(async () => {}) };
+    const relay = new OutboxRelay(prisma, new EventPublisher(sender));
     const event = makeOrderReceived([
-      { sku: 'MUG-001', quantity: 5 },
+      { sku: 'MUG-001', quantity: 500 },
       { sku: 'STF-001', quantity: 999 },
+      { sku: 'TSH-001', quantity: 5 },
     ]);
 
     const result = await reserveOrder(event, prisma);
 
     expect(result.status).toBe('INSUFFICIENT_STOCK');
-    if (result.status === 'INSUFFICIENT_STOCK') {
-      expect(result.shortages).toEqual([
-        { sku: 'STF-001', quantity_requested: 999, quantity_available: 120 },
-      ]);
-    }
+    if (result.status !== 'INSUFFICIENT_STOCK') return;
+
+    expect(result.shortages).toEqual([
+      { sku: 'MUG-001', quantity_requested: 500, quantity_available: 200 },
+      { sku: 'STF-001', quantity_requested: 999, quantity_available: 120 },
+    ]);
+    expect(result.events).toHaveLength(2);
+    expect(result.events[0].data).toMatchObject({
+      order_id: event.data.order_id,
+      sku: 'MUG-001',
+      quantity_requested: 500,
+      quantity_available: 200,
+      exception: {
+        exception_type: 'OUT_OF_STOCK',
+        problem_dimension: 'QUANTITY',
+      },
+    });
+    expect(result.events[0].data.restock_order_id).toBeUndefined();
+    expect(result.events[1].data.restock_order_id).toBe(openRestockId);
+
+    // No reservations were saved for any SKU, including TSH-001 which had enough stock
     expect(await prisma.stockReservation.count()).toBe(0);
-    expect(await prisma.outboxEvent.count()).toBe(0);
+
+    // OutboxRelay validates and publishes both stock.out_of_stock events to gifts4u.events
+    expect(await relay.runOnce()).toBe(2);
+    expect(sender.send).toHaveBeenCalledWith(
+      EXCHANGE,
+      RoutingKey.STOCK_OUT_OF_STOCK,
+      result.events[0],
+    );
+    expect(sender.send).toHaveBeenCalledWith(
+      EXCHANGE,
+      RoutingKey.STOCK_OUT_OF_STOCK,
+      result.events[1],
+    );
+
+    // Duplicate redelivery of the same order.received does not enqueue duplicate out-of-stock events
+    const duplicate = await reserveOrder(event, prisma);
+    expect(duplicate.status).toBe('DUPLICATE');
+    expect(await prisma.outboxEvent.count()).toBe(2);
   });
 
   it('skips duplicate order.received events for the same order_id', async () => {
