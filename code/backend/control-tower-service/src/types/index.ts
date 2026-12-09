@@ -45,6 +45,8 @@ export interface OrderEvent {
   event_id: string;
   /** The event type of the message, for example `print.started` */
   event_type: string;
+  /** ISO 8601 timestamp of when it happened at the partner, not when the Control Tower received it */
+  occurred_at: string;
 }
 
 /** Which page of a list is asked for. */
