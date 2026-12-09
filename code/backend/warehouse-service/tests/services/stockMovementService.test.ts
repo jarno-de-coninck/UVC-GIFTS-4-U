@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase } from '../helpers/testDatabase.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
-import { MovementType } from '../../src/generated/prisma/client.js';
+import { MovementType, ReservationStatus } from '../../src/generated/prisma/client.js';
 import { NotFoundError, ValidationError } from '../../src/lib/errors.js';
 
 describe('stockMovementService', () => {
@@ -62,8 +62,18 @@ describe('stockMovementService', () => {
     expect(after.quantityOnHand).toBe(before.quantityOnHand + 75);
   });
 
-  it('AC2: decreases stock and saves a movement when reserved blanks are shipped to PRINTZ', async () => {
+  it('AC2: decreases stock, marks active reservation dispatched, and saves a movement when blanks ship to PRINTZ', async () => {
     const before = await prisma.inventoryItem.findUniqueOrThrow({ where: { sku: 'TSH-001' } });
+    await prisma.stockReservation.create({
+      data: {
+        reservationId: '11111111-1111-4111-8111-111111111111',
+        orderId: 'order-123',
+        sku: 'TSH-001',
+        quantity: 25,
+        priorityTier: 'B2B',
+        status: ReservationStatus.ACTIVE,
+      },
+    });
 
     const result = await recordBlanksShipped(
       {
@@ -84,6 +94,16 @@ describe('stockMovementService', () => {
       reference_id: 'order-123',
       reason: 'Shipped to PRINTZ (order-123)',
     });
+
+    const reservation = await prisma.stockReservation.findUniqueOrThrow({
+      where: { reservationId: '11111111-1111-4111-8111-111111111111' },
+    });
+    expect(reservation.status).toBe(ReservationStatus.DISPATCHED);
+
+    const { getInventoryBySku } = await import('../../src/services/inventoryService.js');
+    const inventory = await getInventoryBySku('TSH-001');
+    expect(inventory.quantity_reserved).toBe(0);
+    expect(inventory.quantity_available).toBe(before.quantityOnHand - 25);
   });
 
   it('AC3: increases stock and saves a movement when a returned product is registered', async () => {

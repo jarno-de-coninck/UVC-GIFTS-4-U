@@ -1,4 +1,9 @@
-import { MovementType, type PrismaClient } from '../generated/prisma/client.js';
+import {
+  MovementType,
+  ReservationStatus,
+  type Prisma,
+  type PrismaClient,
+} from '../generated/prisma/client.js';
 import { prisma } from '../lib/prisma.js';
 import { NotFoundError, ValidationError } from '../lib/errors.js';
 import type { PaginationParams } from '../lib/pagination.js';
@@ -73,6 +78,59 @@ function assertPositiveInteger(quantity: number, label: string): void {
   }
 }
 
+async function applyStockMovementInTx(
+  tx: Prisma.TransactionClient,
+  input: ApplyStockMovementInput,
+): Promise<ApplyStockMovementResult> {
+  const existing = await tx.stockMovement.findUnique({
+    where: { idempotencyKey: input.idempotencyKey },
+  });
+
+  if (existing) {
+    const currentItem = await tx.inventoryItem.findUniqueOrThrow({
+      where: { sku: existing.sku },
+      select: { quantityOnHand: true },
+    });
+
+    return {
+      applied: false,
+      movement: toMovementDto(existing),
+      quantity_on_hand: currentItem.quantityOnHand,
+    };
+  }
+
+  const item = await tx.inventoryItem.findUnique({
+    where: { sku: input.sku },
+    select: { sku: true, quantityOnHand: true },
+  });
+
+  if (!item) {
+    throw new NotFoundError(`Inventory item '${input.sku}' not found.`);
+  }
+
+  const updatedItem = await tx.inventoryItem.update({
+    where: { sku: input.sku },
+    data: { quantityOnHand: { increment: input.quantityDelta } },
+    select: { quantityOnHand: true },
+  });
+
+  const movement = await tx.stockMovement.create({
+    data: {
+      sku: input.sku,
+      movementType: input.movementType,
+      quantityDelta: input.quantityDelta,
+      referenceId: input.referenceId,
+      idempotencyKey: input.idempotencyKey,
+    },
+  });
+
+  return {
+    applied: true,
+    movement: toMovementDto(movement),
+    quantity_on_hand: updatedItem.quantityOnHand,
+  };
+}
+
 export async function applyStockMovement(
   input: ApplyStockMovementInput,
   db: PrismaClient = prisma,
@@ -81,55 +139,7 @@ export async function applyStockMovement(
     throw new ValidationError('quantityDelta must be a non-zero integer.');
   }
 
-  return db.$transaction(async (tx) => {
-    const existing = await tx.stockMovement.findUnique({
-      where: { idempotencyKey: input.idempotencyKey },
-    });
-
-    if (existing) {
-      const currentItem = await tx.inventoryItem.findUniqueOrThrow({
-        where: { sku: existing.sku },
-        select: { quantityOnHand: true },
-      });
-
-      return {
-        applied: false,
-        movement: toMovementDto(existing),
-        quantity_on_hand: currentItem.quantityOnHand,
-      };
-    }
-
-    const item = await tx.inventoryItem.findUnique({
-      where: { sku: input.sku },
-      select: { sku: true, quantityOnHand: true },
-    });
-
-    if (!item) {
-      throw new NotFoundError(`Inventory item '${input.sku}' not found.`);
-    }
-
-    const updatedItem = await tx.inventoryItem.update({
-      where: { sku: input.sku },
-      data: { quantityOnHand: { increment: input.quantityDelta } },
-      select: { quantityOnHand: true },
-    });
-
-    const movement = await tx.stockMovement.create({
-      data: {
-        sku: input.sku,
-        movementType: input.movementType,
-        quantityDelta: input.quantityDelta,
-        referenceId: input.referenceId,
-        idempotencyKey: input.idempotencyKey,
-      },
-    });
-
-    return {
-      applied: true,
-      movement: toMovementDto(movement),
-      quantity_on_hand: updatedItem.quantityOnHand,
-    };
-  });
+  return db.$transaction((tx) => applyStockMovementInTx(tx, input));
 }
 
 export function recordRestockDelivery(
@@ -154,16 +164,28 @@ export function recordBlanksShipped(
   db: PrismaClient = prisma,
 ): Promise<ApplyStockMovementResult> {
   assertPositiveInteger(params.quantity, 'quantity');
-  return applyStockMovement(
-    {
+  return db.$transaction(async (tx) => {
+    const result = await applyStockMovementInTx(tx, {
       sku: params.sku,
       movementType: MovementType.ORDER_RESERVATION,
       quantityDelta: -params.quantity,
       referenceId: params.orderId,
       idempotencyKey: params.idempotencyKey,
-    },
-    db,
-  );
+    });
+
+    if (result.applied) {
+      await tx.stockReservation.updateMany({
+        where: {
+          orderId: params.orderId,
+          sku: params.sku,
+          status: ReservationStatus.ACTIVE,
+        },
+        data: { status: ReservationStatus.DISPATCHED },
+      });
+    }
+
+    return result;
+  });
 }
 
 export function recordReturnReceipt(
