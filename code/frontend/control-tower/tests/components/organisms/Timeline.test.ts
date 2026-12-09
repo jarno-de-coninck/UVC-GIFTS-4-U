@@ -41,6 +41,16 @@ describe('Timeline', () => {
     expect(screen.getByRole('listitem')).toHaveTextContent('order.gift_wrapped');
   });
 
+  it('AC3: shows the date and time of every event, in Amsterdam time like the overview', () => {
+    // 09:00 UTC is 10:00 in Amsterdam in winter
+    render(Timeline, { props: { events: [orderEvent({ event_type: 'print.started', occurred_at: '2026-11-27T09:00:00.000Z' })] } });
+
+    const time = screen.getByText('27 Nov, 10:00');
+    expect(time).toBeInTheDocument();
+    // The exact time stays readable for screen readers and the browser
+    expect(time).toHaveAttribute('datetime', '2026-11-27T09:00:00.000Z');
+  });
+
   it('shows "No events received yet" for an order without events', () => {
     render(Timeline, { props: { events: [] } });
 
