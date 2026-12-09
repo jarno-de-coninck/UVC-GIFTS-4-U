@@ -5,7 +5,7 @@ import {
   type PrismaClient,
 } from '../generated/prisma/client.js';
 import { prisma } from '../lib/prisma.js';
-import { NotFoundError, ValidationError } from '../lib/errors.js';
+import { BusinessRuleError, NotFoundError, ValidationError } from '../lib/errors.js';
 import type { PaginationParams } from '../lib/pagination.js';
 
 export interface StockMovementDto {
@@ -106,6 +106,12 @@ async function applyStockMovementInTx(
 
   if (!item) {
     throw new NotFoundError(`Inventory item '${input.sku}' not found.`);
+  }
+
+  if (item.quantityOnHand + input.quantityDelta < 0) {
+    const reason = `Refused stock movement for '${input.sku}' (${input.movementType}, delta ${input.quantityDelta}): only ${item.quantityOnHand} on hand (ref ${input.referenceId}).`;
+    console.warn(reason);
+    throw new BusinessRuleError(reason);
   }
 
   const updatedItem = await tx.inventoryItem.update({

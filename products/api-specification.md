@@ -165,6 +165,7 @@ The gateway forwards every request to the right service and checks the login tok
 |---|---|---|---|---|
 | GET | `/inventory` | Stock and reorder point per SKU | 200 InventoryItem[] | Must Have |
 | GET | `/inventory/{sku}` | One SKU | 200 InventoryItem | Must Have |
+| GET | `/inventory/{sku}/movements` | Stock movement history of one SKU | 200 StockMovement[] | Must Have |
 | PATCH | `/inventory/{sku}` | Change reorder point, batch size or minimum store stock | 200 InventoryItem | Should Have |
 | GET | `/seasonal-thresholds` | All seasonal minimum stock levels | 200 SeasonalThreshold[] | Should Have |
 | POST | `/seasonal-thresholds` | Add a seasonal minimum stock level | 201 SeasonalThreshold | Should Have |
@@ -181,6 +182,7 @@ The stock itself can't be changed through the API. It only changes through messa
 | InventoryItem | `INVENTORY_ITEM` | Adds `quantity_reserved`, `quantity_available`, `reorder_point` (the active one, including a seasonal threshold) and `is_below_reorder_point` |
 | SeasonalThreshold | `SEASONAL_THRESHOLD` | |
 | RestockOrder | `RESTOCK_ORDER` | |
+| StockMovement | `STOCK_MOVEMENT` | Adds `reason` |
 
 ### Request bodies
 

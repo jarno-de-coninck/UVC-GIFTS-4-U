@@ -1,5 +1,5 @@
 import type { ErrorRequestHandler } from 'express';
-import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
+import { BusinessRuleError, ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
 
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof ValidationError) {
@@ -12,6 +12,10 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   }
   if (err instanceof ConflictError) {
     res.status(409).json({ error: { code: 'CONFLICT', message: err.message } });
+    return;
+  }
+  if (err instanceof BusinessRuleError) {
+    res.status(422).json({ error: { code: 'BUSINESS_RULE_VIOLATED', message: err.message } });
     return;
   }
   console.error(err);

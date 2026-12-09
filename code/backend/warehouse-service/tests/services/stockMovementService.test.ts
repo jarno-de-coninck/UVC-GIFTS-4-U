@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from '@jest/globals';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, jest } from '@jest/globals';
 import { createTestDatabase } from '../helpers/testDatabase.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { MovementType, ReservationStatus } from '../../src/generated/prisma/client.js';
-import { NotFoundError, ValidationError } from '../../src/lib/errors.js';
+import { BusinessRuleError, NotFoundError, ValidationError } from '../../src/lib/errors.js';
 
 describe('stockMovementService', () => {
   let prisma: PrismaClient;
@@ -204,5 +204,26 @@ describe('stockMovementService', () => {
         prisma,
       ),
     ).toThrow(ValidationError);
+  });
+
+  it('refuses movements that would make stock negative, keeps stock unchanged, and logs the reason', async () => {
+    await prisma.inventoryItem.update({
+      where: { sku: 'MUG-001' },
+      data: { quantityOnHand: 2 },
+    });
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(
+      recordBlanksShipped(
+        { sku: 'MUG-001', quantity: 3, orderId: 'ord-neg', idempotencyKey: 'k-neg' },
+        prisma,
+      ),
+    ).rejects.toThrow(BusinessRuleError);
+
+    const after = await prisma.inventoryItem.findUniqueOrThrow({ where: { sku: 'MUG-001' } });
+    expect(after.quantityOnHand).toBe(2);
+    expect(await prisma.stockMovement.count({ where: { sku: 'MUG-001' } })).toBe(0);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('MUG-001'));
+    warnSpy.mockRestore();
   });
 });
