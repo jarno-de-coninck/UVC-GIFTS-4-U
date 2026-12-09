@@ -4,6 +4,7 @@
  * @module services/OrderService
  */
 import { prisma } from '../lib/prisma.js';
+import { NotFoundError } from '../lib/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Page, Pagination, TrackedOrder } from '../types/index.js';
 
@@ -42,5 +43,17 @@ export class OrderService {
       prisma.trackedOrder.count(),
     ]);
     return { data: orders.map(toTrackedOrder), page, page_size: pageSize, total };
+  }
+
+  /**
+   * One order for its detail page, also when it is delivered.
+   *
+   * @param orderId - The id of the order.
+   * @throws {NotFoundError} When the Control Tower doesn't know the order.
+   */
+  async getOrder(orderId: string): Promise<TrackedOrder> {
+    const order = await prisma.trackedOrder.findUnique({ where: { orderId }, include });
+    if (!order) throw new NotFoundError(`Order ${orderId} not found.`);
+    return toTrackedOrder(order);
   }
 }

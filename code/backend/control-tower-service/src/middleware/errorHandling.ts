@@ -6,12 +6,16 @@
  * @module middleware/errorHandling
  */
 import type { ErrorRequestHandler } from 'express';
-import { ValidationError } from '../lib/errors.js';
+import { NotFoundError, ValidationError } from '../lib/errors.js';
 
 /** Last middleware of the app: answers every error that a route threw. */
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof ValidationError) {
     res.status(400).json({ error: { code: 'VALIDATION_FAILED', message: err.message } });
+    return;
+  }
+  if (err instanceof NotFoundError) {
+    res.status(404).json({ error: { code: 'NOT_FOUND', message: err.message } });
     return;
   }
   // Unexpected: log the details, but don't show them to the caller
