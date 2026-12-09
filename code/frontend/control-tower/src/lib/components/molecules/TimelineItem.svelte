@@ -1,9 +1,10 @@
 <script lang="ts">
   import Icon from '../atoms/Icon.svelte';
   import { eventLabel } from '#lib/events.js';
+  import { formatDateTime } from '#lib/format.js';
   import type { OrderEvent } from '#lib/types.js';
 
-  /** One event in the timeline of an order, with its readable event type. `first` marks where the timeline starts. */
+  /** One event in the timeline of an order, with its readable event type and time. `first` marks where the timeline starts. */
   let { event, first = false }: { event: OrderEvent; first?: boolean } = $props();
 </script>
 
@@ -16,6 +17,10 @@
   <span class="grid size-8 shrink-0 place-items-center rounded-full border-2 border-ink bg-blue text-ink [&_.material-icons]:text-[18px]">
     <Icon name="check" />
   </span>
-  <span>{eventLabel(event.event_type)}</span>
+  <!-- The time under the label, small and grey like the SKU under a product in the stock card -->
+  <div>
+    <div>{eventLabel(event.event_type)}</div>
+    <time class="block text-sm opacity-70" datetime={event.occurred_at}>{formatDateTime(event.occurred_at)}</time>
+  </div>
   {#if first}<span class="text-xs font-semibold tracking-wide uppercase">Start</span>{/if}
 </li>
