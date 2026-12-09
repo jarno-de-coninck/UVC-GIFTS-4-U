@@ -8,9 +8,10 @@
   let { event, first = false }: { event: OrderEvent; first?: boolean } = $props();
 </script>
 
-<!-- The line down to the next event: a blue line from under the circle, none after the last event -->
+<!-- The line down to the next event: a blue line from under the circle, none after the last event.
+     items-start: every circle sits at the top of its row, so the line from the row above runs straight into it -->
 <li
-  class="relative flex items-center gap-3 pb-4 before:absolute before:top-8 before:bottom-0 before:left-[14px] before:w-1 before:bg-blue last:pb-0 last:before:hidden"
+  class="relative flex items-start gap-3 pb-4 before:absolute before:top-8 before:bottom-0 before:left-[14px] before:w-1 before:bg-blue last:pb-0 last:before:hidden"
 >
   <!-- Blue with an ink border and icon, like the blue badges of the styleguide.
        Magenta stays free for exceptions, yellow for priority and warnings -->
@@ -22,5 +23,6 @@
     <div>{eventLabel(event.event_type)}</div>
     <time class="block text-sm opacity-70" datetime={event.occurred_at}>{formatDateTime(event.occurred_at)}</time>
   </div>
-  {#if first}<span class="text-xs font-semibold tracking-wide uppercase">Start</span>{/if}
+  <!-- Top right of the row, where later markers of an event (exception, return) line up too -->
+  {#if first}<span class="mt-1 ml-auto text-xs font-semibold tracking-wide uppercase">Start</span>{/if}
 </li>
