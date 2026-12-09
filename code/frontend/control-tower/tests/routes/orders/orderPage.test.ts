@@ -11,11 +11,16 @@ import Page from '../../../src/routes/orders/[orderId]/+page.svelte';
 import { fetchOrder, fetchOrderEvents } from '../../../src/lib/api.js';
 import { order, orderEvent } from '../../helpers/testData.js';
 
+/** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
+const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
+
 vi.mock('../../../src/lib/api.js', () => ({
   fetchOrder: vi.fn(),
   fetchOrderEvents: vi.fn().mockResolvedValue([]),
-  // No live updates in these tests: a stream that never sends anything
-  subscribeToOrders: vi.fn(() => () => {})
+  subscribeToOrders: vi.fn((onChange: () => void) => {
+    live.sendUpdate = onChange;
+    return live.close;
+  })
 }));
 
 /** Tests for US-CT-21: the detail page of one order. */
@@ -47,6 +52,30 @@ describe('order detail page', () => {
     render(Page, { props: { data: { orderId: '1' } } });
 
     expect(await screen.findByRole('heading', { name: 'G4U-1' })).toBeInTheDocument();
+  });
+
+  it('US-CT-21 AC6: adds a new event to the timeline after a live update, without a reload', async () => {
+    const received = orderEvent({ event_id: '1', event_type: 'order.received' });
+    vi.mocked(fetchOrder).mockResolvedValue(order({ order_id: '1' }));
+    vi.mocked(fetchOrderEvents)
+      .mockResolvedValueOnce([received])
+      .mockResolvedValueOnce([received, orderEvent({ event_id: '2', event_type: 'print.started' })]);
+    render(Page, { props: { data: { orderId: '1' } } });
+    await screen.findByText('Order received');
+
+    live.sendUpdate();
+
+    expect(await screen.findByText('Printing started')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('US-CT-21 AC6: closes the live stream when the page is left', () => {
+    vi.mocked(fetchOrder).mockResolvedValue(order());
+    const { unmount } = render(Page, { props: { data: { orderId: '1' } } });
+
+    unmount();
+
+    expect(live.close).toHaveBeenCalled();
   });
 
   it('links back to the overview', () => {
