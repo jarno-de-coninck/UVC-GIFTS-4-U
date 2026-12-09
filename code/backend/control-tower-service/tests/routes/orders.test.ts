@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
 import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
-import { envelope, OCCURRED_AT } from '../helpers/events.js';
+import { envelope, exceptionInfo, OCCURRED_AT, ORDER_ID } from '../helpers/events.js';
 import type { OrderReceived } from '../../src/events.js';
 
 createTestDatabase('test-orders-api');
@@ -120,6 +120,26 @@ describe('GET /orders', () => {
     expect(res.body.data).toEqual([
       expect.objectContaining({ order_number: 'G4U-2026-000123', responsible_partner: 'WAREHOUSE' }),
     ]);
+  });
+
+  it('US-CT-09 AC1: returns the open exceptions of every order', async () => {
+    // The order from beforeEach; LOST_PACKAGE is a quantity problem (products/api-message-design.md)
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ open_exceptions: [expect.objectContaining({ exception_type: 'LOST_PACKAGE' })] }),
+    ]);
+  });
+
+  it('US-CT-09 AC1: leaves out resolved exceptions', async () => {
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+    await prisma.orderException.updateMany({ data: { followUpStatus: 'RESOLVED' } });
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([expect.objectContaining({ open_exceptions: [] })]);
   });
 
   it('returns the first page of 25 orders when no page is asked for', async () => {
