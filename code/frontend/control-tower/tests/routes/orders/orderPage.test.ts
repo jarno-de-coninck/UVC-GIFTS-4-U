@@ -1,7 +1,7 @@
 /**
  * Component test for the order detail page.
  *
- * `fetchOrder` and `fetchOrderEvents` are mocked, so the test doesn't need the API gateway.
+ * `fetchOrder`, `fetchOrderEvents` and `subscribeToOrders` are mocked, so the test doesn't need the API gateway.
  *
  * @module tests/routes/orders/orderPage
  */
@@ -11,7 +11,12 @@ import Page from '../../../src/routes/orders/[orderId]/+page.svelte';
 import { fetchOrder, fetchOrderEvents } from '../../../src/lib/api.js';
 import { order, orderEvent } from '../../helpers/testData.js';
 
-vi.mock('../../../src/lib/api.js', () => ({ fetchOrder: vi.fn(), fetchOrderEvents: vi.fn().mockResolvedValue([]) }));
+vi.mock('../../../src/lib/api.js', () => ({
+  fetchOrder: vi.fn(),
+  fetchOrderEvents: vi.fn().mockResolvedValue([]),
+  // No live updates in these tests: a stream that never sends anything
+  subscribeToOrders: vi.fn(() => () => {})
+}));
 
 /** Tests for US-CT-21: the detail page of one order. */
 describe('order detail page', () => {
