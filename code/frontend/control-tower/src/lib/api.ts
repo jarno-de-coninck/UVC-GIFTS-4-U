@@ -1,5 +1,5 @@
 /** Calls to the Control Tower API, through the API gateway. */
-import type { OrderEvent, StockItem, TrackedOrder } from './types';
+import type { OrderEvent, ReprintRequest, StockItem, TrackedOrder } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
 
@@ -43,6 +43,20 @@ export function subscribeToOrders(onChange: () => void): () => void {
   const stream = new EventSource(`${API_URL}/orders/stream`);
   stream.onmessage = onChange;
   return () => stream.close();
+}
+
+/**
+ * Asks a partner to act, such as a reprint at the warehouse. The API saves the request and sends it through the message broker.
+ *
+ * @throws When the API refuses the request.
+ */
+export async function requestAction(request: ReprintRequest): Promise<void> {
+  const res = await fetch(`${API_URL}/actions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request)
+  });
+  if (!res.ok) throw new Error(`Could not send the request (${res.status})`);
 }
 
 /** The last known stock per SKU, for the stock card of the overview. */

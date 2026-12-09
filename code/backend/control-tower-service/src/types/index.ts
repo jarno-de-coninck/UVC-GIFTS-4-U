@@ -14,6 +14,13 @@ export interface OrderException {
   revised_delivery_date: string | null;
 }
 
+/** One item of a TrackedOrder, from TRACKED_ORDER_ITEM. */
+export interface OrderItem {
+  /** Same id as the order item in the webshop */
+  order_item_id: string;
+  sku: string;
+}
+
 /** The TrackedOrder resource. More fields are added per acceptance criterion. */
 export interface TrackedOrder {
   order_id: string;
@@ -22,6 +29,8 @@ export interface TrackedOrder {
   customer_type: 'B2B' | 'B2C';
   /** The SKU of every product in the order */
   skus: string[];
+  /** Every item of the order, so an action such as a reprint can name the item. Not in the API spec yet */
+  items: OrderItem[];
   /** The latest happy flow step of the order; grows with the OrderStatus enum in the Prisma schema */
   current_status: OrderStatus;
   /** ISO 8601 timestamp, for example `2026-12-02T17:00:00.000Z` */
