@@ -1,5 +1,5 @@
 /**
- * Supertest tests for the restock order endpoints (US-HK-06 AC1, backend part, US-HK-04 AC1 and AC3, and US-HK-05 AC1).
+ * Supertest tests for the restock order endpoints (US-HK-06 AC1, backend part, US-HK-04 AC1 and AC3, and US-HK-05 AC1 and AC4).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API returns from the HK database.
@@ -191,6 +191,51 @@ describe('POST /restock-orders/:restockOrderId/dispatch', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ quantity_ordered: 50, quantity_dispatched: 20, status: 'PARTIALLY_DISPATCHED' });
+  });
+
+  it.each([
+    ['missing', {}],
+    ['0', { quantity_dispatched: 0 }],
+    ['negative', { quantity_dispatched: -5 }],
+    ['not a whole number', { quantity_dispatched: 2.5 }],
+    ['text', { quantity_dispatched: '20' }],
+  ])('returns 400 VALIDATION_FAILED when quantity_dispatched is %s and changes nothing (US-HK-05 AC4)', async (_case, body) => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+    const res = await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    expect(res.body.error.message).toContain('quantity_dispatched');
+    expect(await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: OLDER_ID } })).toMatchObject({
+      status: 'CONFIRMED',
+      quantityDispatched: 0,
+    });
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('returns 422 BUSINESS_RULE_VIOLATED for more than ordered and changes nothing (US-HK-05 AC4)', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+    const res = await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 51 });
+
+    expect(res.status).toBe(422);
+    expect(res.body).toEqual({ error: { code: 'BUSINESS_RULE_VIOLATED', message: 'You can dispatch at most 50 items.' } });
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('returns 422 for more than the rest after a partial delivery', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+    await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 20 });
+
+    const res = await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 40 });
+
+    expect(res.status).toBe(422);
+    expect(res.body.error.message).toBe('You can dispatch at most 30 items.');
+    expect(await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: OLDER_ID } })).toMatchObject({
+      status: 'PARTIALLY_DISPATCHED',
+      quantityDispatched: 20,
+    });
   });
 
   it('returns 404 NOT_FOUND for an unknown restock order', async () => {

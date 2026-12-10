@@ -178,6 +178,27 @@ describe('dispatchRestockOrder', () => {
     });
   });
 
+  describe('more than is still open (US-HK-05 AC4)', () => {
+    it('refuses more than ordered and writes nothing', async () => {
+      await expect(dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 51)).resolves.toEqual({ outcome: 'TOO_MANY', open: 50 });
+
+      const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
+      expect(order).toMatchObject({ status: 'CONFIRMED', quantityDispatched: 0, dispatchedAt: null });
+      expect(await prisma.outboxEvent.count()).toBe(0);
+    });
+
+    it('refuses more than the rest after a partial delivery and leaves the order and outbox unchanged', async () => {
+      await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20);
+      const orderBefore = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
+      const outboxBefore = await prisma.outboxEvent.findMany();
+
+      await expect(dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 31)).resolves.toEqual({ outcome: 'TOO_MANY', open: 30 });
+
+      expect(await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } })).toEqual(orderBefore);
+      expect(await prisma.outboxEvent.findMany()).toEqual(outboxBefore);
+    });
+  });
+
   it('refuses an order that is already fully dispatched and leaves the order and outbox unchanged (US-HK-04 AC3)', async () => {
     const first = await dispatchAndRead();
     const outboxBefore = await prisma.outboxEvent.findMany();
