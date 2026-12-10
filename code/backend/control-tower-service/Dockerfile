@@ -28,4 +28,4 @@ COPY --from=build /app/dist ./dist
 
 EXPOSE 4007
 # An empty database gets its tables first (US-CT-44 AC3)
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/server.js"]
+CMD ["sh", "-c", "npx prisma migrate deploy && exec node dist/server.js"]
