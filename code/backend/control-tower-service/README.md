@@ -23,3 +23,7 @@ npm test                # Run the Jest tests (each test file uses its own SQLite
 npm run lint            # Run ESLint
 npm run prisma:migrate  # Apply migrations locally; after a schema change it creates a new one
 ```
+
+## After a restart
+
+No event is lost while the Control Tower is down (US-CT-40): RabbitMQ keeps the events in its durable queues, and after a restart the Control Tower handles them one at a time, in the order they were sent (`prefetch(1)` in `src/server.ts`).
