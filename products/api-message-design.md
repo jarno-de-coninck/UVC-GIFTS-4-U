@@ -596,14 +596,14 @@ All HK Export messages include all fields of `RestockBase`.
 
 #### `restock.dispatched` (event)
 
-Sent together with a `transport.requested` (leg `SUPPLIER_TO_WAREHOUSE`).
+Sent together with a `transport.requested` (leg `SUPPLIER_TO_WAREHOUSE`), once per shipment. A partial delivery gives one event for each shipment, so a consumer adds up `quantity_dispatched` of all events of a restock order to get the total sent.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `quantity_ordered` | int | yes | |
-| `quantity_dispatched` | int | yes | |
-| `is_partial` | boolean | yes | True when less than ordered is sent |
-| `dispatched_at` | timestamp | yes | |
+| `quantity_dispatched` | int | yes | Sent in this shipment, not the total so far |
+| `is_partial` | boolean | yes | True when part of the order is still open after this shipment |
+| `dispatched_at` | timestamp | yes | When this shipment was sent |
 
 #### `restock.delayed` (event)
 
