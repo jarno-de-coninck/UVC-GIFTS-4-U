@@ -29,3 +29,15 @@ const EVENT_LABELS: Partial<Record<string, string>> = {
  * A new event type without a label yet shows its code, so it is never hidden from the timeline.
  */
 export const eventLabel = (eventType: string): string => EVENT_LABELS[eventType] ?? eventType;
+
+/** The events of an order that report an issue: every one carries an ExceptionInfo (products/api-message-design.md). */
+const ISSUE_EVENTS = new Set(['stock.out_of_stock', 'print.delayed', 'print.failed', 'shipment.delayed', 'shipment.failed']);
+
+/** What an event is in the timeline: an issue, a step of a return, or any other event. */
+export type EventKind = 'issue' | 'return' | 'event';
+
+/** The kind of an event type, for example "issue" for `print.failed` and "return" for `return.requested`. */
+export const eventKind = (eventType: string): EventKind => {
+  if (ISSUE_EVENTS.has(eventType)) return 'issue';
+  return eventType.startsWith('return.') ? 'return' : 'event';
+};

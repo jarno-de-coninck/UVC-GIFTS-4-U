@@ -91,6 +91,8 @@ services:
       DATABASE_URL: file:/data/database.sqlite
       PORT: 4004
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      # Gives the coming days a default print capacity; never overwrites a capacity that was set
+      SEED_DATABASE: "true"
     volumes:
       - printz-data:/data
     depends_on:

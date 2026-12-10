@@ -74,6 +74,15 @@ export const exceptionEventSchema = z.object({
 });
 export type ExceptionEvent = z.infer<typeof exceptionEventSchema>;
 
+/**
+ * The parts of the `restock.delayed` data the Control Tower uses: the restock order id of RestockBase and the exception.
+ * A dispatch delay always has a revised_date (products/api-message-design.md), so here it is required.
+ */
+export const restockDelayedSchema = z.object({
+  restock_order_id: z.uuid(),
+  exception: exceptionEventSchema.shape.exception.extend({ revised_date: z.iso.datetime() }),
+});
+
 /** The parts of the `return.requested` data the Control Tower uses. Other fields are allowed and ignored. */
 export const returnRequestedSchema = z.object({
   return_id: z.uuid(),

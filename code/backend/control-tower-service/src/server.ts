@@ -57,6 +57,11 @@ async function onMessage(msg: ConsumeMessage | null): Promise<void> {
   }
 }
 
+// One unacknowledged message per consumer: RabbitMQ sends the next one only after onMessage acked or nacked this one.
+// So the events of a queue are handled in the order they were sent, also the backlog after a restart, where
+// handling them in parallel could e.g. handle a restock.delayed before its restock.ordered and skip it.
+// Before consume: it only applies to consumers that start after it
+await channel.prefetch(1);
 await channel.consume(ORDERS_QUEUE, onMessage);
 await channel.consume(EVENTS_QUEUE, onMessage);
 console.log(`Waiting for events on queues "${ORDERS_QUEUE}" and "${EVENTS_QUEUE}"`);

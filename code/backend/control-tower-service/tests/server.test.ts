@@ -12,7 +12,7 @@
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import { EventEmitter } from 'node:events';
 import type { Channel, ConsumeMessage, Replies } from 'amqplib';
-import { envelope, orderReceived } from './helpers/events.js';
+import { envelope, exceptionInfo, orderReceived } from './helpers/events.js';
 
 /** Signature of the callback passed to `channel.consume`; the server's callback is async. */
 type OnMessage = (msg: ConsumeMessage | null) => Promise<void>;
@@ -22,6 +22,7 @@ const channel = {
   assertExchange: jest.fn<Channel['assertExchange']>(),
   assertQueue: jest.fn<Channel['assertQueue']>(),
   bindQueue: jest.fn<Channel['bindQueue']>(),
+  prefetch: jest.fn<Channel['prefetch']>(),
   // Typed with the async callback the server passes in, so the tests can await it
   consume: jest.fn<(queue: string, onMessage: OnMessage) => Promise<Replies.Consume>>(),
   ack: jest.fn<Channel['ack']>(),
@@ -81,6 +82,12 @@ describe('startup', () => {
     expect(channel.assertExchange).toHaveBeenCalledWith('gifts4u.events', 'topic', { durable: true });
     expect(channel.assertQueue).toHaveBeenCalledWith('control-tower.events', { durable: true });
     expect(channel.bindQueue).toHaveBeenCalledWith('control-tower.events', 'gifts4u.events', '#');
+  });
+
+  it('US-CT-40 AC2: takes one message at a time before it starts consuming, so a backlog is handled in the order it was sent', () => {
+    expect(channel.prefetch).toHaveBeenCalledWith(1);
+    // prefetch only applies to consumers that start after it
+    expect(channel.prefetch.mock.invocationCallOrder[0]).toBeLessThan(Math.min(...channel.consume.mock.invocationCallOrder));
   });
 
   it('consumes both queues with the same callback', () => {
@@ -151,6 +158,52 @@ describe('receiving an order', () => {
     expect(handleEvent).not.toHaveBeenCalled();
     expect(channel.ack).not.toHaveBeenCalled();
     expect(channel.nack).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Delivers a backlog as RabbitMQ does after a restart, through the server's real callback.
+ * With a prefetch of 1 RabbitMQ sends the next message only after the previous one is acked, i.e. after `deliver` finished;
+ * without a prefetch it sends them all at once.
+ */
+async function deliverBacklog(messages: ConsumeMessage[], prefetch?: number): Promise<void> {
+  if (prefetch === 1) {
+    for (const msg of messages) await deliver(msg);
+  } else {
+    await Promise.all(messages.map((msg) => deliver(msg)));
+  }
+}
+
+/** Tests for US-CT-40 AC2: the events that waited in the queue while the Control Tower was stopped. */
+describe('a backlog after a restart', () => {
+  /** The event types in the order handleEvent finished them. */
+  let finished: string[];
+  /** An order, and right after it an out of stock that needs the order to be saved first. */
+  const backlog = () => [
+    fakeMessage(envelope('order.received', orderReceived)),
+    fakeMessage(envelope('stock.out_of_stock', { order_id: orderReceived.order_id, ...exceptionInfo('OUT_OF_STOCK', 'QUANTITY') }, 'WAREHOUSE')),
+  ];
+
+  beforeEach(() => {
+    finished = [];
+    // The order takes longer to save than the out of stock, e.g. because the database is busy
+    handleEvent.mockReset().mockImplementation(async (event) => {
+      const { event_type } = event as { event_type: string };
+      if (event_type === 'order.received') await new Promise((resolve) => setTimeout(resolve, 20));
+      finished.push(event_type);
+    });
+  });
+
+  it('AC2: with the prefetch the server sets, the out of stock waits until the slow order is saved', async () => {
+    await deliverBacklog(backlog(), channel.prefetch.mock.calls[0][0]);
+
+    expect(finished).toEqual(['order.received', 'stock.out_of_stock']);
+  });
+
+  it('without a prefetch, the out of stock overtakes the slow order, so it would find no order to add the exception to', async () => {
+    await deliverBacklog(backlog());
+
+    expect(finished).toEqual(['stock.out_of_stock', 'order.received']);
   });
 });
 

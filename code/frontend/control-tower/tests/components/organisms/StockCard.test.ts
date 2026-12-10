@@ -8,10 +8,10 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import StockCard from '../../../src/lib/components/organisms/StockCard.svelte';
-import { requestAction } from '../../../src/lib/api.js';
-import { stockItem } from '../../helpers/testData.js';
+import { fetchAffectedOrders, requestAction } from '../../../src/lib/api.js';
+import { order, stockItem } from '../../helpers/testData.js';
 
-vi.mock('../../../src/lib/api.js', () => ({ requestAction: vi.fn() }));
+vi.mock('../../../src/lib/api.js', () => ({ requestAction: vi.fn(), fetchAffectedOrders: vi.fn() }));
 
 /** Tests for US-CT-22: the overview shows the stock per SKU. */
 describe('StockCard', () => {
@@ -107,6 +107,55 @@ describe('StockCard stock risk', () => {
 
     expect(rowOf('MUG-WHT-330ML-001').row).not.toHaveClass('opacity-50');
     expect(screen.queryByText('Out of stock')).not.toBeInTheDocument();
+  });
+});
+
+/** Tests for US-CT-23 AC1: a short SKU on the stock card opens the orders that wait for it. */
+describe('StockCard affected orders', () => {
+  it('AC1: makes the SKU of a stock risk and of an out of stock SKU clickable, and not of a SKU with enough stock', () => {
+    const stock = [
+      stockItem({ sku: 'MUG-WHT-330ML-001', current_stock: 12, reorder_point: 20, is_stock_risk: true }),
+      stockItem({ sku: 'CAP-RED-OS-001', current_stock: 0, reorder_point: 0, is_stock_risk: false }),
+      stockItem({ sku: 'TSH-WHT-M-001', current_stock: 540, reorder_point: 150, is_stock_risk: false })
+    ];
+
+    render(StockCard, { props: { stock } });
+
+    expect(screen.getByRole('button', { name: 'MUG-WHT-330ML-001' })).toBeInTheDocument();
+    // Out of stock without restock: orders can still wait for it
+    expect(screen.getByRole('button', { name: 'CAP-RED-OS-001' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'TSH-WHT-M-001' })).not.toBeInTheDocument();
+  });
+
+  it('AC1: opens the affected orders of the clicked SKU, and closes them again', async () => {
+    vi.mocked(fetchAffectedOrders).mockResolvedValueOnce([order({ order_number: 'G4U-2026-000123' })]);
+    render(StockCard, { props: { stock: [stockItem({ current_stock: 12, reorder_point: 20, is_stock_risk: true })] } });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'MUG-WHT-330ML-001' }));
+
+    expect(fetchAffectedOrders).toHaveBeenCalledWith('MUG-WHT-330ML-001');
+    expect(await screen.findByText('G4U-2026-000123')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('gives the focus back to the SKU after the dialog closes, so a keyboard user continues there', async () => {
+    vi.mocked(fetchAffectedOrders).mockResolvedValueOnce([]);
+    render(StockCard, { props: { stock: [stockItem({ current_stock: 12, reorder_point: 20, is_stock_risk: true })] } });
+    const sku = screen.getByRole('button', { name: 'MUG-WHT-330ML-001' });
+
+    // fireEvent.click doesn't focus, as a real click or Enter does
+    sku.focus();
+    await fireEvent.click(sku);
+    await fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(sku).toHaveFocus();
+  });
+
+  it('tells a screen reader that the SKU opens a dialog', () => {
+    render(StockCard, { props: { stock: [stockItem({ current_stock: 12, reorder_point: 20, is_stock_risk: true })] } });
+
+    expect(screen.getByRole('button', { name: 'MUG-WHT-330ML-001' })).toHaveAttribute('aria-haspopup', 'dialog');
   });
 });
 

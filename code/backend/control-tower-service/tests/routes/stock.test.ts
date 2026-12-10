@@ -1,5 +1,5 @@
 /**
- * Integration tests for the /stock routes: stock.level_changed in, API response out.
+ * Integration tests for the /stock routes: stock.level_changed and order events in, API response out.
  *
  * Runs against a real SQLite database in `data/test-stock-api.sqlite`.
  *
@@ -7,14 +7,16 @@
  */
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
-import { createTestDatabase } from '../helpers/testDatabase.js';
-import { envelope } from '../helpers/events.js';
+import { randomUUID } from 'node:crypto';
+import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
+import { envelope, OCCURRED_AT } from '../helpers/events.js';
 
 createTestDatabase('test-stock-api');
 
 // Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
 const { prisma } = await import('../../src/lib/prisma.js');
 const { handleEvent } = await import('../../src/handleEvent.js');
+const { handleOrderReceived } = await import('../../src/handleOrderReceived.js');
 const { app } = await import('../../src/app.js');
 
 /** Stock events are not about an order, so they get their own correlation id. */
@@ -40,8 +42,22 @@ const stockLevel = (sku: string, productName: string, available: number, reorder
     ),
   );
 
+/** Saves a received B2C order with one product per given SKU. */
+const receiveOrder = (orderId: string, orderNumber: string, skus: string[]) =>
+  handleOrderReceived(
+    {
+      order_id: orderId,
+      order_number: orderNumber,
+      customer_type: 'B2C',
+      items: skus.map((sku) => ({ order_item_id: randomUUID(), sku, quantity: 1 })),
+      promised_delivery_date: '2026-12-02T17:00:00Z',
+    },
+    new Date(OCCURRED_AT),
+  );
+
 beforeEach(async () => {
-  await prisma.orderEvent.deleteMany();
+  // Also clears the event log
+  await clearOrders(prisma);
   await prisma.stockSnapshot.deleteMany();
 });
 
@@ -116,6 +132,63 @@ describe('GET /stock', () => {
 
     expect(res.body).toEqual({
       data: [expect.objectContaining({ sku: 'TSH-WHT-M-001' })],
+      page: 2,
+      page_size: 1,
+      total: 2,
+    });
+  });
+});
+
+/** Tests for US-CT-23: the stock card gets the orders that wait for a short SKU from GET /stock/:sku/affected-orders. */
+describe('GET /stock/:sku/affected-orders', () => {
+  const MUG_ORDER_ID = 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21';
+
+  it('AC1: returns the received orders with an item of this SKU, also in the total', async () => {
+    await receiveOrder(MUG_ORDER_ID, 'G4U-2026-000123', ['MUG-WHT-330ML-001', 'TSH-WHT-M-001']);
+    await receiveOrder('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124', ['TSH-WHT-M-001']);
+
+    const res = await request(app).get('/stock/MUG-WHT-330ML-001/affected-orders');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      data: [expect.objectContaining({ order_number: 'G4U-2026-000123', current_status: 'ORDER_RECEIVED' })],
+      total: 1,
+    });
+  });
+
+  it('AC1: leaves out an order that already has its stock reserved, because the short SKU no longer holds it up', async () => {
+    await receiveOrder(MUG_ORDER_ID, 'G4U-2026-000123', ['MUG-WHT-330ML-001']);
+    await handleEvent(envelope('stock.reserved', {}, 'WAREHOUSE', MUG_ORDER_ID));
+
+    const res = await request(app).get('/stock/MUG-WHT-330ML-001/affected-orders');
+
+    expect(res.body).toMatchObject({ data: [], total: 0 });
+  });
+
+  it('AC1: returns an order with the SKU on two items once', async () => {
+    // Two mugs with a different print
+    await receiveOrder(MUG_ORDER_ID, 'G4U-2026-000123', ['MUG-WHT-330ML-001', 'MUG-WHT-330ML-001']);
+
+    const res = await request(app).get('/stock/MUG-WHT-330ML-001/affected-orders');
+
+    expect(res.body).toMatchObject({ data: [expect.objectContaining({ order_number: 'G4U-2026-000123' })], total: 1 });
+  });
+
+  it('AC1: returns an empty list for an SKU without orders', async () => {
+    const res = await request(app).get('/stock/CAP-RED-OS-001/affected-orders');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ data: [], total: 0 });
+  });
+
+  it('returns the asked page, sorted by order number, with the total of all affected orders', async () => {
+    await receiveOrder(MUG_ORDER_ID, 'G4U-2026-000125', ['MUG-WHT-330ML-001']);
+    await receiveOrder('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124', ['MUG-WHT-330ML-001']);
+
+    const res = await request(app).get('/stock/MUG-WHT-330ML-001/affected-orders?page=2&page_size=1');
+
+    expect(res.body).toEqual({
+      data: [expect.objectContaining({ order_number: 'G4U-2026-000125' })],
       page: 2,
       page_size: 1,
       total: 2,
