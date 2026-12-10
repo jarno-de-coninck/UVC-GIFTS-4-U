@@ -2,11 +2,15 @@
   import { onMount } from 'svelte';
   import OrdersTable from '#lib/components/organisms/OrdersTable.svelte';
   import StockCard from '#lib/components/organisms/StockCard.svelte';
+  import StatusFilter from '#lib/components/molecules/StatusFilter.svelte';
   import { fetchOrders, fetchStock, subscribeToOrders } from '#lib/api.js';
+  import type { OrderStatus } from '#lib/status.js';
   import type { StockItem, TrackedOrder } from '#lib/types.js';
 
   let orders: TrackedOrder[] = $state([]);
   let stock: StockItem[] = $state([]);
+  /** The status filter: only the orders with this status, or '' for all open orders. */
+  let status: OrderStatus | '' = $state('');
 
   /** Counts the loads, so only the newest one shows its result. */
   let latestLoad = 0;
@@ -14,11 +18,17 @@
   /** Loads orders and stock side by side. allSettled: when one fails, the other still updates and the failed one keeps its last list */
   async function load() {
     const thisLoad = ++latestLoad;
-    const [ordersResult, stockResult] = await Promise.allSettled([fetchOrders(), fetchStock()]);
+    const [ordersResult, stockResult] = await Promise.allSettled([fetchOrders(status), fetchStock()]);
     // A burst of events starts several loads that can finish in any order: an older one must not overwrite a newer one
     if (thisLoad !== latestLoad) return;
     if (ordersResult.status === 'fulfilled') orders = ordersResult.value;
     if (stockResult.status === 'fulfilled') stock = stockResult.value;
+  }
+
+  /** Shows the orders of another status: the API filters, so every page of orders is searched. */
+  function selectStatus(value: OrderStatus | '') {
+    status = value;
+    load();
   }
 
   onMount(() => {
@@ -34,7 +44,10 @@
      On smaller laptops it stays a third, because a fixed sidebar would leave the table too little room.
      items-start: without it the grid stretches the table to the height of the sidebar -->
 <div class="grid items-start gap-6 lg:grid-cols-[2fr_1fr] xl:grid-cols-[1fr_380px]">
-  <OrdersTable {orders} />
+  <div>
+    <StatusFilter bind:value={() => status, selectStatus} />
+    <OrdersTable {orders} />
+  </div>
   <aside>
     <StockCard {stock} />
   </aside>

@@ -28,6 +28,9 @@ vi.mock('../../src/lib/api.js', async () => {
   };
 });
 
+/** Waits for a status in the orders table; the status filter has the same labels as options. */
+const findStatusInTable = (label: string) => screen.findByText(label, { selector: 'td *' });
+
 /** Tests for the overview page. */
 describe('overview page', () => {
   it('shows the Orders heading', () => {
@@ -47,11 +50,11 @@ describe('overview page', () => {
       .mockResolvedValueOnce([order({ current_status: 'PRINTING' })])
       .mockResolvedValueOnce([order({ current_status: 'READY_TO_SHIP' })]);
     render(Page);
-    await screen.findByText('Printing');
+    await findStatusInTable('Printing');
 
     live.sendUpdate();
 
-    expect(await screen.findByText('Ready to ship')).toBeInTheDocument();
+    expect(await findStatusInTable('Ready to ship')).toBeInTheDocument();
   });
 
   it('US-CT-02 AC1: keeps the newest status when an older load finishes last', async () => {
@@ -61,16 +64,16 @@ describe('overview page', () => {
       .mockReturnValueOnce(new Promise((resolve) => (finishOlderLoad = resolve)))
       .mockResolvedValueOnce([order({ current_status: 'READY_TO_SHIP' })]);
     render(Page);
-    await screen.findByText('Printing');
+    await findStatusInTable('Printing');
 
     // Two events in a burst: the second load finishes first, then the first one
     live.sendUpdate();
     live.sendUpdate();
-    await screen.findByText('Ready to ship');
+    await findStatusInTable('Ready to ship');
     finishOlderLoad([order({ current_status: 'PRINTING' })]);
     await new Promise((resolve) => setTimeout(resolve));
 
-    expect(screen.getByText('Ready to ship')).toBeInTheDocument();
+    expect(screen.getByText('Ready to ship', { selector: 'td *' })).toBeInTheDocument();
   });
 
   it('US-CT-02 AC1: closes the live stream when the page is left', () => {
