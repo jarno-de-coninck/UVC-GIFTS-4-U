@@ -20,6 +20,7 @@ cp .env.example .env
 
 npm install            # also generates the Prisma client
 npm run prisma:migrate # creates data/database.sqlite with the tables
+npm run prisma:seed    # gives the coming days a default print capacity
 npm run dev
 ```
 
@@ -42,7 +43,7 @@ docker compose up --build printz-service
 
 The `Dockerfile` is a multi-stage build on `node:24-bookworm-slim`, the same as the other services; the final image only contains the compiled `dist/` and production `node_modules`. In Docker Compose, `RABBITMQ_URL` points to the `rabbitmq` service name instead of `localhost`, because inside a container `localhost` is the container itself.
 
-On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server starts. The database lives in the named volume `printz-data`, so it survives restarts; `docker compose down -v` removes it.
+On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server starts. With `SEED_DATABASE=true`, which Docker Compose sets, it then also runs the seed (see [Seed](#seed)). The database lives in the named volume `printz-data`, so it survives restarts; `docker compose down -v` removes it.
 
 ---
 
@@ -61,7 +62,8 @@ src/
     └── topology.ts         # All exchange, queue and routing key names, and declareTopology()
 prisma/
 ├── schema.prisma           # Database models, see "Database" below
-└── migrations/             # SQL migrations, applied with prisma migrate
+├── migrations/             # SQL migrations, applied with prisma migrate
+└── seed.ts                 # Gives the coming days a default daily capacity
 tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── helpers/
@@ -70,11 +72,13 @@ tests/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 │   ├── prisma.test.ts      # Tests that the migrations create the tables from the PRINTZ ERD
 │   └── ownDatabase.test.ts # Tests that PRINTZ only uses its own database
-└── messaging/
-    └── topology.test.ts    # Declare tests with a mocked channel
+├── messaging/
+│   └── topology.test.ts    # Declare tests with a mocked channel
+└── prisma/
+    └── seed.test.ts        # Seed tests on a fresh, migrated SQLite file
 
 data/                       # Local SQLite databases (git-ignored)
-entrypoint.sh               # Docker start: runs the migrations, then the server
+entrypoint.sh               # Docker start: runs the migrations, the optional seed, then the server
 prisma.config.ts            # Prisma config: schema, migrations and DATABASE_URL
 tsconfig.json               # TypeScript config (ESM, NodeNext, src/ → dist/)
 jest.config.js              # Jest config for ESM + TypeScript
@@ -132,6 +136,12 @@ A print job starts as `WAITING_FOR_BLANKS` until DHL has delivered the blanks, t
 
 After changing `prisma/schema.prisma`, create a new migration with `npm run prisma:migrate -- --name <short-description>`.
 
+### Seed
+
+`npm run prisma:seed` gives today and the next 30 days a default capacity of 50 print jobs per day (US-PZ-15 AC3). Both numbers are constants at the top of [prisma/seed.ts](prisma/seed.ts).
+
+The seed only creates days that don't have a capacity yet. A capacity that was already set is never overwritten, so it is safe to run on every start: each run only adds the new days at the end. In Docker it runs on every container start when `SEED_DATABASE` is `true`.
+
 ---
 
 ## Endpoints
@@ -156,6 +166,7 @@ cp .env.example .env
 | `RABBITMQ_URL` | AMQP URL of the message broker | `amqp://guest:guest@localhost:5672` |
 | `PORT` | Port the service listens on | `4004` |
 | `NODE_ENV` | Runtime environment | `development` |
+| `SEED_DATABASE` | Docker only: `true` runs the seed in `entrypoint.sh` after the migrations | not seeded |
 
 When you add a new variable, add it to `.env.example` too (with a safe placeholder value, never a real secret) so others know it exists.
 
@@ -171,6 +182,7 @@ npm run type-check    # TypeScript check of src/ and tests/ without building
 npm test              # Run the Jest tests
 npm run lint          # Run ESLint
 npm run prisma:migrate   # Apply migrations, or create one after a schema change
+npm run prisma:seed      # Give the coming days a default daily capacity
 npm run prisma:generate  # Regenerate the Prisma client
 npm run prisma:studio    # Browse the database in the browser
 ```
