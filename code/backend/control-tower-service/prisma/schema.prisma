@@ -215,6 +215,8 @@ model RestockOrder {
   status               RestockStatus
   /// From restock.confirmed; empty until Hong Kong Novelty Goods confirms the restock order
   expectedDeliveryDate DateTime?     @map("expected_delivery_date")
+  /// From restock.delayed: why the expected delivery date moved; empty while the restock order has no delay
+  delayReason          String?       @map("delay_reason")
   /// occurred_at of the latest event about this restock order
   lastUpdatedAt        DateTime      @map("last_updated_at")
 

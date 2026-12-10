@@ -4,7 +4,7 @@
  *
  * @module handleRestock
  */
-import { restockConfirmedSchema, restockOrderedSchema, type EventEnvelope } from './events.js';
+import { restockConfirmedSchema, restockDelayedSchema, restockOrderedSchema, type EventEnvelope } from './events.js';
 import { prisma } from './lib/prisma.js';
 
 /**
@@ -60,4 +60,28 @@ export async function handleRestockConfirmed(event: EventEnvelope): Promise<void
       create: { restockOrderId: restock_order_id, sku, quantityOrdered: quantity_ordered, ...confirmation },
     });
   });
+}
+
+/**
+ * Saves a dispatch delay of Hong Kong Novelty Goods: the revised date replaces the expected delivery date,
+ * and the reason is saved. The status stays as it is: a delayed restock order is still confirmed.
+ *
+ * - A delay older than the saved state changes nothing, so a late one never undoes a newer date.
+ * - A delay for a restock order that is not saved is skipped with a warning: it has no quantity to save the restock order with.
+ *
+ * @param event - The received restock.delayed event.
+ * @throws {ZodError} When the data has no valid restock_order_id or exception with a reason and revised_date. Nothing is saved then.
+ */
+export async function handleRestockDelayed(event: EventEnvelope): Promise<void> {
+  const { restock_order_id, exception } = restockDelayedSchema.parse(event.data);
+  const occurredAt = new Date(event.occurred_at);
+
+  // Only when nothing newer is saved (products/api-message-design.md, Reliability: messages can arrive late)
+  const { count } = await prisma.restockOrder.updateMany({
+    where: { restockOrderId: restock_order_id, lastUpdatedAt: { lte: occurredAt } },
+    data: { expectedDeliveryDate: new Date(exception.revised_date), delayReason: exception.reason, lastUpdatedAt: occurredAt },
+  });
+  if (count === 0) {
+    console.warn(`restock.delayed not applied to restock order ${restock_order_id}: it is unknown or has a newer state`);
+  }
 }

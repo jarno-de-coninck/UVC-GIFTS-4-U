@@ -57,6 +57,7 @@ describe('restock.ordered', () => {
       status: 'ORDERED',
       // Hong Kong Novelty Goods has not confirmed it yet
       expectedDeliveryDate: null,
+      delayReason: null,
       lastUpdatedAt: new Date(OCCURRED_AT),
     });
   });
@@ -125,6 +126,7 @@ describe('restock.confirmed', () => {
       quantityOrdered: 500,
       status: 'CONFIRMED',
       expectedDeliveryDate: new Date('2026-12-10T12:00:00Z'),
+      delayReason: null,
       lastUpdatedAt: new Date(CONFIRMED_AT),
     });
   });
