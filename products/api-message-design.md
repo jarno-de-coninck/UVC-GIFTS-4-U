@@ -47,7 +47,7 @@ Every message has the same envelope. Only `data` is different per message type.
 | `event_version` | int | yes | Version of the `data` format, starts at 1. |
 | `occurred_at` | timestamp | yes | When it happened. |
 | `producer` | Partner | yes | The service that sent the message. |
-| `correlation_id` | uuid | yes | The `order_id` or `restock_order_id` the message is about. |
+| `correlation_id` | uuid | yes | The `order_id` or `restock_order_id` the message is about. For `restock.extra.requested`, which has neither yet, the `action_id`. |
 | `causation_id` | uuid | no | The `event_id` of the message that caused this one. |
 | `data` | object | yes | The content of the message, see [Messages](#messages). |
 
@@ -651,11 +651,11 @@ Sent to the warehouse, because a reprint needs a new blank product. The warehous
 
 #### `restock.extra.requested` (command)
 
-The warehouse answers with `restock.ordered` with `trigger_type` `MANUAL`.
+The warehouse answers with `restock.ordered` with `trigger_type` `MANUAL`. There is no order or restock order yet, so the `correlation_id` of this command is its `action_id`.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `action_id` | uuid | yes | |
+| `action_id` | uuid | yes | Also the `correlation_id` of the envelope |
 | `sku` | string | yes | |
 | `quantity` | int | yes | |
 | `reason` | string | yes | |

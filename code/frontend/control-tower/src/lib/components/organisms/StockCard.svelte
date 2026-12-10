@@ -1,7 +1,24 @@
 <script lang="ts">
+  import ActionDialog from '#lib/components/organisms/ActionDialog.svelte';
+  import { requestAction } from '#lib/api.js';
+  import { button, field, label } from '#lib/styles.js';
   import type { StockItem } from '#lib/types.js';
 
   let { stock }: { stock: StockItem[] } = $props();
+
+  let formOpen = $state(false);
+  let sku = $state('');
+  let quantity = $state(1);
+  /** "Extra restock sent for …" after a request, shown under the button */
+  let status = $state('');
+
+  /** Opens the restock form, with the first SKU chosen and a quantity of 1. */
+  function openForm() {
+    sku = stock[0].sku;
+    quantity = 1;
+    status = '';
+    formOpen = true;
+  }
 </script>
 
 <!-- The "Warehouse stock" card in the sidebar of the overview, as in the prototype -->
@@ -18,4 +35,35 @@
   {:else}
     <p class="text-sm opacity-70">No stock levels received yet</p>
   {/each}
+  <!-- One action under the list, as the prototype does: buttons in every row don't fit in the sidebar -->
+  <button class="{button} mt-3 bg-page" disabled={stock.length === 0} onclick={openForm}>Extra restock</button>
+  {#if status}
+    <p role="status" class="mt-3 font-semibold">{status}</p>
+  {/if}
 </section>
+
+{#if formOpen}
+  <ActionDialog
+    title="Extra restock?"
+    description="The Warehouse orders it from Hong Kong Novelty Goods through the message broker."
+    send={(reason) => requestAction({ action_type: 'EXTRA_RESTOCK', sku, quantity, reason })}
+    onsent={() => {
+      formOpen = false;
+      status = `Extra restock sent for ${sku}`;
+    }}
+    onclose={() => (formOpen = false)}
+  >
+    <label class={label}>
+      Product
+      <select class={field} bind:value={sku}>
+        {#each stock as item (item.sku)}
+          <option value={item.sku}>{item.product_name} ({item.sku})</option>
+        {/each}
+      </select>
+    </label>
+    <label class={label}>
+      Quantity
+      <input class={field} type="number" min="1" required bind:value={quantity} />
+    </label>
+  </ActionDialog>
+{/if}

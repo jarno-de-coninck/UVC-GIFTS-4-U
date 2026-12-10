@@ -1,5 +1,5 @@
 /** Calls to the Control Tower API, through the API gateway. */
-import type { OrderEvent, ReprintRequest, StockItem, TrackedOrder } from './types';
+import type { ActionRequest, OrderEvent, StockItem, TrackedOrder } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
 
@@ -50,7 +50,7 @@ export function subscribeToOrders(onChange: () => void): () => void {
  *
  * @throws When the API refuses the request.
  */
-export async function requestAction(request: ReprintRequest): Promise<void> {
+export async function requestAction(request: ActionRequest): Promise<void> {
   const res = await fetch(`${API_URL}/actions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

@@ -23,9 +23,17 @@ const ORDER_ITEM_ID = orderReceived.items[0].order_item_id;
 /** A valid reprint request for the first item of the test order. */
 const reprint = { action_type: 'REPRINT', order_id: ORDER_ID, order_item_id: ORDER_ITEM_ID, quantity: 1, reason: 'Print is blurry' };
 
+/** A valid extra restock request for the mug, the SKU with a stock level below. */
+const extraRestock = { action_type: 'EXTRA_RESTOCK', sku: 'MUG-WHT-330ML-001', quantity: 300, reason: 'Christmas peak' };
+
 beforeEach(async () => {
   await clearOrders(prisma);
   await handleEvent(envelope('order.received', orderReceived));
+  // An extra restock is only for an SKU the Control Tower has a stock level for
+  await prisma.stockSnapshot.deleteMany();
+  await prisma.stockSnapshot.create({
+    data: { sku: 'MUG-WHT-330ML-001', productName: 'Mug', currentStock: 40, reorderPoint: 100, lastUpdatedAt: new Date() },
+  });
 });
 
 afterAll(async () => {
@@ -103,6 +111,56 @@ describe('POST /actions', () => {
 
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('NOT_FOUND');
+    expect(await prisma.partnerAction.count()).toBe(0);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+});
+
+/** Tests for US-CT-30 AC3: an extra restock for one SKU. */
+describe('POST /actions with EXTRA_RESTOCK', () => {
+  it('AC3: saves an extra restock for the Warehouse, without an order, and answers 202 with the action', async () => {
+    const res = await request(app).post('/actions').send(extraRestock);
+
+    expect(res.status).toBe(202);
+    expect(res.body).toEqual({
+      action_id: expect.any(String),
+      order_id: null,
+      partner: 'WAREHOUSE',
+      action_type: 'EXTRA_RESTOCK',
+      status: 'REQUESTED',
+      notes: 'Christmas peak',
+      triggered_at: expect.any(String),
+    });
+  });
+
+  it('AC3: saves a restock.extra.requested command with the SKU and quantity', async () => {
+    const res = await request(app).post('/actions').send(extraRestock);
+
+    // The command as products/api-message-design.md describes it, about the action because there is no order
+    expect(await prisma.outboxEvent.findMany()).toEqual([
+      expect.objectContaining({
+        eventType: 'restock.extra.requested',
+        correlationId: res.body.action_id,
+        publishedAt: null,
+        payload: { action_id: res.body.action_id, sku: 'MUG-WHT-330ML-001', quantity: 300, reason: 'Christmas peak' },
+      }),
+    ]);
+  });
+
+  it('answers 400 VALIDATION_FAILED and saves nothing without a quantity', async () => {
+    const res = await request(app).post('/actions').send({ ...extraRestock, quantity: undefined });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringContaining('quantity') });
+    expect(await prisma.partnerAction.count()).toBe(0);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('answers 404 NOT_FOUND and saves nothing for an SKU without a stock level', async () => {
+    const res = await request(app).post('/actions').send({ ...extraRestock, sku: 'CAP-RED-OS-001' });
+
+    expect(res.status).toBe(404);
+    expect(res.body.error).toEqual({ code: 'NOT_FOUND', message: expect.stringContaining('CAP-RED-OS-001') });
     expect(await prisma.partnerAction.count()).toBe(0);
     expect(await prisma.outboxEvent.count()).toBe(0);
   });
