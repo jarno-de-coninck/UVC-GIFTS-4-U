@@ -36,6 +36,15 @@ const returnResolved = {
   requires_physical_return: false,
 };
 
+/** The data of a return.received event as described in products/api-message-design.md: the returned product is back at the Warehouse. */
+const returnReceived = {
+  return_id: RETURN_ID,
+  order_id: ORDER_ID,
+  sku: 'TSH-BLK-L-001',
+  quantity: 1,
+  restocked: false,
+};
+
 beforeEach(async () => {
   await clearOrders(prisma);
   await handleEvent(envelope('order.received', orderReceived));
@@ -91,8 +100,7 @@ describe('US-CT-11 register return events', () => {
 
   it('a late return.resolved does not move a received return back', async () => {
     await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
-    // AC3 moves the step to RECEIVED; until then the test sets it directly
-    await prisma.orderReturn.update({ where: { returnId: RETURN_ID }, data: { step: 'RECEIVED' } });
+    await handleEvent(envelope('return.received', returnReceived, 'WAREHOUSE'));
 
     await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
 
@@ -130,6 +138,48 @@ describe('US-CT-11 register return events', () => {
     expect(await prisma.orderReturn.count()).toBe(0);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(RETURN_ID));
     expect(await prisma.orderEvent.count({ where: { eventType: 'return.resolved' } })).toBe(1);
+    warn.mockRestore();
+  });
+
+  it('AC3: return.received changes the step of an assessed return to RECEIVED', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+    await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
+
+    await handleEvent(envelope('return.received', returnReceived, 'WAREHOUSE'));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'RECEIVED', reason: 'WRONG_PRINT' });
+  });
+
+  it('AC3: return.received also moves a return that is not assessed yet to RECEIVED', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    // The product can be back at the Warehouse before the webshop assessed the return
+    await handleEvent(envelope('return.received', returnReceived, 'WAREHOUSE'));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'RECEIVED' });
+  });
+
+  it('AC3: a return.received handled before its return.requested still ends with step RECEIVED', async () => {
+    // The first events find no return yet and warn
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
+    await handleEvent(envelope('return.received', returnReceived, 'WAREHOUSE'));
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'RECEIVED', reason: 'WRONG_PRINT' });
+    warn.mockRestore();
+  });
+
+  it('a return.received about another order does not change this return', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const otherOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    await handleEvent(envelope('return.received', { ...returnReceived, order_id: otherOrderId }, 'WAREHOUSE', otherOrderId));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'REQUESTED' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(otherOrderId));
     warn.mockRestore();
   });
 

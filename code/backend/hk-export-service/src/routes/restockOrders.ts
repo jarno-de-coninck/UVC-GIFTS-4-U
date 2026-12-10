@@ -16,6 +16,11 @@ const ListQuery = z.object({
   page_size: z.coerce.number().int().min(1).default(25),
 });
 
+/** The body of a dispatch: a whole number of at least 1 (API specification). */
+const DispatchBody = z.object({
+  quantity_dispatched: z.int().min(1),
+});
+
 /**
  * Creates the router for `/restock-orders`.
  *
@@ -80,14 +85,21 @@ export function createRestockOrdersRouter(db: PrismaClient): Router {
 
   /**
    * `POST /restock-orders/:restockOrderId/dispatch` with `quantity_dispatched` -
-   * dispatches the order and returns it, `404` for an unknown order or `409`
-   * for an order that is already fully dispatched.
+   * dispatches the order and returns it. `400` for a missing or invalid
+   * quantity, `404` for an unknown order, `409` for an order that is already
+   * fully dispatched and `422` for more than is still open.
    */
   router.post('/restock-orders/:restockOrderId/dispatch', async (req, res, next) => {
     const { restockOrderId } = req.params;
 
+    const body = DispatchBody.safeParse(req.body);
+    if (!body.success) {
+      res.status(400).json({ error: { code: 'VALIDATION_FAILED', message: z.prettifyError(body.error) } });
+      return;
+    }
+
     try {
-      const result = await dispatchRestockOrder(db, restockOrderId, req.body.quantity_dispatched);
+      const result = await dispatchRestockOrder(db, restockOrderId, body.data.quantity_dispatched);
 
       if (result.outcome === 'NOT_FOUND') {
         res.status(404).json({ error: { code: 'NOT_FOUND', message: `Restock order ${restockOrderId} does not exist` } });
@@ -95,6 +107,11 @@ export function createRestockOrdersRouter(db: PrismaClient): Router {
       }
       if (result.outcome === 'ALREADY_DISPATCHED') {
         res.status(409).json({ error: { code: 'CONFLICT', message: `Restock order ${restockOrderId} is already fully dispatched` } });
+        return;
+      }
+      if (result.outcome === 'TOO_MANY') {
+        // The message of the dispatch use case (E2)
+        res.status(422).json({ error: { code: 'BUSINESS_RULE_VIOLATED', message: `You can dispatch at most ${result.open} items.` } });
         return;
       }
 
