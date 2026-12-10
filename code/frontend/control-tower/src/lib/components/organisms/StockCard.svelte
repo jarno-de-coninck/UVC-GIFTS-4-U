@@ -15,11 +15,15 @@
 
   /**
    * How full the stock bar is, in percent, as in the prototype: the reorder point is the middle,
-   * so the bar is full at twice the reorder point. A reorder point of 0 never runs low, so its bar is full.
+   * so the bar is full at twice the reorder point. Empty without stock; full for stock with a reorder point of 0.
    */
   function barWidth({ current_stock, reorder_point }: StockItem): number {
+    if (current_stock === 0) return 0;
     return reorder_point === 0 ? 100 : Math.min(100, (current_stock / (reorder_point * 2)) * 100);
   }
+
+  /** No stock and a reorder point of 0: the Warehouse doesn't restock this SKU, so it is greyed out instead of a problem. */
+  const isNotRestocked = ({ current_stock, reorder_point }: StockItem) => current_stock === 0 && reorder_point === 0;
 
   /** Opens the restock form, with the first SKU chosen and a quantity of 1. */
   function openForm() {
@@ -34,7 +38,7 @@
 <section class="border-2 border-ink bg-white p-4 shadow-[4px_4px_0_var(--color-ink)]">
   <h2 class="mb-2 font-display text-[19px] leading-tight">Warehouse stock</h2>
   {#each stock as item (item.sku)}
-    <div class="mb-2.5">
+    <div class={['mb-2.5', isNotRestocked(item) && 'opacity-50']}>
       <div class="flex items-start justify-between gap-3">
         <div>
           <div>{item.product_name}</div>
@@ -42,9 +46,10 @@
         </div>
         <div class="flex flex-wrap items-center justify-end gap-2">
           <span class="text-sm opacity-70">{item.current_stock} / {item.reorder_point}</span>
-          <!-- Label and icon, so the risk never relies on the colour of the bar alone -->
+          <!-- Label and icon, so the risk never relies on the colour of the bar alone.
+               Out of stock is only a problem when the Warehouse restocks the SKU -->
           {#if item.current_stock === 0}
-            <Badge label="Out of stock" icon="error" tone="exception" />
+            <Badge label="Out of stock" icon="error" tone={isNotRestocked(item) ? 'default' : 'exception'} />
           {:else if item.is_stock_risk}
             <Badge label="Stock risk" icon="warning" tone="warning" />
           {/if}
