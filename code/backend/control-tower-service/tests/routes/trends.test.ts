@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
 import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
 import { envelope, orderReceived } from '../helpers/events.js';
-import { weekStart } from '../../src/lib/period.js';
+import { localDay, weekStart } from '../../src/lib/period.js';
 
 createTestDatabase('test-trends-api');
 
@@ -45,13 +45,14 @@ describe('GET /trends', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(12);
-    expect(res.body.data.at(-1).week_start_date).toBe(weekStart(new Date()).toISOString().slice(0, 10));
+    expect(res.body.data.at(-1).week_start_date).toBe(weekStart(localDay(new Date())).toISOString().slice(0, 10));
   });
 
   it('US-CT-34 AC1: counts the orders per week by the moment the webshop received them', async () => {
     await receiveOrderAt('2026-11-16T09:00:00Z');
     await receiveOrderAt('2026-11-24T10:00:00Z');
-    await receiveOrderAt('2026-11-29T23:59:00Z');
+    // Sunday 23:59 in Amsterdam
+    await receiveOrderAt('2026-11-29T22:59:00Z');
 
     const res = await request(app).get('/trends?from=2026-11-16&to=2026-11-29');
 
@@ -69,9 +70,21 @@ describe('GET /trends', () => {
     expect(res.body.data[0]).toEqual({ week_start_date: '2026-11-16', order_count: 0 });
   });
 
+  it('US-CT-34 AC1: counts an order at Monday 00:30 in Amsterdam in the new week, though it is still Sunday in UTC', async () => {
+    await receiveOrderAt('2026-11-22T23:30:00Z');
+
+    const res = await request(app).get('/trends?from=2026-11-16&to=2026-11-29');
+
+    expect(res.body.data).toEqual([
+      { week_start_date: '2026-11-16', order_count: 0 },
+      { week_start_date: '2026-11-23', order_count: 1 },
+    ]);
+  });
+
   it('does not count orders outside the period', async () => {
-    await receiveOrderAt('2026-11-15T23:59:00Z');
-    await receiveOrderAt('2026-11-30T00:00:00Z');
+    // Sunday 23:59 and Monday 00:00 in Amsterdam, around the period
+    await receiveOrderAt('2026-11-15T22:59:00Z');
+    await receiveOrderAt('2026-11-29T23:00:00Z');
 
     const res = await request(app).get('/trends?from=2026-11-16&to=2026-11-29');
 

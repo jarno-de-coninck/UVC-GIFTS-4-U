@@ -90,11 +90,11 @@ export interface StockTrend {
   order_count: number;
 }
 
-/** The days the insights are about; both days are included. */
+/** The days the insights are about, as dates in Amsterdam; both days are included. */
 export interface Period {
-  /** 00:00 UTC of the first day */
+  /** The first day, as 00:00 UTC of that date */
   from: Date;
-  /** 00:00 UTC of the last day */
+  /** The last day, as 00:00 UTC of that date */
   to: Date;
 }
 

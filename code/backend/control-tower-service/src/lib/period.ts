@@ -9,16 +9,33 @@ import type { Period } from '../types/index.js';
 /** Number of weeks shown when the request gives no period (US-CT-34 AC1). */
 export const DEFAULT_WEEKS = 12;
 
+/** One day in milliseconds. */
+export const DAY_IN_MS = 24 * 60 * 60 * 1000;
+
 /** One week in milliseconds. */
-export const WEEK_IN_MS = 7 * 24 * 60 * 60 * 1000;
+export const WEEK_IN_MS = 7 * DAY_IN_MS;
+
+/** The employees work in the Netherlands, so a day and a week start at midnight there, as the frontend shows. */
+const TIME_ZONE = 'Europe/Amsterdam';
+
+/** Writes a moment as its date in Amsterdam: en-CA writes dates as YYYY-MM-DD. */
+const amsterdamDate = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
 
 /**
- * The start of the week a moment falls in: Monday 00:00 UTC.
+ * The day a moment falls on in Amsterdam, as 00:00 UTC of that date. Summer and winter time are handled by Intl.
  *
- * @example weekStart(new Date('2026-11-29T23:00:00Z')) // 2026-11-23T00:00:00.000Z
+ * @example localDay(new Date('2026-11-22T23:30:00Z')) // 2026-11-23T00:00:00.000Z: Monday 00:30 in Amsterdam
  */
-export const weekStart = (date: Date): Date => {
-  const start = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+export const localDay = (moment: Date): Date => new Date(`${amsterdamDate.format(moment)}T00:00:00Z`);
+
+/**
+ * The Monday of the week a day falls in, as 00:00 UTC of that date.
+ *
+ * @param day - A date at 00:00 UTC, such as from {@link localDay}.
+ * @example weekStart(new Date('2026-11-29T00:00:00Z')) // 2026-11-23T00:00:00.000Z
+ */
+export const weekStart = (day: Date): Date => {
+  const start = new Date(day);
   // getUTCDay is 0 on Sunday, so Sunday goes back 6 days and Monday 0
   start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
   return start;
@@ -48,14 +65,13 @@ const dateOf = (name: string, value: unknown, fallback: Date): Date => {
 };
 
 /**
- * Reads the period that is asked for: by default the last {@link DEFAULT_WEEKS} weeks, including this one.
+ * Reads the period that is asked for: by default the last {@link DEFAULT_WEEKS} weeks up to today in Amsterdam.
  *
  * @param query - The request's query string, e.g. `{ from: '2026-09-07', to: '2026-11-29' }`.
  * @throws {ValidationError} When `from` or `to` is not a date, or `from` is after `to`.
  */
 export const parsePeriod = (query: Record<string, unknown>): Period => {
-  const now = new Date();
-  const to = dateOf('to', query.to, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())));
+  const to = dateOf('to', query.to, localDay(new Date()));
   const from = dateOf('from', query.from, new Date(weekStart(to).getTime() - (DEFAULT_WEEKS - 1) * WEEK_IN_MS));
   if (from > to) throw new ValidationError('from must be on or before to.');
   return { from, to };

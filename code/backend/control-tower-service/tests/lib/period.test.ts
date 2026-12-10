@@ -4,20 +4,31 @@
  * @module tests/lib/period
  */
 import { describe, it, expect, afterEach, jest } from '@jest/globals';
-import { parsePeriod, weekStart, weeksOf } from '../../src/lib/period.js';
+import { localDay, parsePeriod, weekStart, weeksOf } from '../../src/lib/period.js';
 import { ValidationError } from '../../src/lib/errors.js';
 
 afterEach(() => {
   jest.useRealTimers();
 });
 
+describe('localDay', () => {
+  it.each([
+    ['a winter evening stays on its day', '2026-11-23T22:59:59Z', '2026-11-23'],
+    ['Sunday 23:30 UTC in winter is Monday 00:30 in Amsterdam', '2026-11-22T23:30:00Z', '2026-11-23'],
+    ['Sunday 22:30 UTC in summer is Monday 00:30 in Amsterdam', '2026-07-05T22:30:00Z', '2026-07-06'],
+    ['Sunday 21:59 UTC in summer is still Sunday in Amsterdam', '2026-07-05T21:59:00Z', '2026-07-05'],
+  ])('%s', (_, moment, day) => {
+    expect(localDay(new Date(moment))).toEqual(new Date(`${day}T00:00:00Z`));
+  });
+});
+
 describe('weekStart', () => {
   it.each([
-    ['a Monday', '2026-11-23T00:00:00Z'],
-    ['a Wednesday afternoon', '2026-11-25T15:30:00Z'],
-    ['the last minute of Sunday', '2026-11-29T23:59:00Z'],
-  ])('puts %s in the week of Monday 23 November, 00:00 UTC', (_, moment) => {
-    expect(weekStart(new Date(moment))).toEqual(new Date('2026-11-23T00:00:00Z'));
+    ['a Monday', '2026-11-23'],
+    ['a Wednesday', '2026-11-25'],
+    ['a Sunday', '2026-11-29'],
+  ])('puts %s in the week of Monday 23 November', (_, day) => {
+    expect(weekStart(new Date(`${day}T00:00:00Z`))).toEqual(new Date('2026-11-23T00:00:00Z'));
   });
 });
 
@@ -34,6 +45,12 @@ describe('parsePeriod', () => {
     jest.useFakeTimers({ now: new Date('2026-11-26T14:03:00Z') });
 
     expect(parsePeriod({})).toEqual({ from: new Date('2026-09-07T00:00:00Z'), to: new Date('2026-11-26T00:00:00Z') });
+  });
+
+  it('US-CT-34 AC1: starts a new week when it is Monday in Amsterdam, even if it is still Sunday in UTC', () => {
+    jest.useFakeTimers({ now: new Date('2026-11-29T23:30:00Z') });
+
+    expect(parsePeriod({})).toEqual({ from: new Date('2026-09-14T00:00:00Z'), to: new Date('2026-11-30T00:00:00Z') });
   });
 
   it('reads from and to from the query string', () => {
