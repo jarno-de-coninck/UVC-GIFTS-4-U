@@ -100,7 +100,7 @@ describe('overview page', () => {
     render(Page);
 
     expect(await screen.findByText('Mug')).toBeInTheDocument();
-    expect(screen.getByText('48')).toBeInTheDocument();
+    expect(screen.getByText(/^48 \//)).toBeInTheDocument();
   });
 
   it('US-CT-22 AC1: still shows the orders when the stock fails to load', async () => {

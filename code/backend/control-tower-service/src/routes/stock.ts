@@ -19,7 +19,7 @@ export const stockRouter = Router();
  * // Request
  * GET /stock?page=1&page_size=25
  * // Response 200
- * { "data": [{ "sku": "MUG-WHT-330ML-001", "product_name": "Printed mug", "current_stock": 48 }], "page": 1, "page_size": 25, "total": 1 }
+ * { "data": [{ "sku": "MUG-WHT-330ML-001", "product_name": "Printed mug", "current_stock": 48, "reorder_point": 20 }], "page": 1, "page_size": 25, "total": 1 }
  */
 stockRouter.get('/', async (req, res) => {
   res.json(await stockService.listStock(parsePagination(req.query)));

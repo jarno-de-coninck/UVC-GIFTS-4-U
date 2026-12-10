@@ -25,9 +25,22 @@ describe('StockCard', () => {
 
     expect(screen.getByRole('heading', { name: 'Warehouse stock' })).toBeInTheDocument();
     expect(screen.getByText('MUG-WHT-330ML-001')).toBeInTheDocument();
-    expect(screen.getByText('48')).toBeInTheDocument();
+    // The stock level comes first, before the reorder point of AC2
+    expect(screen.getByText(/^48 \//)).toBeInTheDocument();
     expect(screen.getByText('T-shirt')).toBeInTheDocument();
-    expect(screen.getByText('540')).toBeInTheDocument();
+    expect(screen.getByText(/^540 \//)).toBeInTheDocument();
+  });
+
+  it('AC2: shows the reorder point of every SKU next to its stock', () => {
+    const stock = [
+      stockItem({ sku: 'MUG-WHT-330ML-001', current_stock: 48, reorder_point: 20 }),
+      stockItem({ sku: 'TSH-WHT-M-001', current_stock: 540, reorder_point: 150 })
+    ];
+
+    render(StockCard, { props: { stock } });
+
+    expect(screen.getByText('48 / 20')).toBeInTheDocument();
+    expect(screen.getByText('540 / 150')).toBeInTheDocument();
   });
 
   it('shows a message when no stock levels were received yet', () => {

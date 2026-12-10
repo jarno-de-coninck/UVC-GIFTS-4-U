@@ -33,6 +33,7 @@ export const stockItem = (overrides: Partial<StockItem> = {}): StockItem => ({
   sku: 'MUG-WHT-330ML-001',
   product_name: 'Mug',
   current_stock: 48,
+  reorder_point: 20,
   ...overrides
 });
 

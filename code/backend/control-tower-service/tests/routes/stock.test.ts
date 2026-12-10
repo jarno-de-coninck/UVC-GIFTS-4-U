@@ -20,8 +20,8 @@ const { app } = await import('../../src/app.js');
 /** Stock events are not about an order, so they get their own correlation id. */
 const STOCK_CORRELATION_ID = '6d1e2f3a-4b5c-4d6e-8f7a-9b0c1d2e3f4a';
 
-/** Sends a stock.level_changed for one SKU, as in products/api-message-design.md. */
-const stockLevel = (sku: string, productName: string, available: number) =>
+/** Sends a stock.level_changed for one SKU, as in products/api-message-design.md, with a reorder point of 100 unless given. */
+const stockLevel = (sku: string, productName: string, available: number, reorderPoint = 100) =>
   handleEvent(
     envelope(
       'stock.level_changed',
@@ -31,7 +31,7 @@ const stockLevel = (sku: string, productName: string, available: number) =>
         quantity_on_hand: available,
         quantity_reserved: 0,
         quantity_available: available,
-        reorder_point: 100,
+        reorder_point: reorderPoint,
         physical_store_stock: 0,
         quantity_delta: -1,
       },
@@ -62,6 +62,18 @@ describe('GET /stock', () => {
     expect(res.body.data).toEqual([
       expect.objectContaining({ sku: 'MUG-WHT-330ML-001', product_name: 'Mug', current_stock: 48 }),
       expect.objectContaining({ sku: 'TSH-WHT-M-001', product_name: 'T-shirt', current_stock: 540 }),
+    ]);
+  });
+
+  it('US-CT-22 AC2: returns the reorder point of every SKU', async () => {
+    await stockLevel('MUG-WHT-330ML-001', 'Mug', 48, 20);
+    await stockLevel('TSH-WHT-M-001', 'T-shirt', 540, 150);
+
+    const res = await request(app).get('/stock');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ sku: 'MUG-WHT-330ML-001', reorder_point: 20 }),
+      expect.objectContaining({ sku: 'TSH-WHT-M-001', reorder_point: 150 }),
     ]);
   });
 
