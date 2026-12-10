@@ -54,7 +54,10 @@
           <div>{item.product_name}</div>
           {#if isShort(item)}
             <!-- A button, not a link: it opens a dialog on this page -->
-            <button type="button" class="text-sm underline" onclick={() => (shortSku = item.sku)}>{item.sku}</button>
+            <!-- aria-haspopup: a screen reader says the button opens a dialog -->
+            <button type="button" class="text-sm underline" aria-haspopup="dialog" onclick={() => (shortSku = item.sku)}>
+              {item.sku}
+            </button>
           {:else}
             <div class="text-sm opacity-70">{item.sku}</div>
           {/if}

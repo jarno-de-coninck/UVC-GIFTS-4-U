@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import OrdersTable from './OrdersTable.svelte';
   import { fetchAffectedOrders } from '#lib/api.js';
   import { button } from '#lib/styles.js';
@@ -23,6 +24,12 @@
 
   /** Moves the focus to the close button when the dialog opens, so a keyboard user is inside the dialog. */
   const focus = (element: HTMLElement) => element.focus();
+
+  // Gives the focus back to the SKU that opened the dialog, so a keyboard user continues where they were
+  const opener = document.activeElement;
+  onDestroy(() => {
+    if (opener instanceof HTMLElement) opener.focus();
+  });
 </script>
 
 <svelte:window onkeydown={closeOnEscape} />

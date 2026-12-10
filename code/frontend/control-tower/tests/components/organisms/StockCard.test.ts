@@ -138,6 +138,25 @@ describe('StockCard affected orders', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it('gives the focus back to the SKU after the dialog closes, so a keyboard user continues there', async () => {
+    vi.mocked(fetchAffectedOrders).mockResolvedValueOnce([]);
+    render(StockCard, { props: { stock: [stockItem({ current_stock: 12, reorder_point: 20, is_stock_risk: true })] } });
+    const sku = screen.getByRole('button', { name: 'MUG-WHT-330ML-001' });
+
+    // fireEvent.click doesn't focus, as a real click or Enter does
+    sku.focus();
+    await fireEvent.click(sku);
+    await fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(sku).toHaveFocus();
+  });
+
+  it('tells a screen reader that the SKU opens a dialog', () => {
+    render(StockCard, { props: { stock: [stockItem({ current_stock: 12, reorder_point: 20, is_stock_risk: true })] } });
+
+    expect(screen.getByRole('button', { name: 'MUG-WHT-330ML-001' })).toHaveAttribute('aria-haspopup', 'dialog');
+  });
 });
 
 /** Opens the restock form, picks the T-shirt, and fills in a quantity and a reason. */
