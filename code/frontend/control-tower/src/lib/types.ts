@@ -46,6 +46,8 @@ export type OrderEvent = {
   event_type: string;
   /** ISO 8601 timestamp of when it happened at the partner */
   occurred_at: string;
+  /** The partner that reported it */
+  producer: Partner;
 };
 
 /** The body of `POST /actions` for a reprint of one order item. */
