@@ -1,5 +1,5 @@
 /**
- * Supertest tests for the restock order endpoints (US-HK-06 AC1, backend part, US-HK-04 AC1 and AC3, and US-HK-05 AC1).
+ * Supertest tests for the restock order endpoints (US-HK-06 AC1, backend part, US-HK-04 AC1 and AC3, US-HK-05 AC1, and US-HK-07 AC1 and AC2).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API returns from the HK database.
@@ -213,5 +213,46 @@ describe('POST /restock-orders/:restockOrderId/dispatch', () => {
     expect(await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: OLDER_ID } })).toEqual(orderBefore);
     // Only the restock.dispatched and transport.requested of the first dispatch
     expect(await prisma.outboxEvent.count()).toBe(2);
+  });
+});
+
+describe('POST /restock-orders/:restockOrderId/scenarios/delay', () => {
+  const delay = { reason: 'Container ship delayed', problem_dimension: 'TIME', delay_days: 5 };
+
+  it('returns 202 with the order, its new expected delivery date and the exception (US-HK-07 AC1)', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+    const res = await request(app).post(`/restock-orders/${OLDER_ID}/scenarios/delay`).send(delay);
+
+    expect(res.status).toBe(202);
+    expect(res.body).toMatchObject({
+      restock_order_id: OLDER_ID,
+      expected_delivery_date: '2026-12-21T10:00:00.000Z',
+      exceptions: [
+        {
+          restock_order_id: OLDER_ID,
+          exception_type: 'DISPATCH_DELAY',
+          problem_dimension: 'TIME',
+          reason: 'Container ship delayed',
+          revised_delivery_date: '2026-12-21T10:00:00.000Z',
+        },
+      ],
+    });
+  });
+
+  it('writes exactly one restock.delayed to the outbox (US-HK-07 AC2)', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+    await request(app).post(`/restock-orders/${OLDER_ID}/scenarios/delay`).send(delay);
+
+    expect(await prisma.outboxEvent.findMany()).toEqual([expect.objectContaining({ eventType: 'restock.delayed', correlationId: OLDER_ID })]);
+  });
+
+  it('returns 404 NOT_FOUND for an unknown restock order', async () => {
+    const res = await request(app).post(`/restock-orders/${UNKNOWN_ID}/scenarios/delay`).send(delay);
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Restock order ${UNKNOWN_ID} does not exist` } });
+    expect(await prisma.outboxEvent.count()).toBe(0);
   });
 });

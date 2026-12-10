@@ -6,6 +6,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { delayRestockOrder } from '../restock/delayRestockOrder.js';
 import { dispatchRestockOrder } from '../restock/dispatchRestockOrder.js';
 import { toRestockOrderResource } from '../restock/restockOrderResource.js';
 
@@ -98,6 +99,29 @@ export function createRestockOrdersRouter(db: PrismaClient): Router {
       }
 
       res.json(toRestockOrderResource(result.order));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * `POST /restock-orders/:restockOrderId/scenarios/delay` with `reason`,
+   * `problem_dimension` and `delay_days` - saves the delay and returns `202`
+   * with the order, or `404` for an unknown order.
+   */
+  router.post('/restock-orders/:restockOrderId/scenarios/delay', async (req, res, next) => {
+    const { restockOrderId } = req.params;
+    const { reason, problem_dimension: problemDimension, delay_days: delayDays } = req.body;
+
+    try {
+      const result = await delayRestockOrder(db, restockOrderId, { reason, problemDimension, delayDays });
+
+      if (result.outcome === 'NOT_FOUND') {
+        res.status(404).json({ error: { code: 'NOT_FOUND', message: `Restock order ${restockOrderId} does not exist` } });
+        return;
+      }
+
+      res.status(202).json(toRestockOrderResource(result.order));
     } catch (error) {
       next(error);
     }
