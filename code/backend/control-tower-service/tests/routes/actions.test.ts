@@ -86,6 +86,16 @@ describe('POST /actions', () => {
     expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringContaining('action_type') });
   });
 
+  it('answers 400 VALIDATION_FAILED and saves nothing for more than the customer ordered', async () => {
+    // The white T-shirt was ordered twice
+    const res = await request(app).post('/actions').send({ ...reprint, quantity: 3 });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringContaining('ordered 2') });
+    expect(await prisma.partnerAction.count()).toBe(0);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
   it('answers 404 NOT_FOUND and saves nothing for an item that is not in the order', async () => {
     const res = await request(app)
       .post('/actions')

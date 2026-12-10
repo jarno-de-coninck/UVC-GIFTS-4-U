@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
-import { NotFoundError } from '../lib/errors.js';
+import { NotFoundError, ValidationError } from '../lib/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { ActionRequest } from '../lib/actionRequest.js';
 import type { PartnerAction } from '../types/index.js';
@@ -33,10 +33,14 @@ export class ActionService {
    *
    * @param request - The checked body of `POST /actions`.
    * @throws {NotFoundError} When the order doesn't have that order item.
+   * @throws {ValidationError} When the quantity is more than the customer ordered of that item.
    */
   async startAction(request: ActionRequest): Promise<PartnerAction> {
     const item = await prisma.trackedOrderItem.findFirst({ where: { id: request.order_item_id, orderId: request.order_id } });
     if (!item) throw new NotFoundError(`Order item ${request.order_item_id} of order ${request.order_id} not found.`);
+    if (request.quantity > item.quantity) {
+      throw new ValidationError(`quantity: the customer ordered ${item.quantity}, so a reprint can't be for more.`);
+    }
     // Known before saving, because the action and its command share it
     const actionId = randomUUID();
     const [action] = await prisma.$transaction([
