@@ -6,7 +6,7 @@
 import { prisma } from '../lib/prisma.js';
 import { NotFoundError } from '../lib/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import type { Page, Pagination, TrackedOrder } from '../types/index.js';
+import type { OrderFilters, Page, Pagination, TrackedOrder } from '../types/index.js';
 
 /**
  * What is loaded with every order: the id, SKU and quantity of each of its items, the name of its responsible partner,
@@ -49,12 +49,15 @@ export class OrderService {
    * One page of the open orders for the overview, sorted by order number so every page stays the same.
    *
    * @param pagination - Which page, and how many orders per page.
+   * @param filters - Only the open orders that match, e.g. one status.
    */
-  async listOrders({ page, pageSize }: Pagination): Promise<Page<TrackedOrder>> {
-    // One transaction, so the page and the total come from the same moment. Both count only open orders
+  async listOrders({ page, pageSize }: Pagination, { status }: OrderFilters = {}): Promise<Page<TrackedOrder>> {
+    // AND, so a filter on DELIVERED can't undo the open orders rule; an undefined status filters nothing
+    const where = { AND: [openOrders, { currentStatus: status }] } satisfies Prisma.TrackedOrderWhereInput;
+    // One transaction, so the page and the total come from the same moment. Both count only the matching orders
     const [orders, total] = await prisma.$transaction([
-      prisma.trackedOrder.findMany({ where: openOrders, include, orderBy: { orderNumber: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
-      prisma.trackedOrder.count({ where: openOrders }),
+      prisma.trackedOrder.findMany({ where, include, orderBy: { orderNumber: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.trackedOrder.count({ where }),
     ]);
     return { data: orders.map(toTrackedOrder), page, page_size: pageSize, total };
   }

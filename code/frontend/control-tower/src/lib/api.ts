@@ -4,9 +4,13 @@ import type { ActionRequest, OrderEvent, StockItem, StockTrend, TrackedOrder } f
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
 
-/** All open orders for the overview. */
-export async function fetchOrders(): Promise<TrackedOrder[]> {
-  const res = await fetch(`${API_URL}/orders`);
+/**
+ * The open orders for the overview.
+ *
+ * @param status - Only the orders with this status; '' for all open orders.
+ */
+export async function fetchOrders(status: TrackedOrder['current_status'] | '' = ''): Promise<TrackedOrder[]> {
+  const res = await fetch(`${API_URL}/orders${status ? `?status=${status}` : ''}`);
   if (!res.ok) throw new Error(`Could not load the orders (${res.status})`);
   return (await res.json()).data;
 }
