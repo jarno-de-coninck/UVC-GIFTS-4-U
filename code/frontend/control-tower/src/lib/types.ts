@@ -67,8 +67,16 @@ export type ExtraRestockRequest = {
   reason: string;
 };
 
+/** The body of `POST /actions` for a new delivery attempt; the API adds the tracking number of the parcel. */
+export type RedeliveryRequest = {
+  action_type: 'REDELIVERY';
+  order_id: string;
+  /** Why DHL delivers again, for example the customer was not home */
+  reason: string;
+};
+
 /** The body of `POST /actions`: `action_type` decides which other fields it has. */
-export type ActionRequest = ReprintRequest | ExtraRestockRequest;
+export type ActionRequest = ReprintRequest | ExtraRestockRequest | RedeliveryRequest;
 
 /** The StockItem resource of the Control Tower API: the last known stock of one SKU. */
 export type StockItem = {

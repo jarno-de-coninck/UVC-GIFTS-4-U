@@ -20,8 +20,8 @@
     onsent: () => void;
     /** Called when the employee cancels */
     onclose: () => void;
-    /** The fields of this action, shown above the reason */
-    children: Snippet;
+    /** The fields of this action, shown above the reason; left out when the reason is all it needs */
+    children?: Snippet;
   } = $props();
 
   /** Unique per dialog, so the dialog is named by its own title */
@@ -76,7 +76,7 @@
     <form onsubmit={submit} use:focusFirstField>
       <h2 id={titleId} class="mb-2 font-display text-[19px] leading-tight">{title}</h2>
       <p class="mb-3">{description}</p>
-      {@render children()}
+      {@render children?.()}
       <label class={label}>
         Reason
         <textarea class={field} rows="3" required bind:value={reason}></textarea>
