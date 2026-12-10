@@ -31,7 +31,8 @@ const connection = await amqp.connect(process.env.RABBITMQ_URL || 'amqp://guest:
 connection.on('error', (error) => console.error('RabbitMQ connection error:', error));
 connection.on('close', () => {
   console.error('RabbitMQ connection closed, stopping so the service is restarted');
-  process.exit(1);
+  // Send the waiting B2B emails first: they don't need RabbitMQ (US-CT-26)
+  void sendAllB2bAlerts().finally(() => process.exit(1));
 });
 const channel = await connection.createChannel();
 // assert* creates the exchange/queue if they don't exist yet, with the same settings as the publishers

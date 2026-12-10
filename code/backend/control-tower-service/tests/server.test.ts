@@ -213,14 +213,28 @@ describe('losing the RabbitMQ connection', () => {
     consoleError.mockClear();
   });
 
-  it('AC2: stops with exit code 1 when the connection closes, so Docker restarts it', () => {
+  it('AC2: stops with exit code 1 when the connection closes, so Docker restarts it', async () => {
     // A fake exit, so the test run itself keeps going
     const exit = jest.spyOn(process, 'exit').mockImplementation(() => undefined as never);
 
     connection.emit('close');
+    // Lets the waiting B2B emails be sent before checking the exit
+    await new Promise(setImmediate);
 
     expect(exit).toHaveBeenCalledWith(1);
     expect(consoleError).toHaveBeenCalledWith('RabbitMQ connection closed, stopping so the service is restarted');
+    exit.mockRestore();
+  });
+
+  it('US-CT-26 AC1: sends the waiting B2B emails before it stops, as they don\'t need RabbitMQ', async () => {
+    sendAllB2bAlerts.mockClear();
+    const exit = jest.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+
+    connection.emit('close');
+    await new Promise(setImmediate);
+
+    expect(sendAllB2bAlerts).toHaveBeenCalled();
+    expect(sendAllB2bAlerts.mock.invocationCallOrder[0]).toBeLessThan(exit.mock.invocationCallOrder[0]);
     exit.mockRestore();
   });
 
@@ -236,6 +250,7 @@ describe('losing the RabbitMQ connection', () => {
 /** Tests for US-CT-26 AC1: a restart doesn't lose the B2B emails that wait for their 30 seconds. */
 describe('stopping the service', () => {
   it('AC1: sends the waiting B2B emails before it stops on SIGTERM, as Docker sends it', async () => {
+    sendAllB2bAlerts.mockClear();
     const exit = jest.spyOn(process, 'exit').mockImplementation(() => undefined as never);
 
     process.emit('SIGTERM', 'SIGTERM');
