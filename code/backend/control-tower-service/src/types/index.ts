@@ -82,6 +82,22 @@ export interface PartnerAction {
   triggered_at: string;
 }
 
+/** The StockTrend resource: the numbers of one week. More fields are added per acceptance criterion. */
+export interface StockTrend {
+  /** The Monday the week starts on, as `YYYY-MM-DD` */
+  week_start_date: string;
+  /** Number of orders the webshop received that week */
+  order_count: number;
+}
+
+/** The days the insights are about; both days are included. */
+export interface Period {
+  /** 00:00 UTC of the first day */
+  from: Date;
+  /** 00:00 UTC of the last day */
+  to: Date;
+}
+
 /** Which page of a list is asked for. */
 export interface Pagination {
   page: number;
