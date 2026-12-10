@@ -44,17 +44,20 @@ export async function handleRestockConfirmed(event: EventEnvelope): Promise<void
   const occurredAt = new Date(event.occurred_at);
   const confirmation = { status: 'CONFIRMED', expectedDeliveryDate: new Date(expected_delivery_date), lastUpdatedAt: occurredAt } as const;
 
-  // Only when nothing newer is saved (products/api-message-design.md, Reliability: messages can arrive late)
-  const { count } = await prisma.restockOrder.updateMany({
-    where: { restockOrderId: restock_order_id, lastUpdatedAt: { lte: occurredAt } },
-    data: confirmation,
-  });
-  if (count > 0) return;
+  // One transaction: messages are handled in parallel, and a restock.ordered saved between the two steps would lose the confirmation
+  await prisma.$transaction(async (tx) => {
+    // Only when nothing newer is saved (products/api-message-design.md, Reliability: messages can arrive late)
+    const { count } = await tx.restockOrder.updateMany({
+      where: { restockOrderId: restock_order_id, lastUpdatedAt: { lte: occurredAt } },
+      data: confirmation,
+    });
+    if (count > 0) return;
 
-  // Not updated: the restock order has a newer state (kept by the empty update), or restock.ordered has not arrived yet
-  await prisma.restockOrder.upsert({
-    where: { restockOrderId: restock_order_id },
-    update: {},
-    create: { restockOrderId: restock_order_id, sku, quantityOrdered: quantity_ordered, ...confirmation },
+    // Not updated: the restock order has a newer state (kept by the empty update), or restock.ordered has not arrived yet
+    await tx.restockOrder.upsert({
+      where: { restockOrderId: restock_order_id },
+      update: {},
+      create: { restockOrderId: restock_order_id, sku, quantityOrdered: quantity_ordered, ...confirmation },
+    });
   });
 }

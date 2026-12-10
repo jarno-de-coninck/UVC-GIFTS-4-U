@@ -129,6 +129,13 @@ describe('restock.confirmed', () => {
     });
   });
 
+  it('AC2: keeps the confirmation when restock.ordered is handled at the same time', async () => {
+    // RabbitMQ delivers both almost at once, and the consumer handles messages in parallel
+    await Promise.all([handleEvent(restockConfirmed()), handleEvent(restockOrdered())]);
+
+    expect(await savedRestock()).toMatchObject({ status: 'CONFIRMED', expectedDeliveryDate: new Date('2026-12-10T12:00:00Z') });
+  });
+
   it('AC2: changes nothing when the confirmation is older than the saved state', async () => {
     await handleEvent(restockOrdered());
     // Set directly: the in transit event of DHL is handled in AC4
