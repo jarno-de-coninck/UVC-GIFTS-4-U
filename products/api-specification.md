@@ -360,7 +360,7 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 | GET | `/restock-orders` | Restock orders with delays | 200 RestockOverview[] | Must Have |
 | POST | `/actions` | Start an action at a partner | 202 PartnerAction | Must Have |
 | GET | `/actions` | Actions and their status | 200 PartnerAction[] | Must Have |
-| GET | `/trends` | Orders and stock per SKU per week | 200 StockTrend[] | Should Have |
+| GET | `/trends` | Orders and stock per SKU per week, from `from` to `to` (`YYYY-MM-DD`). By default the last 12 weeks, at most 104 weeks. Weeks start on Monday 00:00 Amsterdam time. Not paginated: returns `{ "data": [...] }` with every week of the period | 200 StockTrend[] | Should Have |
 | GET | `/kpis` | KPI overview | 200 Kpi[] | Could Have |
 | POST | `/customer-updates` | Send an update to the customers of several orders | 202 | Could Have |
 
@@ -464,3 +464,5 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 | `POST /actions` | 400 | The `quantity` of a `REPRINT` is higher than the ordered quantity of the item |
 | `POST /actions` | 404 | Unknown order item (`REPRINT`), order (`REDELIVERY`) or SKU (`EXTRA_RESTOCK`) |
 | `POST /actions` | 409 | `REDELIVERY` for an order that is not `IN_TRANSIT`: not picked up yet, or already delivered |
+| `GET /trends` | 400 | `from` or `to` is not a date as `YYYY-MM-DD`, or `from` is after `to` (today when not given) |
+| `GET /trends` | 400 | The period is longer than 104 weeks |
