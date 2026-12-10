@@ -96,10 +96,10 @@ tests/
 │   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down, confirms 1 and 50 orders within 5 seconds
 ├── restock/
 │   ├── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year
-│   ├── dispatchRestockOrder.test.ts  # DISPATCHED with quantity and time, one valid restock.dispatched and transport.requested in the outbox, parcel from the dispatched quantity, partial delivery and its rest, unknown SKU or order, already dispatched order refused
+│   ├── dispatchRestockOrder.test.ts  # DISPATCHED with quantity and time, one valid restock.dispatched and transport.requested in the outbox, parcel from the dispatched quantity, partial delivery and its rest, unknown SKU or order, already dispatched order and more than is open refused
 │   └── skuDimensions.test.ts   # All 24 SKUs, parcel = unit × quantity rounded to grams, unknown SKU
 └── routes/
-    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404, dispatch 200 with both messages in the outbox, partial 200, 404 and 409
+    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404, dispatch 200 with both messages in the outbox, partial 200, 400 for invalid quantities, 404, 409 and 422
 
 data/                       # Local SQLite databases (git-ignored)
 entrypoint.sh               # Docker start: runs the migrations, then the server
@@ -258,7 +258,7 @@ After changing `prisma/schema.prisma`, create a new migration with `npm run pris
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "hk-export-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while HK is (re)connecting to RabbitMQ |
 | `GET` | `/restock-orders` | All restock orders, newest first, as `{ "data": [...], "page": 1, "page_size": 25, "total": 2 }`. Optional `page` and `page_size` (whole numbers of at least 1; defaults 1 and 25). An invalid value gives `400` `VALIDATION_FAILED` |
 | `GET` | `/restock-orders/:restockOrderId` | One restock order with its `exceptions`. `404` `NOT_FOUND` for an unknown id |
-| `POST` | `/restock-orders/:restockOrderId/dispatch` | Body `{ "quantity_dispatched": 50 }`. Adds `quantity_dispatched` to the order and sets `dispatched_at`; the order becomes `PARTIALLY_DISPATCHED` while part of it is still open and `DISPATCHED` when all is sent. Writes a `restock.dispatched` and a `transport.requested` to the outbox and returns the order. `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for an order that is already fully dispatched |
+| `POST` | `/restock-orders/:restockOrderId/dispatch` | Body `{ "quantity_dispatched": 50 }`. Adds `quantity_dispatched` to the order and sets `dispatched_at`; the order becomes `PARTIALLY_DISPATCHED` while part of it is still open and `DISPATCHED` when all is sent. Writes a `restock.dispatched` and a `transport.requested` to the outbox and returns the order. `400` `VALIDATION_FAILED` for a missing or invalid quantity, `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for an order that is already fully dispatched, `422` `BUSINESS_RULE_VIOLATED` for more than is still open |
 
 The endpoints follow the HK Export section of [products/api-specification.md](../../../products/api-specification.md#hk-export). Each order is a `SupplierRestockOrder`: the `supplier_restock_order` columns in `snake_case` plus `exceptions` with its `dispatch_exception` rows. Dates are ISO 8601 in UTC, and `dispatched_at` is `null` until the order is dispatched:
 
@@ -329,7 +329,16 @@ HK can send less than ordered and the rest later (US-HK-05). The order keeps the
 
 `dispatched_at` is the time of the latest shipment.
 
-For now the body is not checked: a `quantity_dispatched` that is missing, 0 or higher than what is still open is not refused yet. That follows in CODE-HK-16.
+#### Invalid quantities
+
+A dispatch with an invalid quantity is refused and nothing is saved or sent (US-HK-05 AC4):
+
+| Request | Answer |
+| --- | --- |
+| `quantity_dispatched` missing, 0, negative, not a whole number or text | `400` `VALIDATION_FAILED` with the zod message, checked in the route before the database is read |
+| More than is still open (ordered minus already dispatched) | `422` `BUSINESS_RULE_VIOLATED`: `You can dispatch at most 30 items.` (the message of the use case) |
+
+Exactly what is still open is a normal dispatch of the rest. Together with the `409`, this makes sure that in total never more than ordered is dispatched.
 
 ---
 
