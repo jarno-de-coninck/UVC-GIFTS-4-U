@@ -79,3 +79,84 @@ describe('restock.ordered', () => {
     expect(await prisma.restockOrder.count()).toBe(0);
   });
 });
+
+/** When Hong Kong Novelty Goods confirms the test restock order: one hour after it was ordered, unless given. */
+const CONFIRMED_AT = '2026-11-26T15:03:00Z';
+
+/** A restock.confirmed event of Hong Kong Novelty Goods, complete as in products/api-message-design.md. */
+const restockConfirmed = (occurredAt = CONFIRMED_AT, expectedDeliveryDate = '2026-12-10T12:00:00Z') => ({
+  ...envelope(
+    'restock.confirmed',
+    {
+      restock_order_id: RESTOCK_ORDER_ID,
+      sku: 'MUG-WHT-330ML-001',
+      quantity_ordered: 500,
+      expected_delivery_date: expectedDeliveryDate,
+    },
+    'HK_EXPORT',
+    RESTOCK_ORDER_ID,
+  ),
+  occurred_at: occurredAt,
+});
+
+/** Tests for US-CT-24 AC2: Hong Kong Novelty Goods confirms a restock order. */
+describe('restock.confirmed', () => {
+  it('AC2: saves the expected delivery date and changes the status to CONFIRMED', async () => {
+    await handleEvent(restockOrdered());
+
+    await handleEvent(restockConfirmed());
+
+    expect(await savedRestock()).toMatchObject({
+      status: 'CONFIRMED',
+      expectedDeliveryDate: new Date('2026-12-10T12:00:00Z'),
+      lastUpdatedAt: new Date(CONFIRMED_AT),
+    });
+  });
+
+  it('AC2: saves the confirmed restock order when the confirmation arrives before restock.ordered', async () => {
+    await handleEvent(restockConfirmed());
+
+    // The late restock.ordered must not move the status back
+    await handleEvent(restockOrdered());
+
+    expect(await savedRestock()).toEqual({
+      restockOrderId: RESTOCK_ORDER_ID,
+      sku: 'MUG-WHT-330ML-001',
+      quantityOrdered: 500,
+      status: 'CONFIRMED',
+      expectedDeliveryDate: new Date('2026-12-10T12:00:00Z'),
+      lastUpdatedAt: new Date(CONFIRMED_AT),
+    });
+  });
+
+  it('AC2: changes nothing when the confirmation is older than the saved state', async () => {
+    await handleEvent(restockOrdered());
+    // Set directly: the in transit event of DHL is handled in AC4
+    await prisma.restockOrder.update({
+      where: { restockOrderId: RESTOCK_ORDER_ID },
+      data: { status: 'IN_TRANSIT', lastUpdatedAt: new Date('2026-12-05T10:00:00Z') },
+    });
+
+    await handleEvent(restockConfirmed());
+
+    expect(await savedRestock()).toMatchObject({ status: 'IN_TRANSIT', expectedDeliveryDate: null });
+  });
+
+  it('AC2: saves the newest date when the confirmation arrives twice', async () => {
+    await handleEvent(restockOrdered());
+    await handleEvent(restockConfirmed());
+
+    // A new event_id, so handleEvent doesn't skip it as an already processed event
+    await handleEvent(restockConfirmed('2026-11-27T09:00:00Z', '2026-12-12T12:00:00Z'));
+
+    expect(await savedRestock()).toMatchObject({ status: 'CONFIRMED', expectedDeliveryDate: new Date('2026-12-12T12:00:00Z') });
+  });
+
+  it('changes nothing for a confirmation without a valid expected delivery date', async () => {
+    await handleEvent(restockOrdered());
+
+    await expect(handleEvent(restockConfirmed(CONFIRMED_AT, 'next week'))).rejects.toThrow();
+
+    expect(await savedRestock()).toMatchObject({ status: 'ORDERED', expectedDeliveryDate: null });
+  });
+});
