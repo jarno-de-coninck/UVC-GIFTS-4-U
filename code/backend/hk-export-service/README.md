@@ -61,7 +61,7 @@ src/
 │   └── prisma.ts               # The shared Prisma client for the HK database
 ├── messaging/
 │   ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
-│   ├── consume.ts          # Reads a queue, acks each message only after it is handled and requeues a failed one once
+│   ├── consume.ts          # Reads a queue, acks each message only after it is handled and requeues a failed one once after 2 seconds
 │   ├── schemas.ts          # zod schemas of the events HK receives and publishes (the shared event contract)
 │   ├── EventPublisher.ts   # Validates every event against the schemas before sending it
 │   ├── ChannelSender.ts    # Sends events over a RabbitMQ confirm channel and waits for the broker's confirm
@@ -94,7 +94,7 @@ tests/
 ├── messaging/
 │   ├── fixtures.ts         # A valid example of every event HK receives and publishes
 │   ├── topology.test.ts    # Declare tests with a mocked channel
-│   ├── consume.test.ts     # Ack after handling, requeue a failed message once, drop it after a retry, drop non-JSON messages
+│   ├── consume.test.ts     # Ack after handling, requeue a failed message once after 2 seconds, drop it after a retry, drop non-JSON messages
 │   ├── schemas.test.ts     # Valid events pass, missing or wrong fields fail
 │   ├── EventPublisher.test.ts  # Invalid events are logged and not sent
 │   ├── ChannelSender.test.ts   # Publishes persistent JSON, resolves on the confirm, rejects on a nack, a close or no channel
@@ -182,12 +182,14 @@ The message is acknowledged only after it is saved, so it is not lost when HK st
 | Saved | Acknowledged |
 | Invalid (breaks the contract) | Logged and acknowledged: it would fail the same way every time |
 | Not JSON | Logged and dropped without requeueing, for the same reason |
-| Saving fails, e.g. the database is briefly unavailable | Requeued once, so RabbitMQ delivers it again right away |
+| Saving fails, e.g. the database is briefly unavailable | Requeued once after 2 seconds, so the problem has time to pass before RabbitMQ delivers it again |
 | Saving fails again on that redelivery | Logged and dropped, so it can never loop |
 | HK crashes before the commit | Not acknowledged, so RabbitMQ delivers it again after the restart and HK saves it then |
 | HK crashes after the commit but before the ack | Delivered again after the restart and ignored as a duplicate: still one order and one `restock.confirmed` |
 
 RabbitMQ marks a message that was delivered before as `redelivered`; `consume.ts` uses that flag to retry only once. A message that is redelivered after a crash therefore has no retry left: when saving it fails too, it is dropped.
+
+RabbitMQ delivers a requeued message again right away, so `consume.ts` waits `DEFAULT_RETRY_DELAY_MS` (2 seconds) before it requeues. Without that wait the retry would only help when the problem is already gone. The queue waits meanwhile, because HK handles one message at a time; for a short problem that is fine.
 
 **Try it yourself.** The warehouse does not publish `restock.ordered` on `gifts4u.events` yet, so publish one by hand. Start HK and RabbitMQ (`docker compose up --build hk-export-service` in `code/backend`), then:
 
