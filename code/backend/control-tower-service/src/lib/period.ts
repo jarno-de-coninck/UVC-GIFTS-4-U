@@ -9,6 +9,9 @@ import type { Period } from '../types/index.js';
 /** Number of weeks shown when the request gives no period (US-CT-34 AC1). */
 export const DEFAULT_WEEKS = 12;
 
+/** The longest period that can be asked for: two years, enough to compare this Christmas with the last one. */
+export const MAX_WEEKS = 104;
+
 /** One day in milliseconds. */
 export const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
@@ -68,11 +71,14 @@ const dateOf = (name: string, value: unknown, fallback: Date): Date => {
  * Reads the period that is asked for: by default the last {@link DEFAULT_WEEKS} weeks up to today in Amsterdam.
  *
  * @param query - The request's query string, e.g. `{ from: '2026-09-07', to: '2026-11-29' }`.
- * @throws {ValidationError} When `from` or `to` is not a date, or `from` is after `to`.
+ * @throws {ValidationError} When `from` or `to` is not a date, `from` is after `to`, or the period is longer than {@link MAX_WEEKS} weeks.
  */
 export const parsePeriod = (query: Record<string, unknown>): Period => {
   const to = dateOf('to', query.to, localDay(new Date()));
   const from = dateOf('from', query.from, new Date(weekStart(to).getTime() - (DEFAULT_WEEKS - 1) * WEEK_IN_MS));
-  if (from > to) throw new ValidationError('from must be on or before to.');
+  if (from > to) throw new ValidationError('from must be on or before to (today when not given).');
+  // A typo such as 0026 instead of 2026 would otherwise ask for thousands of weeks
+  const weeks = (weekStart(to).getTime() - weekStart(from).getTime()) / WEEK_IN_MS + 1;
+  if (weeks > MAX_WEEKS) throw new ValidationError(`The period can be at most ${MAX_WEEKS} weeks.`);
   return { from, to };
 };

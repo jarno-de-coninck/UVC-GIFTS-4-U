@@ -68,9 +68,23 @@ describe('parsePeriod', () => {
     expect(() => parsePeriod(query)).toThrow(new ValidationError(`${name} must be a date as YYYY-MM-DD.`));
   });
 
-  it('rejects a from after to', () => {
-    expect(() => parsePeriod({ from: '2026-11-30', to: '2026-11-01' })).toThrow(
-      new ValidationError('from must be on or before to.'),
-    );
+  it.each([
+    ['a from after to', { from: '2026-11-30', to: '2026-11-01' }],
+    ['a from in the future without a to', { from: '2026-12-01' }],
+  ])('rejects %s', (_, query) => {
+    jest.useFakeTimers({ now: new Date('2026-11-26T14:03:00Z') });
+
+    expect(() => parsePeriod(query)).toThrow(new ValidationError('from must be on or before to (today when not given).'));
+  });
+
+  it('accepts a period of 104 weeks', () => {
+    expect(() => parsePeriod({ from: '2024-12-02', to: '2026-11-29' })).not.toThrow();
+  });
+
+  it.each([
+    ['one week more than 104', { from: '2024-11-25', to: '2026-11-29' }],
+    ['a typo in the year', { from: '0026-11-23', to: '2026-11-29' }],
+  ])('rejects a period longer than 104 weeks: %s', (_, query) => {
+    expect(() => parsePeriod(query)).toThrow(new ValidationError('The period can be at most 104 weeks.'));
   });
 });
