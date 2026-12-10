@@ -23,7 +23,8 @@ const waiting = new Map<string, string[]>();
 export function queueB2bAlert(problem: string, orderNumber: string): void {
   const orders = waiting.get(problem);
   if (orders) {
-    orders.push(orderNumber);
+    // One order hit twice by the same problem, like a delayed reprint, is listed once
+    if (!orders.includes(orderNumber)) orders.push(orderNumber);
     return;
   }
   waiting.set(problem, [orderNumber]);
@@ -47,4 +48,12 @@ export async function sendB2bAlert(problem: string): Promise<void> {
   } catch (error) {
     console.error(`The B2B email about "${problem}" could not be sent:`, error);
   }
+}
+
+/**
+ * Sends every waiting email now, without waiting for their 30 seconds. For a shutdown, so a restart doesn't lose them.
+ * Their timers still run out later, but then find nothing to send.
+ */
+export async function sendAllB2bAlerts(): Promise<void> {
+  await Promise.all([...waiting.keys()].map(sendB2bAlert));
 }

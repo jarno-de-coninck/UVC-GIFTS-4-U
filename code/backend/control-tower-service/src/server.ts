@@ -10,6 +10,7 @@ import 'dotenv/config';
 import amqp, { type ConsumeMessage } from 'amqplib';
 import { handleEvent } from './handleEvent.js';
 import { startOutbox } from './lib/outbox.js';
+import { sendAllB2bAlerts } from './lib/b2bAlerts.js';
 import { app } from './app.js';
 
 /** Fanout exchange the webshop publishes orders to. Remove once the webshop publishes to the events exchange. */
@@ -64,6 +65,9 @@ console.log(`Waiting for events on queues "${ORDERS_QUEUE}" and "${EVENTS_QUEUE}
 startOutbox((routingKey, content) =>
   channel.publish(EVENTS_EXCHANGE, routingKey, content, { persistent: true, contentType: 'application/json' }),
 );
+
+// Docker stops the service with SIGTERM: send the waiting B2B emails first, so a restart doesn't lose them (US-CT-26)
+process.once('SIGTERM', () => void sendAllB2bAlerts().finally(() => process.exit(0)));
 
 const PORT = process.env.PORT || 4007;
 app.listen(PORT, () => console.log(`Control Tower API running at http://localhost:${PORT}`));

@@ -18,7 +18,7 @@ createTestDatabase('test-b2b-alerts');
 // Imported after the mock and the test database, because they are used when these modules load
 const { prisma } = await import('../src/lib/prisma.js');
 const { handleEvent } = await import('../src/handleEvent.js');
-const { queueB2bAlert, sendB2bAlert, COLLECT_MS } = await import('../src/lib/b2bAlerts.js');
+const { queueB2bAlert, sendB2bAlert, sendAllB2bAlerts, COLLECT_MS } = await import('../src/lib/b2bAlerts.js');
 
 /** The problem of a machine breakdown reported with exceptionInfo(): its type and reason. */
 const BREAKDOWN = 'MACHINE_BREAKDOWN: Test: MACHINE_BREAKDOWN';
@@ -99,6 +99,19 @@ describe('the B2B issue email', () => {
     expect(sendEmail.mock.calls[0][2]).toContain('- G4U-2026-000124');
   });
 
+  it('lists an order hit twice by the same problem only once', async () => {
+    await breakdown(ORDER_ID);
+    // A second print.delayed with its own event id, like a reprint that breaks down too
+    await handleEvent(
+      envelope('print.delayed', { order_id: ORDER_ID, print_job_id: '5d4c3b2a-1f0e-4d8c-9b7a-6e5d4c3b2a1f', is_reprint: true, ...exceptionInfo('MACHINE_BREAKDOWN', 'TIME') }, 'PRINTZ'),
+    );
+
+    await sendB2bAlert(BREAKDOWN);
+
+    expect(await prisma.orderException.count()).toBe(2);
+    expect(sendEmail.mock.calls[0][2].match(/G4U-2026-000123/g)).toHaveLength(1);
+  });
+
   it('sends no email for an issue on an order the Control Tower does not know', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -156,5 +169,16 @@ describe('the timing of the B2B issue email', () => {
     expect(sendEmail.mock.calls[0][2]).toContain('- G4U-2026-000124');
     expect(sendEmail.mock.calls[1][2]).toContain('- G4U-2026-000125');
     expect(sendEmail.mock.calls[1][2]).not.toContain('- G4U-2026-000123');
+  });
+
+  it('sends every waiting email at once on a shutdown, and not again when their 30 seconds run out', async () => {
+    queueB2bAlert('PRINT_FAILED: Colours came out wrong', 'G4U-2026-000123');
+    queueB2bAlert('LOST_PACKAGE: Parcel not found at the depot', 'G4U-2026-000124');
+
+    await sendAllB2bAlerts();
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+
+    await jest.advanceTimersByTimeAsync(COLLECT_MS);
+    expect(sendEmail).toHaveBeenCalledTimes(2);
   });
 });

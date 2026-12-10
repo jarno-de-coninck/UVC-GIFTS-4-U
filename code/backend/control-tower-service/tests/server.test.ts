@@ -40,6 +40,10 @@ jest.unstable_mockModule('../src/handleEvent.js', () => ({ handleEvent }));
 /** Fake outbox, so importing server.ts doesn't start a timer that reads the database. */
 jest.unstable_mockModule('../src/lib/outbox.js', () => ({ startOutbox: jest.fn() }));
 
+/** Fake B2B emails, so a test can see they are sent on a shutdown. */
+const sendAllB2bAlerts = jest.fn(async () => {});
+jest.unstable_mockModule('../src/lib/b2bAlerts.js', () => ({ sendAllB2bAlerts }));
+
 /** Fake app, so importing server.ts doesn't open a port. */
 jest.unstable_mockModule('../src/app.js', () => ({ app: { listen: jest.fn() } }));
 
@@ -173,5 +177,21 @@ describe('losing the RabbitMQ connection', () => {
     // An 'error' event without a listener would crash Node with an unhandled error
     expect(() => connection.emit('error', error)).not.toThrow();
     expect(consoleError).toHaveBeenCalledWith('RabbitMQ connection error:', error);
+  });
+});
+
+/** Tests for US-CT-26 AC1: a restart doesn't lose the B2B emails that wait for their 30 seconds. */
+describe('stopping the service', () => {
+  it('AC1: sends the waiting B2B emails before it stops on SIGTERM, as Docker sends it', async () => {
+    const exit = jest.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+
+    process.emit('SIGTERM', 'SIGTERM');
+    // Lets the emails be sent before checking the exit
+    await new Promise(setImmediate);
+
+    expect(sendAllB2bAlerts).toHaveBeenCalled();
+    expect(exit).toHaveBeenCalledWith(0);
+    expect(sendAllB2bAlerts.mock.invocationCallOrder[0]).toBeLessThan(exit.mock.invocationCallOrder[0]);
+    exit.mockRestore();
   });
 });
