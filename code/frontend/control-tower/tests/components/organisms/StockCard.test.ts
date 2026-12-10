@@ -84,6 +84,14 @@ describe('StockCard stock risk', () => {
     expect(row).not.toHaveClass('opacity-50');
   });
 
+  it('AC3: shows a negative stock level as "Out of stock" with an empty bar, not a full one', () => {
+    render(StockCard, { props: { stock: [stockItem({ current_stock: -3, reorder_point: 20, is_stock_risk: true })] } });
+
+    expect(screen.getByText('Out of stock')).toBeInTheDocument();
+    expect(screen.queryByText('Stock risk')).not.toBeInTheDocument();
+    expect(rowOf('MUG-WHT-330ML-001').bar.style.width).toBe('0%');
+  });
+
   it('greys out an SKU without stock that the Warehouse does not restock (reorder point 0)', () => {
     render(StockCard, { props: { stock: [stockItem({ current_stock: 0, reorder_point: 0, is_stock_risk: false })] } });
 
