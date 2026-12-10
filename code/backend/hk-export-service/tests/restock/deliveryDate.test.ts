@@ -1,10 +1,11 @@
 /**
- * Unit tests for {@link expectedDeliveryDate} (US-HK-02 AC1, HK-FR002).
+ * Unit tests for {@link expectedDeliveryDate} (US-HK-02 AC1, HK-FR002) and
+ * {@link revisedDeliveryDate} (US-HK-07 AC1).
  *
  * @module tests/restock/deliveryDate
  */
 import { describe, it, expect } from '@jest/globals';
-import { expectedDeliveryDate } from '../../src/restock/deliveryDate.js';
+import { expectedDeliveryDate, revisedDeliveryDate } from '../../src/restock/deliveryDate.js';
 
 describe('expectedDeliveryDate', () => {
   it('is the order date + 14 days', () => {
@@ -25,5 +26,15 @@ describe('expectedDeliveryDate', () => {
     expectedDeliveryDate(orderDate);
 
     expect(orderDate).toEqual(new Date('2026-12-02T10:15:00Z'));
+  });
+});
+
+describe('revisedDeliveryDate', () => {
+  it('is the expected delivery date + the delay in days', () => {
+    expect(revisedDeliveryDate(new Date('2026-12-16T10:15:00Z'), 5)).toEqual(new Date('2026-12-21T10:15:00Z'));
+  });
+
+  it('crosses a month and year boundary', () => {
+    expect(revisedDeliveryDate(new Date('2026-12-28T08:00:00Z'), 7)).toEqual(new Date('2027-01-04T08:00:00Z'));
   });
 });
