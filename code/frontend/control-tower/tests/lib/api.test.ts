@@ -4,7 +4,7 @@
  * @module tests/lib/api
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchOrderEvents } from '../../src/lib/api.js';
+import { fetchOrderEvents, requestAction } from '../../src/lib/api.js';
 import { orderEvent } from '../helpers/testData.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
@@ -42,5 +42,34 @@ describe('fetchOrderEvents', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
 
     await expect(fetchOrderEvents('abc')).rejects.toThrow('Could not load the events of the order (404)');
+  });
+});
+
+/** Tests for sending an action to a partner. */
+describe('requestAction', () => {
+  const reprint = {
+    action_type: 'REPRINT',
+    order_id: 'order-1',
+    order_item_id: 'item-1',
+    quantity: 1,
+    reason: 'Misprint'
+  } as const;
+
+  it('US-CT-30 AC1: posts the reprint request as JSON to /actions', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await requestAction(reprint);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/actions'),
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(reprint) })
+    );
+  });
+
+  it('throws when the API refuses the request', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 400 })));
+
+    await expect(requestAction(reprint)).rejects.toThrow('Could not send the request (400)');
   });
 });

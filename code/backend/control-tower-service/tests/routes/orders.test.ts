@@ -69,8 +69,8 @@ describe('GET /orders', () => {
     await receiveOrder({
       ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'),
       items: [
-        { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001' },
-        { order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'MUG-WHT-330ML-001' },
+        { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001', quantity: 1 },
+        { order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'MUG-WHT-330ML-001', quantity: 1 },
       ],
     });
 
@@ -231,6 +231,18 @@ describe('GET /orders/:orderId', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ order_number: 'G4U-2026-000123', current_status: 'ORDER_RECEIVED' });
+  });
+
+  it('US-CT-30 AC1: returns the id and SKU of every item, so the page can request a reprint of one', async () => {
+    const orderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await receiveOrder({
+      ...orderReceived(orderId, 'G4U-2026-000124'),
+      items: [{ order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001', quantity: 3 }],
+    });
+
+    const res = await request(app).get(`/orders/${orderId}`);
+
+    expect(res.body.items).toEqual([{ order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001', quantity: 3 }]);
   });
 
   it('answers 404 NOT_FOUND for an unknown order', async () => {

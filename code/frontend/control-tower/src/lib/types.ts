@@ -10,6 +10,14 @@ export type OrderException = {
   revised_delivery_date: string | null;
 };
 
+/** One item of a TrackedOrder. */
+export type OrderItem = {
+  order_item_id: string;
+  sku: string;
+  /** How many the customer ordered: the most a reprint can be for */
+  quantity: number;
+};
+
 /** The TrackedOrder resource of the Control Tower API (products/api-specification.md). */
 export type TrackedOrder = {
   order_id: string;
@@ -17,6 +25,8 @@ export type TrackedOrder = {
   customer_type: 'B2B' | 'B2C';
   /** The SKU of every product in the order */
   skus: string[];
+  /** Every item of the order, so an action such as a reprint can name the item */
+  items: OrderItem[];
   /** The latest happy flow step of the order */
   current_status: OrderStatus;
   /** ISO 8601 timestamp, for example `2026-12-02T17:00:00.000Z` */
@@ -36,6 +46,16 @@ export type OrderEvent = {
   event_type: string;
   /** ISO 8601 timestamp of when it happened at the partner */
   occurred_at: string;
+};
+
+/** The body of `POST /actions` for a reprint of one order item. */
+export type ReprintRequest = {
+  action_type: 'REPRINT';
+  order_id: string;
+  order_item_id: string;
+  quantity: number;
+  /** Why the item is printed again, for example a misprint */
+  reason: string;
 };
 
 /** The StockItem resource of the Control Tower API: the last known stock of one SKU. */

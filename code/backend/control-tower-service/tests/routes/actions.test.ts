@@ -1,0 +1,109 @@
+/**
+ * Integration tests for the /actions routes: request in, action and command saved.
+ *
+ * Runs against a real SQLite database in `data/test-actions-api.sqlite`.
+ *
+ * @module tests/routes/actions
+ */
+import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import request from 'supertest';
+import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
+import { envelope, orderReceived, ORDER_ID } from '../helpers/events.js';
+
+createTestDatabase('test-actions-api');
+
+// Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
+const { prisma } = await import('../../src/lib/prisma.js');
+const { handleEvent } = await import('../../src/handleEvent.js');
+const { app } = await import('../../src/app.js');
+
+/** The first item of the test order: a white T-shirt. */
+const ORDER_ITEM_ID = orderReceived.items[0].order_item_id;
+
+/** A valid reprint request for the first item of the test order. */
+const reprint = { action_type: 'REPRINT', order_id: ORDER_ID, order_item_id: ORDER_ITEM_ID, quantity: 1, reason: 'Print is blurry' };
+
+beforeEach(async () => {
+  await clearOrders(prisma);
+  await handleEvent(envelope('order.received', orderReceived));
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
+/** Tests for US-CT-30: the employee starts an action at a partner. */
+describe('POST /actions', () => {
+  it('AC1: saves a reprint for the Warehouse and answers 202 with the action', async () => {
+    const res = await request(app).post('/actions').send(reprint);
+
+    expect(res.status).toBe(202);
+    expect(res.body).toEqual({
+      action_id: expect.any(String),
+      order_id: ORDER_ID,
+      partner: 'WAREHOUSE',
+      action_type: 'REPRINT',
+      status: 'REQUESTED',
+      notes: 'Print is blurry',
+      triggered_at: expect.any(String),
+    });
+  });
+
+  it('AC1: saves a reprint.requested command with the order, the item and its SKU', async () => {
+    const res = await request(app).post('/actions').send(reprint);
+
+    // The command as products/api-message-design.md describes it, waiting to be sent
+    expect(await prisma.outboxEvent.findMany()).toEqual([
+      expect.objectContaining({
+        eventType: 'reprint.requested',
+        correlationId: ORDER_ID,
+        publishedAt: null,
+        payload: {
+          action_id: res.body.action_id,
+          order_id: ORDER_ID,
+          order_item_id: ORDER_ITEM_ID,
+          sku: 'TSH-WHT-M-001',
+          quantity: 1,
+          reason: 'Print is blurry',
+        },
+      }),
+    ]);
+  });
+
+  it('answers 400 VALIDATION_FAILED and saves nothing when a field the reprint needs is missing', async () => {
+    const res = await request(app).post('/actions').send({ ...reprint, order_item_id: undefined });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringContaining('order_item_id') });
+    expect(await prisma.partnerAction.count()).toBe(0);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('answers 400 VALIDATION_FAILED for an action type that does not exist', async () => {
+    const res = await request(app).post('/actions').send({ ...reprint, action_type: 'REFUND' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringContaining('action_type') });
+  });
+
+  it('answers 400 VALIDATION_FAILED and saves nothing for more than the customer ordered', async () => {
+    // The white T-shirt was ordered twice
+    const res = await request(app).post('/actions').send({ ...reprint, quantity: 3 });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringContaining('ordered 2') });
+    expect(await prisma.partnerAction.count()).toBe(0);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('answers 404 NOT_FOUND and saves nothing for an item that is not in the order', async () => {
+    const res = await request(app)
+      .post('/actions')
+      .send({ ...reprint, order_item_id: '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12' });
+
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
+    expect(await prisma.partnerAction.count()).toBe(0);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+});

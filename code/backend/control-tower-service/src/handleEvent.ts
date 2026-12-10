@@ -13,12 +13,15 @@ import { EventCategory } from './generated/prisma/enums.js';
  * Checks the envelope, runs the handler for the event's type, saves the event in the event log
  * and tells every open overview that orders changed.
  * Event types without a handler are only logged.
+ * Messages the Control Tower sent itself, such as the command of a partner action, are skipped.
  *
  * @param message - The parsed JSON of the received message.
  * @throws {ZodError} When the message does not match the shared event contract. Nothing is saved then.
  */
 export async function handleEvent(message: unknown): Promise<void> {
   const event = envelopeSchema.parse(message);
+  // The Control Tower also listens to the exchange it sends its commands to; it already saved them as a partner action
+  if (event.producer === 'CONTROL_TOWER') return;
   await handlers[event.event_type]?.(event);
   // After the handler, so order.received is linked to the order it just created
   await logEvent(event);

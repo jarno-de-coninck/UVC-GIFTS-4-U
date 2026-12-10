@@ -39,6 +39,13 @@ describe('handleEvent', () => {
     await expect(handleEvent(envelope('shipment.registered', {}, 'DHL'))).resolves.toBeUndefined();
   });
 
+  it('skips a command the Control Tower sent itself, without an error', async () => {
+    const command = envelope('reprint.requested', { order_id: ORDER_ID }, 'CONTROL_TOWER');
+
+    await expect(handleEvent(command)).resolves.toBeUndefined();
+    expect(await prisma.orderEvent.count()).toBe(0);
+  });
+
   it('AC5: saves the event with its type, time and reporting partner', async () => {
     const event = envelope('order.received', orderReceived);
 

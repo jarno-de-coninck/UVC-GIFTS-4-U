@@ -37,6 +37,9 @@ jest.unstable_mockModule('amqplib', () => ({ default: { connect } }));
 const handleEvent = jest.fn<(event: unknown) => Promise<void>>();
 jest.unstable_mockModule('../src/handleEvent.js', () => ({ handleEvent }));
 
+/** Fake outbox, so importing server.ts doesn't start a timer that reads the database. */
+jest.unstable_mockModule('../src/lib/outbox.js', () => ({ startOutbox: jest.fn() }));
+
 /** Fake app, so importing server.ts doesn't open a port. */
 jest.unstable_mockModule('../src/app.js', () => ({ app: { listen: jest.fn() } }));
 

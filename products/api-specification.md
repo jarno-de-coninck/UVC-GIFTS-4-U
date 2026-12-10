@@ -387,6 +387,7 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 | `customer_type` | CustomerType | |
 | `is_priority` | boolean | |
 | `skus` | string[] | From `TRACKED_ORDER_ITEM` |
+| `items` | OrderItem[] | From `TRACKED_ORDER_ITEM`: `order_item_id`, `sku` and `quantity` of every item, used by `POST /actions` |
 | `current_status` | string | See the status table in the message design |
 | `promised_delivery_date` | timestamp | |
 | `responsible_partner` | Partner | |
@@ -439,7 +440,7 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 | `tracking_number` | string | no | Required for `REDELIVERY` |
 | `new_address` | Address | no | Only for `REDELIVERY` |
 | `sku` | string | no | Required for `EXTRA_RESTOCK` |
-| `quantity` | int | no | Required for `REPRINT` and `EXTRA_RESTOCK` |
+| `quantity` | int | no | Required for `REPRINT` and `EXTRA_RESTOCK`. For `REPRINT` at most the ordered quantity of the item |
 | `reason` | string | yes | |
 
 | action_type | Sends |
@@ -460,4 +461,5 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 | Endpoint | Status | When |
 |---|---|---|
 | `POST /actions` | 400 | A field that is required for the `action_type` is missing |
+| `POST /actions` | 400 | The `quantity` of a `REPRINT` is higher than the ordered quantity of the item |
 | `POST /actions` | 409 | `REDELIVERY` for a shipment that is already delivered |

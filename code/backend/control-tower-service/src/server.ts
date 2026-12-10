@@ -9,6 +9,7 @@
 import 'dotenv/config';
 import amqp, { type ConsumeMessage } from 'amqplib';
 import { handleEvent } from './handleEvent.js';
+import { startOutbox } from './lib/outbox.js';
 import { app } from './app.js';
 
 /** Fanout exchange the webshop publishes orders to. Remove once the webshop publishes to the events exchange. */
@@ -58,6 +59,11 @@ async function onMessage(msg: ConsumeMessage | null): Promise<void> {
 await channel.consume(ORDERS_QUEUE, onMessage);
 await channel.consume(EVENTS_QUEUE, onMessage);
 console.log(`Waiting for events on queues "${ORDERS_QUEUE}" and "${EVENTS_QUEUE}"`);
+
+// Sends the commands of partner actions; persistent, so RabbitMQ keeps them through a restart
+startOutbox((routingKey, content) =>
+  channel.publish(EVENTS_EXCHANGE, routingKey, content, { persistent: true, contentType: 'application/json' }),
+);
 
 const PORT = process.env.PORT || 4007;
 app.listen(PORT, () => console.log(`Control Tower API running at http://localhost:${PORT}`));
