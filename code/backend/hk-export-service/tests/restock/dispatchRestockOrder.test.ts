@@ -1,5 +1,5 @@
 /**
- * Tests for {@link dispatchRestockOrder} (US-HK-04 AC1).
+ * Tests for {@link dispatchRestockOrder} (US-HK-04 AC1 and AC2).
  *
  * Uses a real, migrated SQLite test database, so the tests prove what ends
  * up in the restock order and in the outbox.
@@ -10,7 +10,9 @@ import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll 
 import { createTestDatabase } from '../helpers/testDatabase.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { dispatchRestockOrder } from '../../src/restock/dispatchRestockOrder.js';
-import { RestockDispatchedEvent } from '../../src/messaging/schemas.js';
+import { RestockDispatchedEvent, TransportRequestedEvent } from '../../src/messaging/schemas.js';
+import { parcelFor } from '../../src/restock/skuDimensions.js';
+import { HK_ADDRESS, WAREHOUSE_ADDRESS } from '../../src/restock/transportRequest.js';
 
 const RESTOCK_ORDER_ID = '11111111-1111-4111-8111-111111111111';
 const UNKNOWN_ID = '99999999-9999-4999-8999-999999999999';
@@ -65,9 +67,9 @@ describe('dispatchRestockOrder', () => {
   it('writes exactly one restock.dispatched to the outbox that matches the event contract', async () => {
     const order = await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 50);
 
-    const rows = await prisma.outboxEvent.findMany();
+    const rows = await prisma.outboxEvent.findMany({ where: { eventType: 'restock.dispatched' } });
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ eventType: 'restock.dispatched', correlationId: RESTOCK_ORDER_ID, publishedAt: null });
+    expect(rows[0]).toMatchObject({ correlationId: RESTOCK_ORDER_ID, publishedAt: null });
 
     const event = RestockDispatchedEvent.parse(JSON.parse(rows[0]!.payload));
     expect(event).toMatchObject({
@@ -82,6 +84,48 @@ describe('dispatchRestockOrder', () => {
         dispatched_at: order!.dispatchedAt!.toISOString(),
       },
     });
+  });
+
+  it('writes exactly one transport.requested to the outbox that matches the event contract (US-HK-04 AC2)', async () => {
+    const order = await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 50);
+
+    const rows = await prisma.outboxEvent.findMany({ where: { eventType: 'transport.requested' } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ correlationId: RESTOCK_ORDER_ID, publishedAt: null });
+
+    const event = TransportRequestedEvent.parse(JSON.parse(rows[0]!.payload));
+    expect(event).toMatchObject({
+      event_id: rows[0]!.eventId,
+      producer: 'HK_EXPORT',
+      data: {
+        leg: 'SUPPLIER_TO_WAREHOUSE',
+        reference_type: 'RESTOCK_ORDER',
+        reference_id: RESTOCK_ORDER_ID,
+        origin: HK_ADDRESS,
+        destination: WAREHOUSE_ADDRESS,
+        is_priority: false,
+        requested_pickup_date: order!.dispatchedAt!.toISOString(),
+      },
+    });
+    expect(event.data.origin.country).toBe('HK');
+    expect(event.data.request_id).not.toBe(event.event_id);
+  });
+
+  it('bases the parcel on the dispatched quantity, not the ordered one', async () => {
+    await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20);
+
+    const row = await prisma.outboxEvent.findFirstOrThrow({ where: { eventType: 'transport.requested' } });
+    expect(JSON.parse(row.payload).data.parcel).toEqual(parcelFor('MUG-WHT-330ML-001', 20));
+  });
+
+  it('saves nothing when the SKU has no known weight and volume', async () => {
+    await prisma.supplierRestockOrder.update({ where: { restockOrderId: RESTOCK_ORDER_ID }, data: { sku: 'UNKNOWN-SKU' } });
+
+    await expect(dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 50)).rejects.toThrow('No weight and volume known for SKU UNKNOWN-SKU');
+
+    const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
+    expect(order).toMatchObject({ status: 'CONFIRMED', quantityDispatched: 0, dispatchedAt: null });
+    expect(await prisma.outboxEvent.count()).toBe(0);
   });
 
   it('returns null and writes nothing for an unknown restock order', async () => {
