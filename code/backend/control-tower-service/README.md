@@ -23,3 +23,7 @@ npm test                # Run the Jest tests (each test file uses its own SQLite
 npm run lint            # Run ESLint
 npm run prisma:migrate  # Apply migrations locally; after a schema change it creates a new one
 ```
+
+## Emails
+
+When an issue hits B2B orders, the Control Tower waits 30 seconds and then sends one email to `B2B_EMAIL_TO` listing every B2B order with that issue. In development Mailpit catches these emails (`docker compose up -d mailpit` in `code/backend`); read them on http://localhost:8025.

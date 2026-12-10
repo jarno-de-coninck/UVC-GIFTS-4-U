@@ -131,15 +131,26 @@ services:
       # Its own SQLite file in its own volume: no other service mounts it (US-CT-44)
       DATABASE_URL: file:/data/database.sqlite
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      SMTP_URL: smtp://mailpit:1025
+      B2B_EMAIL_TO: supply-chain@gifts4u.local
     volumes:
       - control-tower-data:/data
     depends_on:
       rabbitmq:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     # The service does not reconnect to RabbitMQ by itself, so Docker restarts it when the connection drops
     restart: unless-stopped
     ports:
       - "4007:4007"
+
+  # A test inbox for the Control Tower's emails (US-CT-26): read them on http://localhost:8025
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
 
   # The Control Tower frontend on http://localhost:8080; the browser calls the gateway on localhost:3000
   control-tower-frontend:
