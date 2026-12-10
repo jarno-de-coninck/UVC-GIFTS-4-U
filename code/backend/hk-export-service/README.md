@@ -57,6 +57,7 @@ src/
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
 │   ├── rabbitmq.ts             # The shared connection and sender; on connect declares the topology, opens the sender and starts consuming
+│   ├── live.ts                 # Live updates: the open restock order streams and the message after every saved change
 │   └── prisma.ts               # The shared Prisma client for the HK database
 ├── messaging/
 │   ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
@@ -73,7 +74,7 @@ src/
 │   ├── skuDimensions.ts    # Weight and volume of one item per SKU, and the parcel for a quantity
 │   └── transportRequest.ts # The HK and warehouse addresses and the transport.requested for DHL
 └── routes/
-    └── restockOrders.ts    # GET /restock-orders, GET /restock-orders/:restockOrderId, POST .../dispatch and POST .../scenarios/delay
+    └── restockOrders.ts    # GET /restock-orders, GET .../stream, GET /restock-orders/:restockOrderId, POST .../dispatch and POST .../scenarios/delay
 prisma/
 ├── schema.prisma           # Database models, see "Database" below
 └── migrations/             # SQL migrations, applied with prisma migrate
@@ -81,11 +82,13 @@ tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── noHttpClients.test.ts   # Fails when an HTTP client is added to package.json (HK-TR004)
 ├── helpers/
+│   ├── connection.ts       # A fake open stream that records what is written to it
 │   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
 ├── consumers/
-│   └── RestockOrderConsumer.test.ts  # Valid orders saved as CONFIRMED with one restock.confirmed in the outbox, invalid ones and duplicates not saved
+│   └── RestockOrderConsumer.test.ts  # Valid orders saved as CONFIRMED with one restock.confirmed in the outbox and a live update, invalid ones and duplicates not saved
 ├── lib/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
+│   ├── live.test.ts        # Opens an event stream, messages every open stream, none after closing
 │   └── prisma.test.ts      # Tests that the migrations create the tables from the HK ERD
 ├── messaging/
 │   ├── fixtures.ts         # A valid example of every event HK receives and publishes
@@ -97,11 +100,11 @@ tests/
 │   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down, confirms 1 and 50 orders within 5 seconds
 ├── restock/
 │   ├── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year, and + delay days
-│   ├── delayRestockOrder.test.ts   # Saved exception, moved date, one valid restock.delayed in the outbox, a second delay, unknown order
-│   ├── dispatchRestockOrder.test.ts  # DISPATCHED with quantity and time, one valid restock.dispatched and transport.requested in the outbox, parcel from the dispatched quantity, partial delivery and its rest, unknown SKU or order, already dispatched order and more than is open refused
+│   ├── delayRestockOrder.test.ts   # Saved exception, moved date, one valid restock.delayed in the outbox, a second delay, unknown order, live update
+│   ├── dispatchRestockOrder.test.ts  # DISPATCHED with quantity and time, one valid restock.dispatched and transport.requested in the outbox, parcel from the dispatched quantity, partial delivery and its rest, unknown SKU or order, already dispatched order and more than is open refused, live update only after a dispatch
 │   └── skuDimensions.test.ts   # All 24 SKUs, parcel = unit × quantity rounded to grams, unknown SKU
 └── routes/
-    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404, dispatch 200 with both messages in the outbox, partial 200, 400 for invalid quantities, 404, 409 and 422, delay 202 with restock.delayed in the outbox and 404
+    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404, stream answers as an event stream, dispatch 200 with both messages in the outbox, partial 200, 400 for invalid quantities, 404, 409 and 422, delay 202 with restock.delayed in the outbox and 404
 
 data/                       # Local SQLite databases (git-ignored)
 entrypoint.sh               # Docker start: runs the migrations, then the server
@@ -259,6 +262,7 @@ After changing `prisma/schema.prisma`, create a new migration with `npm run pris
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "hk-export-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while HK is (re)connecting to RabbitMQ |
 | `GET` | `/restock-orders` | All restock orders, newest first, as `{ "data": [...], "page": 1, "page_size": 25, "total": 2 }`. Optional `page` and `page_size` (whole numbers of at least 1; defaults 1 and 25). An invalid value gives `400` `VALIDATION_FAILED` |
+| `GET` | `/restock-orders/stream` | Server-Sent Events: `data: restock-orders-changed` every time a restock order was saved, dispatched or delayed. See [Live updates](#live-updates) |
 | `GET` | `/restock-orders/:restockOrderId` | One restock order with its `exceptions`. `404` `NOT_FOUND` for an unknown id |
 | `POST` | `/restock-orders/:restockOrderId/dispatch` | Body `{ "quantity_dispatched": 50 }`. Adds `quantity_dispatched` to the order and sets `dispatched_at`; the order becomes `PARTIALLY_DISPATCHED` while part of it is still open and `DISPATCHED` when all is sent. Writes a `restock.dispatched` and a `transport.requested` to the outbox and returns the order. `400` `VALIDATION_FAILED` for a missing or invalid quantity, `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for an order that is already fully dispatched, `422` `BUSINESS_RULE_VIOLATED` for more than is still open |
 | `POST` | `/restock-orders/:restockOrderId/scenarios/delay` | Body `{ "reason": "Container ship delayed", "problem_dimension": "TIME", "delay_days": 5 }`. Saves a `DISPATCH_DELAY` exception, moves `expected_delivery_date` by `delay_days`, writes a `restock.delayed` to the outbox and returns `202` with the order. `404` `NOT_FOUND` for an unknown id |
@@ -362,6 +366,30 @@ curl -X POST -H "Content-Type: application/json" \
 To see the `restock.delayed` event, catch it in a queue as in [Publishing events](#publishing-events-outbox), with routing key `restock.delayed`.
 
 For now the body is not checked: a missing `reason`, an unknown `problem_dimension`, a `delay_days` lower than 1 and an order that is already dispatched are not refused yet. That follows in CODE-HK-24.
+
+### Live updates
+
+The restock order table in the HK frontend shows new and changed restock orders without a page reload (US-HK-06 AC2). It works the same way as the Control Tower overview: `GET /restock-orders/stream` keeps the connection open as Server-Sent Events, and every time HK saved a change it sends one message that only says something changed:
+
+```text
+data: restock-orders-changed
+```
+
+The frontend then reloads the list with `GET /restock-orders`. Because the message carries no data, a dropped connection loses nothing: the browser's `EventSource` reconnects by itself and the next message reloads the full list.
+
+[src/lib/live.ts](src/lib/live.ts) keeps the open streams in memory (observer pattern). A message is sent after:
+
+- a new restock order was saved by `RestockOrderConsumer`, not for a duplicate
+- a dispatch, which changes the status and `quantity_dispatched`
+- a delay, which changes the `expected_delivery_date`
+
+A refused request (`400`, `404`, `409`, `422`) changes nothing and sends nothing. The streams live in the memory of one HK instance, which is enough for this simulation.
+
+Open the stream in one terminal and publish a restock order (see [Receiving restock orders](#receiving-restock-orders)) or dispatch one in another:
+
+```bash
+curl -N http://127.0.0.1:3000/api/hk-export/restock-orders/stream
+```
 
 ---
 
