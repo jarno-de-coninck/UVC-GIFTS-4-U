@@ -99,6 +99,29 @@ describe('US-CT-11 register return events', () => {
     expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'RECEIVED' });
   });
 
+  it('AC2: a return.resolved handled before its return.requested still ends with step ASSESSED', async () => {
+    // The first event finds no return yet and warns
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'ASSESSED', reason: 'WRONG_PRINT' });
+    warn.mockRestore();
+  });
+
+  it('a return.resolved about another order does not change this return', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const otherOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    await handleEvent(envelope('return.resolved', { ...returnResolved, order_id: otherOrderId }, 'WEBSHOP', otherOrderId));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'REQUESTED' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(otherOrderId));
+    warn.mockRestore();
+  });
+
   it('a return.resolved for an unknown return saves nothing, logs a warning and still logs the event', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
