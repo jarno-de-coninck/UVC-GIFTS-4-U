@@ -24,6 +24,14 @@ const extraRestockSchema = z.object({
   reason: z.string().trim().min(1),
 });
 
+/** An address as in products/api-message-design.md (Address). */
+const addressSchema = z.object({
+  street: z.string().trim().min(1),
+  postal_code: z.string().trim().min(1),
+  city: z.string().trim().min(1),
+  country: z.string().length(2),
+});
+
 /**
  * A new delivery attempt of the parcel to the customer.
  * No tracking number: the Control Tower takes it from the DHL events of the order, which the page doesn't know.
@@ -31,6 +39,8 @@ const extraRestockSchema = z.object({
 const redeliverySchema = z.object({
   action_type: z.literal('REDELIVERY'),
   order_id: z.uuid(),
+  /** Only after a `WRONG_ADDRESS` exception: where DHL delivers the parcel instead */
+  new_address: addressSchema.optional(),
   reason: z.string().trim().min(1),
 });
 

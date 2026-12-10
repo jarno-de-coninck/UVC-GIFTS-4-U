@@ -138,15 +138,14 @@ export class ActionService {
    * Sends `shipment.redelivery.requested` to DHL with the tracking number of the parcel to the customer.
    *
    * @throws {NotFoundError} When the Control Tower doesn't know the order.
-   * @throws {ConflictError} When the order is already delivered, or DHL has no parcel to the customer for it yet.
+   * @throws {ConflictError} When the parcel is not on its way to the customer: not picked up yet, or already delivered.
    */
   private async requestRedelivery(request: RedeliveryRequest): Promise<PartnerAction> {
     const order = await prisma.trackedOrder.findUnique({ where: { orderId: request.order_id } });
     if (!order) throw new NotFoundError(`Order ${request.order_id} not found.`);
-    if (order.currentStatus === 'DELIVERED') throw new ConflictError(`Order ${order.orderNumber} is already delivered.`);
-    const trackingNumber = await trackingNumberToCustomer(request.order_id);
-    // Without a parcel to the customer there is nothing to deliver again
-    if (!trackingNumber) throw new ConflictError(`Order ${order.orderNumber} has no parcel to the customer yet.`);
+    // The same rule as the button on the order detail page; only DHL events about the parcel to the customer set IN_TRANSIT
+    const trackingNumber = order.currentStatus === 'IN_TRANSIT' && (await trackingNumberToCustomer(request.order_id));
+    if (!trackingNumber) throw new ConflictError(`Order ${order.orderNumber} is not on its way to the customer.`);
     const actionId = randomUUID();
     return saveWithCommand(
       {
@@ -159,7 +158,13 @@ export class ActionService {
       {
         eventType: 'shipment.redelivery.requested',
         correlationId: request.order_id,
-        payload: { action_id: actionId, order_id: request.order_id, tracking_number: trackingNumber, reason: request.reason },
+        payload: {
+          action_id: actionId,
+          order_id: request.order_id,
+          tracking_number: trackingNumber,
+          new_address: request.new_address,
+          reason: request.reason,
+        },
       },
     );
   }

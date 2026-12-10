@@ -36,7 +36,7 @@ export const actionsRouter = Router();
  * POST /actions
  * { "action_type": "REDELIVERY", "order_id": "a3b1e6d0-…", "reason": "Customer was not home" }
  * // Response 409
- * { "error": { "code": "CONFLICT", "message": "Order G4U-2026-000123 has no parcel to the customer yet." } }
+ * { "error": { "code": "CONFLICT", "message": "Order G4U-2026-000123 is not on its way to the customer." } }
  */
 actionsRouter.post('/', async (req, res) => {
   res.status(202).json(await actionService.startAction(parseActionRequest(req.body)));

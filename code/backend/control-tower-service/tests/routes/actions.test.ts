@@ -220,13 +220,23 @@ describe('POST /actions with REDELIVERY', () => {
     ]);
   });
 
+  it('AC2: passes a new address on to DHL', async () => {
+    await shipment('shipment.in_transit', 'PRINTZ_TO_CUSTOMER', 'JD014600006281230704', '2026-11-30T09:00:00Z');
+    const newAddress = { street: 'Edisonweg 4', postal_code: '4382 NW', city: 'Vlissingen', country: 'NL' };
+
+    await request(app).post('/actions').send({ ...redelivery, new_address: newAddress });
+
+    const [command] = await prisma.outboxEvent.findMany();
+    expect(command.payload).toMatchObject({ new_address: newAddress });
+  });
+
   it('answers 409 CONFLICT and saves nothing when there is no parcel to the customer yet', async () => {
     await shipment('shipment.picked_up', 'WAREHOUSE_TO_PRINTZ', 'JD-BLANKS', '2026-11-27T09:00:00Z');
 
     const res = await request(app).post('/actions').send(redelivery);
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toEqual({ code: 'CONFLICT', message: expect.stringContaining('no parcel to the customer') });
+    expect(res.body.error).toEqual({ code: 'CONFLICT', message: expect.stringContaining('not on its way to the customer') });
     expect(await prisma.partnerAction.count()).toBe(0);
     expect(await prisma.outboxEvent.count()).toBe(0);
   });
@@ -237,7 +247,16 @@ describe('POST /actions with REDELIVERY', () => {
     const res = await request(app).post('/actions').send(redelivery);
 
     expect(res.status).toBe(409);
-    expect(res.body.error.message).toContain('already delivered');
+    expect(res.body.error.message).toContain('not on its way to the customer');
+  });
+
+  it('answers 400 VALIDATION_FAILED for a new address without a city', async () => {
+    const newAddress = { street: 'Edisonweg 4', postal_code: '4382 NW', country: 'NL' };
+
+    const res = await request(app).post('/actions').send({ ...redelivery, new_address: newAddress });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toContain('new_address.city');
   });
 
   it('answers 404 NOT_FOUND for an unknown order', async () => {
