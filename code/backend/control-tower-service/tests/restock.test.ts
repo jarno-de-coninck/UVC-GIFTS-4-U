@@ -55,6 +55,8 @@ describe('restock.ordered', () => {
       sku: 'MUG-WHT-330ML-001',
       quantityOrdered: 500,
       status: 'ORDERED',
+      // Hong Kong Novelty Goods has not confirmed it yet
+      expectedDeliveryDate: null,
       lastUpdatedAt: new Date(OCCURRED_AT),
     });
   });
