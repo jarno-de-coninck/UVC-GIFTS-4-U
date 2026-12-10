@@ -2,7 +2,7 @@
 
 The service for PRINTZ Middelburg, the print company that personalises the products. It will receive print orders from the warehouse, print B2B orders first, report every print step and request DHL transport to the customer when a product is ready. See the PRINTZ section of [products/api-specification.md](../../../products/api-specification.md) for the planned endpoints and events.
 
-> For now the service has a health endpoint and a RabbitMQ connection, and runs in Docker. The exchanges and queues and the database are added in later issues.
+> For now the service has a health endpoint, a RabbitMQ connection and its own database, and runs in Docker. The exchanges and queues and the print job features are added in later issues.
 
 ## Quick Start
 
@@ -18,7 +18,8 @@ The service for PRINTZ Middelburg, the print company that personalises the produ
 # Create your local environment file
 cp .env.example .env
 
-npm install
+npm install            # also generates the Prisma client
+npm run prisma:migrate # creates data/database.sqlite with the tables
 npm run dev
 ```
 
@@ -41,6 +42,8 @@ docker compose up --build printz-service
 
 The `Dockerfile` is a multi-stage build on `node:24-bookworm-slim`, the same as the other services; the final image only contains the compiled `dist/` and production `node_modules`. In Docker Compose, `RABBITMQ_URL` points to the `rabbitmq` service name instead of `localhost`, because inside a container `localhost` is the container itself.
 
+On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server starts. The database lives in the named volume `printz-data`, so it survives restarts; `docker compose down -v` removes it.
+
 ---
 
 ## Project Structure
@@ -49,14 +52,26 @@ The `Dockerfile` is a multi-stage build on `node:24-bookworm-slim`, the same as 
 src/
 ├── app.ts                  # Express app with /health, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ
+├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
 └── lib/
     ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
-    └── rabbitmq.ts             # The shared connection instance
+    ├── rabbitmq.ts             # The shared connection instance
+    └── prisma.ts               # The shared Prisma client for the PRINTZ database
+prisma/
+├── schema.prisma           # Database models, see "Database" below
+└── migrations/             # SQL migrations, applied with prisma migrate
 tests/
 ├── app.test.ts             # Jest + supertest tests for the app
+├── helpers/
+│   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
 └── lib/
-    └── RabbitMQConnection.test.ts  # Retry and reconnect tests with a fake broker
+    ├── RabbitMQConnection.test.ts  # Retry and reconnect tests with a fake broker
+    ├── prisma.test.ts      # Tests that the migrations create the tables from the PRINTZ ERD
+    └── ownDatabase.test.ts # Tests that PRINTZ only uses its own database
 
+data/                       # Local SQLite databases (git-ignored)
+entrypoint.sh               # Docker start: runs the migrations, then the server
+prisma.config.ts            # Prisma config: schema, migrations and DATABASE_URL
 tsconfig.json               # TypeScript config (ESM, NodeNext, src/ → dist/)
 jest.config.js              # Jest config for ESM + TypeScript
 eslint.config.js            # ESLint config, identical in every service
@@ -85,6 +100,23 @@ RabbitMQ can take around 30 seconds to start, so a few failed attempts in the lo
 
 ---
 
+## Database
+
+PRINTZ has its own SQLite database (US-PZ-15), managed with Prisma. No other service connects to it: they get PRINTZ's data through its API and events. The tables follow the PRINTZ ERD ([products/erd.md](../../../products/erd.md)):
+
+| Table | Contents |
+| --- | --- |
+| `print_job` | Print jobs received from the warehouse. `print_job_id` comes from the `print.requested` command, so the same job can't be stored twice. A reprint is a print job with `is_reprint` true, so there is no separate reprint table |
+| `print_exception` | Simulated machine breakdowns and failed prints per print job, with the reason, problem dimension and, for a delay, the revised ready date |
+| `daily_capacity` | How many jobs PRINTZ can print on a day. A print job's `scheduled_date` points to one of these days |
+| `outbox_event` | Events waiting to be published to RabbitMQ (outbox pattern), so none are lost when the broker is down. `published_at` is empty while an event is pending |
+
+A print job starts as `WAITING_FOR_BLANKS` until DHL has delivered the blanks, then moves through `QUEUED`, `PRINTING`, `PRINTED` and `READY_TO_SHIP` (API specification). An exception is not a status but a `print_exception` row.
+
+After changing `prisma/schema.prisma`, create a new migration with `npm run prisma:migrate -- --name <short-description>`.
+
+---
+
 ## Endpoints
 
 | Method | Path | Description |
@@ -103,6 +135,7 @@ cp .env.example .env
 
 | Variable | Description | Default if unset |
 | --- | --- | --- |
+| `DATABASE_URL` | The PRINTZ SQLite database. The only database PRINTZ connects to | `file:./data/database.sqlite` |
 | `RABBITMQ_URL` | AMQP URL of the message broker | `amqp://guest:guest@localhost:5672` |
 | `PORT` | Port the service listens on | `4004` |
 | `NODE_ENV` | Runtime environment | `development` |
@@ -120,6 +153,9 @@ npm start             # Run compiled build
 npm run type-check    # TypeScript check of src/ and tests/ without building
 npm test              # Run the Jest tests
 npm run lint          # Run ESLint
+npm run prisma:migrate   # Apply migrations, or create one after a schema change
+npm run prisma:generate  # Regenerate the Prisma client
+npm run prisma:studio    # Browse the database in the browser
 ```
 
 ---
