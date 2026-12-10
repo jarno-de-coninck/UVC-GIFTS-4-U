@@ -14,6 +14,8 @@ export type OrderException = {
 export type OrderItem = {
   order_item_id: string;
   sku: string;
+  /** How many the customer ordered: the most a reprint can be for */
+  quantity: number;
 };
 
 /** The TrackedOrder resource of the Control Tower API (products/api-specification.md). */

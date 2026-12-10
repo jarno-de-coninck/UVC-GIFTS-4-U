@@ -24,8 +24,8 @@ async function fillInReprint() {
 const tshirtOrder = order({
   order_id: 'order-1',
   items: [
-    { order_item_id: 'item-mug', sku: 'MUG-WHT-330ML-001' },
-    { order_item_id: 'item-tshirt', sku: 'TSH-WHT-M-001' }
+    { order_item_id: 'item-mug', sku: 'MUG-WHT-330ML-001', quantity: 1 },
+    { order_item_id: 'item-tshirt', sku: 'TSH-WHT-M-001', quantity: 2 }
   ]
 });
 
@@ -91,6 +91,15 @@ describe('ActionsCard', () => {
 
     await fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('limits the quantity to how many the customer ordered of the chosen item', async () => {
+    render(ActionsCard, { props: { order: tshirtOrder } });
+
+    await fillInReprint();
+
+    expect(screen.getByRole('option', { name: 'TSH-WHT-M-001 × 2' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Quantity')).toHaveAttribute('max', '2');
   });
 
   it('sends nothing when the employee cancels', async () => {

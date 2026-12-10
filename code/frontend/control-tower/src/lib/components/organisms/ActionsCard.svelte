@@ -17,6 +17,8 @@
   let status = $state('');
   /** True while the request is on its way, so a double click doesn't send two reprints */
   let sending = $state(false);
+  /** How many the customer ordered of the chosen item: a reprint can't be for more */
+  let orderedQuantity = $derived(order.items.find((item) => item.order_item_id === orderItemId)?.quantity ?? 1);
 
   /** Opens the reprint form, empty and with the first item chosen. */
   function openForm() {
@@ -85,13 +87,13 @@
           Item
           <select class={field} bind:value={orderItemId} use:focusOnOpen>
             {#each order.items as item (item.order_item_id)}
-              <option value={item.order_item_id}>{item.sku}</option>
+              <option value={item.order_item_id}>{item.sku} × {item.quantity}</option>
             {/each}
           </select>
         </label>
         <label class="mb-3 block text-sm font-semibold">
           Quantity
-          <input class={field} type="number" min="1" required bind:value={quantity} />
+          <input class={field} type="number" min="1" max={orderedQuantity} required bind:value={quantity} />
         </label>
         <label class="mb-3 block text-sm font-semibold">
           Reason
