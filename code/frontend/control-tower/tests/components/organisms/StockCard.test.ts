@@ -30,6 +30,18 @@ describe('StockCard', () => {
     expect(screen.getByText('540')).toBeInTheDocument();
   });
 
+  it('AC2: shows the reorder point of every SKU', () => {
+    const stock = [
+      stockItem({ sku: 'MUG-WHT-330ML-001', reorder_point: 20 }),
+      stockItem({ sku: 'TSH-WHT-M-001', reorder_point: 150 })
+    ];
+
+    render(StockCard, { props: { stock } });
+
+    expect(screen.getByText('Reorder at 20')).toBeInTheDocument();
+    expect(screen.getByText('Reorder at 150')).toBeInTheDocument();
+  });
+
   it('shows a message when no stock levels were received yet', () => {
     render(StockCard, { props: { stock: [] } });
 
