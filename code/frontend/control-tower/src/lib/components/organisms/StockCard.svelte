@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Badge from '#lib/components/atoms/Badge.svelte';
   import ActionDialog from '#lib/components/organisms/ActionDialog.svelte';
   import { requestAction } from '#lib/api.js';
   import { button, field, label } from '#lib/styles.js';
@@ -12,13 +13,21 @@
   /** "Extra restock sent for …" after a request, shown under the button */
   let status = $state('');
 
+  /** Nothing left to sell. Below 0 too: the Warehouse should never send that, but the stock card must still be right. */
+  const isOutOfStock = ({ current_stock }: StockItem) => current_stock <= 0;
+
   /**
    * How full the stock bar is, in percent, as in the prototype: the reorder point is the middle,
-   * so the bar is full at twice the reorder point. A reorder point of 0 never runs low, so its bar is full.
+   * so the bar is full at twice the reorder point. Empty without stock; full for stock with a reorder point of 0.
    */
-  function barWidth({ current_stock, reorder_point }: StockItem): number {
-    return reorder_point === 0 ? 100 : Math.min(100, (current_stock / (reorder_point * 2)) * 100);
+  function barWidth(item: StockItem): number {
+    // Also below 0: a negative width is invalid CSS, which the browser would show as a full bar
+    if (isOutOfStock(item)) return 0;
+    return item.reorder_point === 0 ? 100 : Math.min(100, (item.current_stock / (item.reorder_point * 2)) * 100);
   }
+
+  /** No stock and a reorder point of 0: the Warehouse doesn't restock this SKU, so it is greyed out instead of a problem. */
+  const isNotRestocked = (item: StockItem) => isOutOfStock(item) && item.reorder_point === 0;
 
   /** Opens the restock form, with the first SKU chosen and a quantity of 1. */
   function openForm() {
@@ -33,17 +42,27 @@
 <section class="border-2 border-ink bg-white p-4 shadow-[4px_4px_0_var(--color-ink)]">
   <h2 class="mb-2 font-display text-[19px] leading-tight">Warehouse stock</h2>
   {#each stock as item (item.sku)}
-    <div class="mb-2.5">
+    <div class={['mb-2.5', isNotRestocked(item) && 'opacity-50']}>
       <div class="flex items-start justify-between gap-3">
         <div>
           <div>{item.product_name}</div>
           <div class="text-sm opacity-70">{item.sku}</div>
         </div>
-        <span class="text-sm opacity-70">{item.current_stock} / {item.reorder_point}</span>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <span class="text-sm opacity-70">{item.current_stock} / {item.reorder_point}</span>
+          <!-- Label and icon, so the risk never relies on the colour of the bar alone.
+               Out of stock is only a problem when the Warehouse restocks the SKU -->
+          {#if isOutOfStock(item)}
+            <Badge label="Out of stock" icon="error" tone={isNotRestocked(item) ? 'default' : 'exception'} />
+          {:else if item.is_stock_risk}
+            <Badge label="Stock risk" icon="warning" tone="warning" />
+          {/if}
+        </div>
       </div>
       <!-- Hidden from screen readers: the numbers above say the same -->
       <div class="relative mt-1 h-3.5 border-2 border-ink bg-page" aria-hidden="true">
-        <div class="h-full bg-blue" style:width="{barWidth(item)}%"></div>
+        <!-- Magenta below the reorder point, as the prototype's low stock bar -->
+        <div class={['h-full', item.is_stock_risk ? 'bg-magenta' : 'bg-blue']} style:width="{barWidth(item)}%"></div>
         <!-- The reorder point, in the middle of the bar -->
         <div class="absolute -top-1 -bottom-1 left-1/2 w-[3px] bg-ink"></div>
       </div>

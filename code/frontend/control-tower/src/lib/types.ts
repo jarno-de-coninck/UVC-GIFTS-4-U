@@ -96,4 +96,6 @@ export type StockItem = {
   current_stock: number;
   /** Below it, the Warehouse orders new stock */
   reorder_point: number;
+  /** True when current_stock is below reorder_point */
+  is_stock_risk: boolean;
 };

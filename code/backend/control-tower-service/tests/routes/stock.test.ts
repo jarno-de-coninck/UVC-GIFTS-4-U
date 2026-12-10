@@ -77,6 +77,37 @@ describe('GET /stock', () => {
     ]);
   });
 
+  it('US-CT-22 AC3: marks an SKU below its reorder point as a stock risk, and one at or above it not', async () => {
+    await stockLevel('CAP-RED-OS-001', 'Cap', 21, 20);
+    await stockLevel('MUG-WHT-330ML-001', 'Mug', 19, 20);
+    await stockLevel('TSH-WHT-M-001', 'T-shirt', 20, 20);
+
+    const res = await request(app).get('/stock');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ sku: 'CAP-RED-OS-001', is_stock_risk: false }),
+      expect.objectContaining({ sku: 'MUG-WHT-330ML-001', is_stock_risk: true }),
+      // Exactly at the reorder point is not below it
+      expect.objectContaining({ sku: 'TSH-WHT-M-001', is_stock_risk: false }),
+    ]);
+  });
+
+  it('US-CT-22 AC3: marks an SKU that is out of stock as a stock risk', async () => {
+    await stockLevel('MUG-WHT-330ML-001', 'Mug', 0, 20);
+
+    const res = await request(app).get('/stock');
+
+    expect(res.body.data).toEqual([expect.objectContaining({ sku: 'MUG-WHT-330ML-001', is_stock_risk: true })]);
+  });
+
+  it('US-CT-22 AC3: never marks an SKU with reorder point 0, because it never runs low', async () => {
+    await stockLevel('MUG-WHT-330ML-001', 'Mug', 0, 0);
+
+    const res = await request(app).get('/stock');
+
+    expect(res.body.data).toEqual([expect.objectContaining({ sku: 'MUG-WHT-330ML-001', is_stock_risk: false })]);
+  });
+
   it('returns the asked page with the total of all SKUs', async () => {
     await stockLevel('MUG-WHT-330ML-001', 'Mug', 48);
     await stockLevel('TSH-WHT-M-001', 'T-shirt', 540);
