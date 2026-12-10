@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchRestockOrders, getHkApiBase } from '../../src/lib/api/hkApi.js';
+import { fetchRestockOrders, getHkApiBase, subscribeToRestockOrders } from '../../src/lib/api/hkApi.js';
 import { restockOrder } from '../helpers/testData.js';
 
 afterEach(() => {
@@ -21,6 +21,38 @@ describe('fetchRestockOrders', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 502 })));
 
     await expect(fetchRestockOrders()).rejects.toThrow('Could not load the restock orders (502)');
+  });
+});
+
+describe('subscribeToRestockOrders', () => {
+  /** A fake EventSource, because jsdom has none: it remembers the last stream that was opened. */
+  class FakeEventSource {
+    static last: FakeEventSource;
+    onmessage: (() => void) | null = null;
+    close = vi.fn();
+    constructor(readonly url: string) {
+      FakeEventSource.last = this;
+    }
+  }
+
+  it('opens GET /restock-orders/stream and calls onChange on every message', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const onChange = vi.fn();
+
+    subscribeToRestockOrders(onChange, 'http://localhost:3000/api/hk-export');
+    FakeEventSource.last.onmessage?.();
+
+    expect(FakeEventSource.last.url).toBe('http://localhost:3000/api/hk-export/restock-orders/stream');
+    expect(onChange).toHaveBeenCalledOnce();
+  });
+
+  it('returns a function that closes the stream', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+
+    const close = subscribeToRestockOrders(() => {});
+    close();
+
+    expect(FakeEventSource.last.close).toHaveBeenCalled();
   });
 });
 
