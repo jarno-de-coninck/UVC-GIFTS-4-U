@@ -12,8 +12,9 @@ import { fakeChannel, message } from '../helpers/fakeChannel.js';
 
 let fake: ReturnType<typeof fakeChannel>;
 
-/** Starts consuming on the fake channel. */
-const startConsuming = (handler: MessageHandler) => consume(fake.connection, 'hk-export.restock-orders', handler);
+/** Starts consuming on the fake channel, without the wait before a requeue unless a test asks for it. */
+const startConsuming = (handler: MessageHandler, retryDelayMs = 0) =>
+  consume(fake.connection, 'hk-export.restock-orders', handler, retryDelayMs);
 
 /** A handler that fails like a database that is briefly unavailable. */
 const failingHandler: MessageHandler = async () => {
@@ -27,6 +28,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
@@ -68,6 +70,29 @@ describe('consume', () => {
 
     expect(fake.channel.ack).not.toHaveBeenCalled();
     expect(fake.channel.nack).toHaveBeenCalledWith(msg, false, true);
+  });
+
+  it('waits 2 seconds by default before requeueing, so a short problem has time to pass', async () => {
+    jest.useFakeTimers();
+    await consume(fake.connection, 'hk-export.restock-orders', failingHandler);
+    const msg = message('{}');
+
+    const delivery = fake.deliver(msg);
+    await jest.advanceTimersByTimeAsync(1999);
+    expect(fake.channel.nack).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(1);
+    await delivery;
+    expect(fake.channel.nack).toHaveBeenCalledWith(msg, false, true);
+  });
+
+  it('does not crash when the channel closed while the message waited', async () => {
+    fake.channel.nack.mockImplementation(() => {
+      throw new Error('Channel closed');
+    });
+    await startConsuming(failingHandler);
+
+    await expect(fake.deliver(message('{}'))).resolves.toBeUndefined();
   });
 
   it('drops a message without requeueing when the handler fails again on its redelivery', async () => {

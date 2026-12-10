@@ -9,6 +9,13 @@ import type { ChannelModel } from 'amqplib';
 export type MessageHandler = (message: unknown) => Promise<void>;
 
 /**
+ * How long a failed message waits before it is requeued, in milliseconds.
+ * RabbitMQ delivers a requeued message again right away, so without this
+ * wait the retry would only help when the problem is already gone.
+ */
+export const DEFAULT_RETRY_DELAY_MS = 2000;
+
+/**
  * Starts consuming `queue` on a new channel of `connection`.
  *
  * A message is acknowledged (removed from the queue) only after `handler`
@@ -17,18 +24,25 @@ export type MessageHandler = (message: unknown) => Promise<void>;
  *
  * A message that is not JSON is dropped right away, because it would fail
  * again on every retry. When the handler fails, for example because the
- * database is briefly unavailable, the message is requeued once; when it
- * fails again on that redelivery it is dropped, so it can never loop. An
- * invalid message never gets here: the handler logs it and resolves, so it
- * is acknowledged.
+ * database is briefly unavailable, the message is requeued once after
+ * `retryDelayMs`, so the problem has time to pass; when it fails again on
+ * that redelivery it is dropped, so it can never loop. The queue waits
+ * meanwhile, because HK handles one message at a time. An invalid message
+ * never gets here: the handler logs it and resolves, so it is acknowledged.
  *
  * Call on every (re)connect: a channel closes together with its connection.
  *
  * @param connection - An open connection to the broker.
  * @param queue - The queue to consume, from messaging/topology.
  * @param handler - Handles one message at a time.
+ * @param retryDelayMs - Wait before a failed message is requeued; tests pass a shorter one.
  */
-export async function consume(connection: ChannelModel, queue: string, handler: MessageHandler): Promise<void> {
+export async function consume(
+  connection: ChannelModel,
+  queue: string,
+  handler: MessageHandler,
+  retryDelayMs = DEFAULT_RETRY_DELAY_MS,
+): Promise<void> {
   const channel = await connection.createChannel();
   // One unacknowledged message at a time, so orders are saved in the order they arrive
   await channel.prefetch(1);
@@ -53,10 +67,16 @@ export async function consume(connection: ChannelModel, queue: string, handler: 
       // redelivered is set by RabbitMQ when the message was delivered before, so it is retried only once
       const retry = !msg.fields.redelivered;
       console.error(
-        `Could not handle a message from ${queue}, ${retry ? 'requeueing it once' : 'dropping it after a retry'}:`,
+        `Could not handle a message from ${queue}, ${retry ? `requeueing it once in ${retryDelayMs} ms` : 'dropping it after a retry'}:`,
         error instanceof Error ? error.message : error,
       );
-      channel.nack(msg, false, retry);
+      if (retry) await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+
+      try {
+        channel.nack(msg, false, retry);
+      } catch {
+        // The channel closed while waiting; RabbitMQ delivers the unacknowledged message again after the reconnect
+      }
     }
   });
 

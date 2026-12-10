@@ -230,7 +230,8 @@ describe('RestockOrderConsumer behind the queue (US-HK-11 AC2)', () => {
   beforeEach(async () => {
     fake = fakeChannel();
     jest.spyOn(console, 'error').mockImplementation(() => {});
-    await consume(fake.connection, 'hk-export.restock-orders', (message) => consumer.handle(message));
+    // No wait before a requeue: the test delivers the redelivery itself
+    await consume(fake.connection, 'hk-export.restock-orders', (message) => consumer.handle(message), 0);
   });
 
   it('saves the order and its confirmation exactly once when saving fails once and the redelivery succeeds', async () => {
