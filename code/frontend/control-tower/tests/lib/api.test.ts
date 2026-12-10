@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { fetchOrderEvents, requestAction } from '../../src/lib/api.js';
+import { ConflictError } from '../../src/lib/errors.js';
 import { orderEvent } from '../helpers/testData.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
@@ -71,5 +72,12 @@ describe('requestAction', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 400 })));
 
     await expect(requestAction(reprint)).rejects.toThrow('Could not send the request (400)');
+  });
+
+  it('throws a ConflictError with the message of the API when the action is not possible in the current state', async () => {
+    const body = { error: { code: 'CONFLICT', message: 'Order G4U-2026-000123 is not on its way to the customer.' } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 409 })));
+
+    await expect(requestAction(reprint)).rejects.toEqual(new ConflictError(body.error.message));
   });
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { ConflictError } from '#lib/errors.js';
   import { button, field, label } from '#lib/styles.js';
 
   let {
@@ -33,7 +34,7 @@
   /** True while the request is on its way, so a double click doesn't send it twice */
   let sending = $state(false);
 
-  /** Sends the request; the dialog stays open when it fails, so the employee can try again. */
+  /** Sends the request; the dialog stays open when it fails, with why it failed. */
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     // `required` accepts a reason of only spaces, which the API refuses
@@ -45,8 +46,9 @@
     try {
       await send(reason);
       onsent();
-    } catch {
-      error = 'The request could not be sent. Try again.';
+    } catch (err) {
+      // A conflict won't go away by trying again, so the employee reads why
+      error = err instanceof ConflictError ? err.message : 'The request could not be sent. Try again.';
     } finally {
       sending = false;
     }

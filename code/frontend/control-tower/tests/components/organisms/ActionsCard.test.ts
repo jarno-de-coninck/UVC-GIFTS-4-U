@@ -9,6 +9,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import ActionsCard from '../../../src/lib/components/organisms/ActionsCard.svelte';
 import { requestAction } from '../../../src/lib/api.js';
+import { ConflictError } from '../../../src/lib/errors.js';
 import { order } from '../../helpers/testData.js';
 
 vi.mock('../../../src/lib/api.js', () => ({ requestAction: vi.fn() }));
@@ -133,6 +134,17 @@ describe('ActionsCard', () => {
       reason: 'Customer was not home'
     });
     expect(await screen.findByRole('status')).toHaveTextContent('Request sent');
+  });
+
+  it('AC2: shows why the API refused the re-delivery, e.g. when the parcel was delivered meanwhile', async () => {
+    vi.mocked(requestAction).mockRejectedValueOnce(new ConflictError('Order G4U-2026-000123 is not on its way to the customer.'));
+    render(ActionsCard, { props: { order: order({ current_status: 'IN_TRANSIT' }) } });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Request re-delivery' }));
+    await fireEvent.input(screen.getByLabelText('Reason'), { target: { value: 'Customer was not home' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Order G4U-2026-000123 is not on its way to the customer.');
   });
 
   it('AC2: disables the re-delivery while the order is not on its way to the customer', () => {

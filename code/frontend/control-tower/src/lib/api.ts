@@ -1,4 +1,5 @@
 /** Calls to the Control Tower API, through the API gateway. */
+import { ConflictError } from './errors';
 import type { ActionRequest, OrderEvent, StockItem, TrackedOrder } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
@@ -48,7 +49,8 @@ export function subscribeToOrders(onChange: () => void): () => void {
 /**
  * Asks a partner to act, such as a reprint at the warehouse. The API saves the request and sends it through the message broker.
  *
- * @throws When the API refuses the request.
+ * @throws {ConflictError} With the API's message when the action is not possible in the current state, e.g. the order is already delivered.
+ * @throws When the API refuses the request for another reason.
  */
 export async function requestAction(request: ActionRequest): Promise<void> {
   const res = await fetch(`${API_URL}/actions`, {
@@ -56,6 +58,7 @@ export async function requestAction(request: ActionRequest): Promise<void> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(request)
   });
+  if (res.status === 409) throw new ConflictError((await res.json()).error.message);
   if (!res.ok) throw new Error(`Could not send the request (${res.status})`);
 }
 
