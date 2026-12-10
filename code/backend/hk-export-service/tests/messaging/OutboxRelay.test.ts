@@ -1,5 +1,5 @@
 /**
- * Tests for {@link OutboxRelay} (US-HK-02 AC2, US-HK-03 AC1 + AC2).
+ * Tests for {@link OutboxRelay} (US-HK-02 AC2, US-HK-03 AC1 + AC2, US-HK-09 AC1).
  *
  * Uses a real, migrated SQLite test database and a fake sender, so the tests
  * prove which outbox rows are published and marked, without RabbitMQ.
@@ -8,11 +8,14 @@
  */
 import { randomUUID } from 'node:crypto';
 import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
+import express from 'express';
+import request from 'supertest';
 import { createTestDatabase } from '../helpers/testDatabase.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { EventPublisher, type MessageSender } from '../../src/messaging/EventPublisher.js';
-import { OutboxRelay } from '../../src/messaging/OutboxRelay.js';
+import { DEFAULT_INTERVAL_MS, OutboxRelay } from '../../src/messaging/OutboxRelay.js';
 import { RestockOrderConsumer } from '../../src/consumers/RestockOrderConsumer.js';
+import { createRestockOrdersRouter } from '../../src/routes/restockOrders.js';
 import { restockConfirmed, restockOrdered } from './fixtures.js';
 
 let prisma: PrismaClient;
@@ -47,6 +50,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await prisma.outboxEvent.deleteMany();
+  await prisma.dispatchException.deleteMany();
   await prisma.supplierRestockOrder.deleteMany();
   sender = { send: jest.fn<MessageSender['send']>(async () => {}) };
   relay = new OutboxRelay(prisma, new EventPublisher(sender));
@@ -242,6 +246,43 @@ describe('Confirming restock orders with the default relay settings (US-HK-03)',
     expect(sender.send.mock.calls.every(([, routingKey]) => routingKey === 'restock.confirmed')).toBe(true);
     expect(elapsed).toBeLessThan(FIVE_SECONDS);
   }, FIVE_SECONDS * 3);
+});
+
+describe('Publishing a scenario with the default relay settings (US-HK-09)', () => {
+  const TWO_SECONDS = 2000;
+  const RESTOCK_ORDER_ID = '11111111-1111-4111-8111-111111111111';
+
+  it('keeps the default relay interval at 500 ms or less, so even after a skipped round a scenario waits about 1 second', () => {
+    expect(DEFAULT_INTERVAL_MS).toBeLessThanOrEqual(500);
+  });
+
+  it('publishes restock.delayed within 2 seconds after the delay button is clicked (AC1)', async () => {
+    await prisma.supplierRestockOrder.create({
+      data: {
+        restockOrderId: RESTOCK_ORDER_ID,
+        sku: 'MUG-WHT-330ML-001',
+        quantityOrdered: 50,
+        expectedDeliveryDate: new Date('2026-12-16T10:00:00Z'),
+      },
+    });
+    // express.json() as in app.ts, so the POST body is parsed
+    const app = express().use(express.json()).use(createRestockOrdersRouter(prisma));
+    relay.start();
+    const started = Date.now();
+
+    await request(app)
+      .post(`/restock-orders/${RESTOCK_ORDER_ID}/scenarios/delay`)
+      .send({ reason: 'Container ship delayed', problem_dimension: 'TIME', delay_days: 5 })
+      .expect(202);
+    while (sender.send.mock.calls.length === 0 && Date.now() - started < TWO_SECONDS * 2) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const elapsed = Date.now() - started;
+
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    expect(sender.send.mock.calls[0]![1]).toBe('restock.delayed');
+    expect(elapsed).toBeLessThan(TWO_SECONDS);
+  }, TWO_SECONDS * 4);
 });
 
 describe('OutboxRelay.start', () => {
