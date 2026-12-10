@@ -29,7 +29,7 @@ const tshirtOrder = order({
   ]
 });
 
-/** Tests for US-CT-30: actions at partners from the order detail page. */
+/** Tests for US-CT-30: reprints (AC1) and re-deliveries (AC2) from the order detail page. */
 describe('ActionsCard', () => {
   it('AC1: sends a reprint request with the order ID and the chosen item', async () => {
     vi.mocked(requestAction).mockResolvedValueOnce();
@@ -117,5 +117,27 @@ describe('ActionsCard', () => {
     render(ActionsCard, { props: { order: order({ items: [] }) } });
 
     expect(screen.getByRole('button', { name: 'Request reprint' })).toBeDisabled();
+  });
+
+  it('AC2: sends a re-delivery request with the order ID and the reason', async () => {
+    vi.mocked(requestAction).mockResolvedValueOnce();
+    render(ActionsCard, { props: { order: order({ order_id: 'order-1', current_status: 'IN_TRANSIT' }) } });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Request re-delivery' }));
+    await fireEvent.input(screen.getByLabelText('Reason'), { target: { value: 'Customer was not home' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+
+    expect(requestAction).toHaveBeenCalledWith({
+      action_type: 'REDELIVERY',
+      order_id: 'order-1',
+      reason: 'Customer was not home'
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('Request sent');
+  });
+
+  it('AC2: disables the re-delivery while the order is not on its way to the customer', () => {
+    render(ActionsCard, { props: { order: order({ current_status: 'DELIVERED' }) } });
+
+    expect(screen.getByRole('button', { name: 'Request re-delivery' })).toBeDisabled();
   });
 });
