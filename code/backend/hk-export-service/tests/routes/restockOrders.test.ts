@@ -1,5 +1,5 @@
 /**
- * Supertest tests for the restock order endpoints (US-HK-06 AC1, backend part, and US-HK-04 AC1 and AC3).
+ * Supertest tests for the restock order endpoints (US-HK-06 AC1, backend part, US-HK-04 AC1 and AC3, and US-HK-05 AC1).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API returns from the HK database.
@@ -182,6 +182,15 @@ describe('POST /restock-orders/:restockOrderId/dispatch', () => {
       expect.objectContaining({ eventType: 'restock.dispatched', correlationId: OLDER_ID }),
       expect.objectContaining({ eventType: 'transport.requested', correlationId: OLDER_ID }),
     ]);
+  });
+
+  it('returns 200 with PARTIALLY_DISPATCHED for a smaller quantity than ordered (US-HK-05 AC1)', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+    const res = await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 20 });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ quantity_ordered: 50, quantity_dispatched: 20, status: 'PARTIALLY_DISPATCHED' });
   });
 
   it('returns 404 NOT_FOUND for an unknown restock order', async () => {

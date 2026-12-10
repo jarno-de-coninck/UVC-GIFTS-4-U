@@ -67,7 +67,7 @@ src/
 │   └── OutboxRelay.ts      # Background job that publishes unpublished outbox events in batches, every second by default
 ├── restock/
 │   ├── deliveryDate.ts     # Expected delivery date: order date + 14 days
-│   ├── dispatchRestockOrder.ts # Sets an order to DISPATCHED and writes restock.dispatched and transport.requested to the outbox
+│   ├── dispatchRestockOrder.ts # Dispatches (part of) an order and writes restock.dispatched and transport.requested to the outbox
 │   ├── restockOrderResource.ts # Turns a database row into the SupplierRestockOrder of the API
 │   ├── skuDimensions.ts    # Weight and volume of one item per SKU, and the parcel for a quantity
 │   └── transportRequest.ts # The HK and warehouse addresses and the transport.requested for DHL
@@ -96,10 +96,10 @@ tests/
 │   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down, confirms 1 and 50 orders within 5 seconds
 ├── restock/
 │   ├── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year
-│   ├── dispatchRestockOrder.test.ts  # DISPATCHED with quantity and time, one valid restock.dispatched and transport.requested in the outbox, parcel from the dispatched quantity, unknown SKU or order, already dispatched order refused
+│   ├── dispatchRestockOrder.test.ts  # DISPATCHED with quantity and time, one valid restock.dispatched and transport.requested in the outbox, parcel from the dispatched quantity, partial delivery and its rest, unknown SKU or order, already dispatched order refused
 │   └── skuDimensions.test.ts   # All 24 SKUs, parcel = unit × quantity rounded to grams, unknown SKU
 └── routes/
-    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404, dispatch 200 with both messages in the outbox, 404 and 409
+    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404, dispatch 200 with both messages in the outbox, partial 200, 404 and 409
 
 data/                       # Local SQLite databases (git-ignored)
 entrypoint.sh               # Docker start: runs the migrations, then the server
@@ -258,7 +258,7 @@ After changing `prisma/schema.prisma`, create a new migration with `npm run pris
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "hk-export-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while HK is (re)connecting to RabbitMQ |
 | `GET` | `/restock-orders` | All restock orders, newest first, as `{ "data": [...], "page": 1, "page_size": 25, "total": 2 }`. Optional `page` and `page_size` (whole numbers of at least 1; defaults 1 and 25). An invalid value gives `400` `VALIDATION_FAILED` |
 | `GET` | `/restock-orders/:restockOrderId` | One restock order with its `exceptions`. `404` `NOT_FOUND` for an unknown id |
-| `POST` | `/restock-orders/:restockOrderId/dispatch` | Body `{ "quantity_dispatched": 50 }`. Sets the order to `DISPATCHED` with `quantity_dispatched` and `dispatched_at`, writes a `restock.dispatched` and a `transport.requested` to the outbox and returns the order. `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for an order that is already fully dispatched |
+| `POST` | `/restock-orders/:restockOrderId/dispatch` | Body `{ "quantity_dispatched": 50 }`. Adds `quantity_dispatched` to the order and sets `dispatched_at`; the order becomes `PARTIALLY_DISPATCHED` while part of it is still open and `DISPATCHED` when all is sent. Writes a `restock.dispatched` and a `transport.requested` to the outbox and returns the order. `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for an order that is already fully dispatched |
 
 The endpoints follow the HK Export section of [products/api-specification.md](../../../products/api-specification.md#hk-export). Each order is a `SupplierRestockOrder`: the `supplier_restock_order` columns in `snake_case` plus `exceptions` with its `dispatch_exception` rows. Dates are ISO 8601 in UTC, and `dispatched_at` is `null` until the order is dispatched:
 
@@ -291,13 +291,13 @@ curl -X POST -H "Content-Type: application/json" -d '{"quantity_dispatched":50}'
   http://127.0.0.1:3000/api/hk-export/restock-orders/aaaaaaaa-1111-4111-8111-111111111111/dispatch
 ```
 
-The dispatch returns the order with `"status": "DISPATCHED"`. To see the `restock.dispatched` event and the `transport.requested` command, catch them in a queue as in [Publishing events](#publishing-events-outbox), with routing keys `restock.dispatched` and `transport.requested`. Run the same `POST` again to see the `409` for an order that is already dispatched.
+The dispatch returns the order with `"status": "DISPATCHED"`. Send `{"quantity_dispatched":20}` instead to see `"PARTIALLY_DISPATCHED"`, then `30` for the rest. To see the `restock.dispatched` event and the `transport.requested` command, catch them in a queue as in [Publishing events](#publishing-events-outbox), with routing keys `restock.dispatched` and `transport.requested`. Run the same `POST` again to see the `409` for an order that is already dispatched.
 
 ### Dispatching a restock order
 
 `dispatchRestockOrder` updates the order and writes two messages to the outbox, all in one transaction, so there is never a dispatched order without its messages:
 
-- `restock.dispatched` (US-HK-04 AC1) with `quantity_ordered`, `quantity_dispatched`, `is_partial: false` and `dispatched_at`
+- `restock.dispatched` (US-HK-04 AC1) with `quantity_ordered`, `quantity_dispatched`, `is_partial` and `dispatched_at`
 - `transport.requested` for DHL (US-HK-04 AC2), built in `src/restock/transportRequest.ts`
 
 | Field | Value |
@@ -315,7 +315,21 @@ The weight and volume of one item per SKU are in `src/restock/skuDimensions.ts`,
 
 An order that is already fully `DISPATCHED` is refused (US-HK-04 AC3): `dispatchRestockOrder` returns `ALREADY_DISPATCHED` before it writes anything, so the order stays as it is and no `restock.dispatched` or `transport.requested` is sent again. The endpoint answers `409` `CONFLICT`. Every order starts as `CONFIRMED` in HK, so this is the only state that can be refused.
 
-For now it covers a full dispatch only and checks nothing about the body: every dispatch sets the order to `DISPATCHED`, also with a smaller `quantity_dispatched`. Partial dispatches (CODE-HK-15) and validating `quantity_dispatched` (CODE-HK-16) follow in their own issues.
+#### Partial deliveries
+
+HK can send less than ordered and the rest later (US-HK-05). The order keeps the total sent so far in `quantity_dispatched`, while both messages describe only this shipment, because the warehouse adds each delivery to its stock. For an order of 50, sent as 20 and later 30:
+
+| | 1st shipment (20) | 2nd shipment (30) |
+| --- | --- | --- |
+| Order `status` | `PARTIALLY_DISPATCHED` | `DISPATCHED` |
+| Order `quantity_dispatched` | 20 | 50 (the total) |
+| `restock.dispatched` `quantity_dispatched` | 20 | 30 (this shipment) |
+| `restock.dispatched` `is_partial` | `true` | `false`: nothing is open any more |
+| `transport.requested` `parcel` | 20 items | 30 items |
+
+`dispatched_at` is the time of the latest shipment.
+
+For now the body is not checked: a `quantity_dispatched` that is missing, 0 or higher than what is still open is not refused yet. That follows in CODE-HK-16.
 
 ---
 
