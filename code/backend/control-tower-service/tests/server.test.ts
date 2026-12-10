@@ -80,6 +80,12 @@ describe('startup', () => {
     expect(channel.bindQueue).toHaveBeenCalledWith('control-tower.events', 'gifts4u.events', '#');
   });
 
+  it('US-CT-40 AC2: takes one message at a time before it starts consuming, so a backlog is handled in the order it was sent', () => {
+    expect(channel.prefetch).toHaveBeenCalledWith(1);
+    // prefetch only applies to consumers that start after it
+    expect(channel.prefetch.mock.invocationCallOrder[0]).toBeLessThan(Math.min(...channel.consume.mock.invocationCallOrder));
+  });
+
   it('consumes both queues with the same callback', () => {
     // deliver is the callback of the orders queue, so every test below also covers the events queue
     expect(channel.consume).toHaveBeenCalledWith('control-tower.events', deliver);
