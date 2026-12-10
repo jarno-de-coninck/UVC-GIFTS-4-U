@@ -25,6 +25,12 @@ export const actionsRouter = Router();
  * { "error": { "code": "VALIDATION_FAILED", "message": "order_item_id: Invalid UUID" } }
  * // Response 404
  * { "error": { "code": "NOT_FOUND", "message": "Order item … of order … not found." } }
+ *
+ * // Request for an extra restock: no order, and the SKU instead of an order item
+ * POST /actions
+ * { "action_type": "EXTRA_RESTOCK", "sku": "MUG-WHT-330ML-001", "quantity": 300, "reason": "Christmas peak" }
+ * // Response 202
+ * { "action_id": "4e5f6a7b-…", "order_id": null, "partner": "WAREHOUSE", "action_type": "EXTRA_RESTOCK", "status": "REQUESTED", "notes": "Christmas peak", "triggered_at": "2026-12-10T10:00:00.000Z" }
  */
 actionsRouter.post('/', async (req, res) => {
   res.status(202).json(await actionService.startAction(parseActionRequest(req.body)));

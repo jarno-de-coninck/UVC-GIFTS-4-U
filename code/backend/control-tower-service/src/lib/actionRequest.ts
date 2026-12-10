@@ -16,9 +16,19 @@ const reprintSchema = z.object({
   reason: z.string().trim().min(1),
 });
 
+/** An extra restock of one SKU, on top of the automatic restocks at the reorder point. */
+const extraRestockSchema = z.object({
+  action_type: z.literal('EXTRA_RESTOCK'),
+  sku: z.string().trim().min(1),
+  quantity: z.int().min(1),
+  reason: z.string().trim().min(1),
+});
+
 /** The body of `POST /actions`: `action_type` decides which schema applies. More types are added per acceptance criterion. */
-const actionRequestSchema = z.discriminatedUnion('action_type', [reprintSchema]);
+const actionRequestSchema = z.discriminatedUnion('action_type', [reprintSchema, extraRestockSchema]);
 export type ActionRequest = z.infer<typeof actionRequestSchema>;
+export type ReprintRequest = z.infer<typeof reprintSchema>;
+export type ExtraRestockRequest = z.infer<typeof extraRestockSchema>;
 
 /**
  * Reads and checks the body of `POST /actions`.
