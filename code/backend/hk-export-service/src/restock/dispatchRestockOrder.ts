@@ -1,5 +1,5 @@
 /**
- * Dispatches a restock order (US-HK-04 AC1, AC2 and AC3).
+ * Dispatches a restock order, fully or partly (US-HK-04 and US-HK-05).
  *
  * @module restock/dispatchRestockOrder
  */
@@ -16,21 +16,26 @@ export type DispatchResult =
   | { outcome: 'DISPATCHED'; order: RestockOrderWithExceptions };
 
 /**
- * Marks a restock order as `DISPATCHED` with the dispatched quantity and
- * time, and writes a `restock.dispatched` event and a `transport.requested`
+ * Dispatches (part of) a restock order: adds the dispatched quantity to the
+ * order, and writes a `restock.dispatched` event and a `transport.requested`
  * command for DHL to the outbox.
  *
  * All three are written in one transaction, so there is never a dispatched
  * order without its events or the other way around. The outbox relay
- * publishes the events later. This covers a full dispatch; the event always
- * has `is_partial: false`.
+ * publishes the events later.
+ *
+ * When less is sent than is still open, the order becomes
+ * `PARTIALLY_DISPATCHED` and the event has `is_partial: true` (US-HK-05); the
+ * rest can be dispatched later. When the rest is sent, the order becomes
+ * `DISPATCHED`. The order keeps the total dispatched so far, while both
+ * messages describe only this shipment.
  *
  * An order that is already fully `DISPATCHED` is refused and nothing is
  * written (US-HK-04 AC3).
  *
  * @param db - Prisma client of the HK database.
  * @param restockOrderId - The restock order to dispatch.
- * @param quantityDispatched - How many items HK sends.
+ * @param quantityDispatched - How many items HK sends in this shipment.
  * @returns `DISPATCHED` with the order and its exceptions, `NOT_FOUND` or `ALREADY_DISPATCHED`.
  * @throws When the SKU of the order is not in the fixed list; nothing is saved then.
  */
@@ -43,6 +48,8 @@ export async function dispatchRestockOrder(
   if (!order) return { outcome: 'NOT_FOUND' };
   if (order.status === 'DISPATCHED') return { outcome: 'ALREADY_DISPATCHED' };
 
+  const totalDispatched = order.quantityDispatched + quantityDispatched;
+  const isPartial = totalDispatched < order.quantityOrdered;
   const dispatchedAt = new Date();
   const dispatched = {
     event_id: randomUUID(),
@@ -56,7 +63,7 @@ export async function dispatchRestockOrder(
       sku: order.sku,
       quantity_ordered: order.quantityOrdered,
       quantity_dispatched: quantityDispatched,
-      is_partial: false,
+      is_partial: isPartial,
       dispatched_at: dispatchedAt.toISOString(),
     },
   } as const;
@@ -65,7 +72,11 @@ export async function dispatchRestockOrder(
   const [updated] = await db.$transaction([
     db.supplierRestockOrder.update({
       where: { restockOrderId },
-      data: { status: 'DISPATCHED', quantityDispatched, dispatchedAt },
+      data: {
+        status: isPartial ? 'PARTIALLY_DISPATCHED' : 'DISPATCHED',
+        quantityDispatched: totalDispatched,
+        dispatchedAt,
+      },
       include: { dispatchExceptions: true },
     }),
     db.outboxEvent.create({
@@ -88,6 +99,8 @@ export async function dispatchRestockOrder(
     }),
   ]);
 
-  console.log(`Restock order ${restockOrderId} dispatched (${quantityDispatched} × ${order.sku})`);
+  console.log(
+    `Restock order ${restockOrderId} ${isPartial ? 'partially dispatched' : 'dispatched'} (${quantityDispatched} × ${order.sku}, ${totalDispatched} of ${order.quantityOrdered} in total)`,
+  );
   return { outcome: 'DISPATCHED', order: updated };
 }
