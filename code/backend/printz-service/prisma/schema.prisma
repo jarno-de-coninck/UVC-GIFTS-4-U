@@ -1,0 +1,104 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// Status values from the API specification (PrintJob resource). A job waits for blanks until DHL
+// has delivered them to PRINTZ (shipment.delivered, leg WAREHOUSE_TO_PRINTZ), then it is queued.
+enum PrintJobStatus {
+  WAITING_FOR_BLANKS
+  QUEUED
+  PRINTING
+  PRINTED
+  READY_TO_SHIP
+}
+
+// Shared PersonalisationType enum in the API Message Design
+enum PersonalisationType {
+  PHOTO
+  TEXT
+  LOGO
+}
+
+// The exceptions PRINTZ can cause (shared ExceptionType enum in the API Message Design)
+enum ExceptionType {
+  MACHINE_BREAKDOWN
+  PRINT_FAILED
+}
+
+enum ProblemDimension {
+  QUANTITY
+  QUALITY
+  TIME
+}
+
+model PrintJob {
+  // Taken from the warehouse's print.requested command, not generated here,
+  // so the same print job can never be stored twice
+  printJobId              String              @id @map("print_job_id")
+  orderId                 String              @map("order_id")
+  sku                     String
+  quantity                Int
+  personalisationType     PersonalisationType @map("personalisation_type")
+  personalisationText     String?             @map("personalisation_text")
+  personalisationAssetUrl String?             @map("personalisation_asset_url")
+  isPriority              Boolean             @default(false) @map("is_priority")
+  // A reprint is a print job like any other (print.requested with is_reprint true), so there is no separate table
+  isReprint               Boolean             @default(false) @map("is_reprint")
+  status                  PrintJobStatus      @default(WAITING_FOR_BLANKS)
+  // Optional until the job is planned on a day with free capacity
+  scheduledDate           DateTime?           @map("scheduled_date")
+  expectedReadyDate       DateTime            @map("expected_ready_date")
+  createdAt               DateTime            @default(now()) @map("created_at")
+  completedAt             DateTime?           @map("completed_at")
+
+  dailyCapacity   DailyCapacity?   @relation(fields: [scheduledDate], references: [capacityDate])
+  printExceptions PrintException[]
+
+  @@index([orderId])
+  @@map("print_job")
+}
+
+model PrintException {
+  exceptionId      String           @id @default(uuid()) @map("exception_id")
+  printJobId       String           @map("print_job_id")
+  exceptionType    ExceptionType    @map("exception_type")
+  problemDimension ProblemDimension @map("problem_dimension")
+  reason           String
+  // Only a delay has a new ready date; a failed print goes back to the queue instead
+  revisedReadyDate DateTime?        @map("revised_ready_date")
+  createdAt        DateTime         @default(now()) @map("created_at")
+
+  printJob PrintJob @relation(fields: [printJobId], references: [printJobId])
+
+  @@map("print_exception")
+}
+
+model DailyCapacity {
+  // One row per day; the time part is always midnight UTC
+  capacityDate  DateTime @id @map("capacity_date")
+  maxJobsPerDay Int      @map("max_jobs_per_day")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  printJobs PrintJob[]
+
+  @@map("daily_capacity")
+}
+
+// Same outbox as the other services: publishedAt is null while the event is still pending
+model OutboxEvent {
+  eventId       String    @id @default(uuid()) @map("event_id")
+  eventType     String    @map("event_type")
+  correlationId String    @map("correlation_id")
+  payload       String
+  publishedAt   DateTime? @map("published_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@map("outbox_event")
+}

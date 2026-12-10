@@ -87,8 +87,12 @@ services:
   printz-service:
     build: ./printz-service
     environment:
+      # Its own SQLite file in its own volume: no other service mounts it (US-PZ-15)
+      DATABASE_URL: file:/data/database.sqlite
       PORT: 4004
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    volumes:
+      - printz-data:/data
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -149,5 +153,6 @@ volumes:
   car-data:
   auth-data:
   warehouse-data:
+  printz-data:
   hk-export-data:
   control-tower-data:
