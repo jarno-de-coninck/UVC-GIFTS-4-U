@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { notifyRestockOrdersChanged } from '../lib/live.js';
 import { RoutingKey } from '../messaging/topology.js';
 import type { RestockOrderWithExceptions } from './restockOrderResource.js';
 import { transportRequestedEvent } from './transportRequest.js';
@@ -35,6 +36,7 @@ export type DispatchResult =
  * An order that is already fully `DISPATCHED` is refused, and so is a
  * quantity higher than what is still open, so in total never more than
  * ordered is sent (US-HK-04 AC3, US-HK-05 AC4). Nothing is written then.
+ * After a dispatch, every open table hears that the status changed (US-HK-06 AC2).
  *
  * @param db - Prisma client of the HK database.
  * @param restockOrderId - The restock order to dispatch.
@@ -108,5 +110,6 @@ export async function dispatchRestockOrder(
   console.log(
     `Restock order ${restockOrderId} ${isPartial ? 'partially dispatched' : 'dispatched'} (${quantityDispatched} × ${order.sku}, ${totalDispatched} of ${order.quantityOrdered} in total)`,
   );
+  notifyRestockOrdersChanged();
   return { outcome: 'DISPATCHED', order: updated };
 }

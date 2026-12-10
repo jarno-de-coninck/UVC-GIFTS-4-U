@@ -21,3 +21,15 @@ export async function fetchRestockOrders(base = getHkApiBase()): Promise<Restock
   if (!res.ok) throw new Error(`Could not load the restock orders (${res.status})`);
   return (await res.json()).data;
 }
+
+/**
+ * Calls `onChange` every time a restock order changed, through the Server-Sent Events of
+ * `GET /restock-orders/stream`. EventSource reconnects by itself when the connection drops.
+ *
+ * @returns A function that closes the stream.
+ */
+export function subscribeToRestockOrders(onChange: () => void, base = getHkApiBase()): () => void {
+  const stream = new EventSource(`${base}/restock-orders/stream`);
+  stream.onmessage = onChange;
+  return () => stream.close();
+}

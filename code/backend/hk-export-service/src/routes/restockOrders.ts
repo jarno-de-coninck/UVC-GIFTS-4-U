@@ -6,6 +6,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { subscribe } from '../lib/live.js';
 import { delayRestockOrder } from '../restock/delayRestockOrder.js';
 import { dispatchRestockOrder } from '../restock/dispatchRestockOrder.js';
 import { toRestockOrderResource } from '../restock/restockOrderResource.js';
@@ -62,7 +63,13 @@ export function createRestockOrdersRouter(db: PrismaClient): Router {
     }
   });
 
-  /** `GET /restock-orders/:restockOrderId` - one restock order with its exceptions, or `404`. */
+  /** `GET /restock-orders/stream` - Server-Sent Events: one message every time a restock order changed. */
+  router.get('/restock-orders/stream', (_req, res) => subscribe(res));
+
+  /**
+   * `GET /restock-orders/:restockOrderId` - one restock order with its exceptions, or `404`.
+   * Must stay below `/stream`, or "stream" is read as a restock order id.
+   */
   router.get('/restock-orders/:restockOrderId', async (req, res, next) => {
     const { restockOrderId } = req.params;
 

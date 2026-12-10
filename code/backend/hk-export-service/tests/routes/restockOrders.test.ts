@@ -1,5 +1,5 @@
 /**
- * Supertest tests for the restock order endpoints (US-HK-06 AC1, backend part, US-HK-04 AC1 and AC3, US-HK-05 AC1 and AC4, and US-HK-07 AC1 and AC2).
+ * Supertest tests for the restock order endpoints (US-HK-06 AC1 and AC2, backend part, US-HK-04 AC1 and AC3, US-HK-05 AC1 and AC4, and US-HK-07 AC1 and AC2).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API returns from the HK database.
@@ -151,6 +151,16 @@ describe('GET /restock-orders/:restockOrderId', () => {
 
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Restock order ${UNKNOWN_ID} does not exist` } });
+  });
+});
+
+describe('GET /restock-orders/stream', () => {
+  it('answers with the live stream, not as a restock order id (US-HK-06 AC2)', async () => {
+    // A HEAD request ends as soon as the headers are in, so the open stream doesn't keep the test waiting
+    const res = await request(app).head('/restock-orders/stream');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('text/event-stream');
   });
 });
 
