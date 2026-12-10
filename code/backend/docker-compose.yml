@@ -84,6 +84,17 @@ services:
     ports:
       - "4003:4003"
 
+  printz-service:
+    build: ./printz-service
+    environment:
+      PORT: 4004
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "4004:4004"
+
   dhl-service:
     build: ./dhl-service
     environment:
