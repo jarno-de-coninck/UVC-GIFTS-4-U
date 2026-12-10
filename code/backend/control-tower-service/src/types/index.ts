@@ -53,6 +53,8 @@ export interface StockItem {
   current_stock: number;
   /** reorder_point from the latest stock.level_changed: below it, the Warehouse orders new stock */
   reorder_point: number;
+  /** True when current_stock is below reorder_point (products/api-specification.md, StockItem) */
+  is_stock_risk: boolean;
 }
 
 /** The OrderEvent resource: one event in the timeline of an order. More fields are added per acceptance criterion. */
