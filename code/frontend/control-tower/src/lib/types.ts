@@ -58,6 +58,18 @@ export type ReprintRequest = {
   reason: string;
 };
 
+/** The body of `POST /actions` for an extra restock of one SKU, on top of the automatic restocks. */
+export type ExtraRestockRequest = {
+  action_type: 'EXTRA_RESTOCK';
+  sku: string;
+  quantity: number;
+  /** Why the extra stock is needed, for example a seasonal peak */
+  reason: string;
+};
+
+/** The body of `POST /actions`: `action_type` decides which other fields it has. */
+export type ActionRequest = ReprintRequest | ExtraRestockRequest;
+
 /** The StockItem resource of the Control Tower API: the last known stock of one SKU. */
 export type StockItem = {
   sku: string;
