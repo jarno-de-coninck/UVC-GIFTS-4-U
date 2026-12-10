@@ -315,6 +315,15 @@ describe('GET /orders/:orderId/events', () => {
     expect(res.body.data).toEqual([expect.objectContaining({ event_type: 'print.started', occurred_at: '2026-11-27T10:00:00.000Z' })]);
   });
 
+  it('AC4: returns the partner that reported every event as producer', async () => {
+    await sendAt('stock.reserved', 'WAREHOUSE', '2026-11-26T15:00:00Z');
+    await sendAt('print.started', 'PRINTZ', '2026-11-27T10:00:00Z');
+
+    const res = await request(app).get('/orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events');
+
+    expect(res.body.data.map((event: { producer: string }) => event.producer)).toEqual(['WAREHOUSE', 'PRINTZ']);
+  });
+
   it('answers 404 NOT_FOUND for an unknown order', async () => {
     const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
 

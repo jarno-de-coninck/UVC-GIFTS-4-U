@@ -5,14 +5,16 @@
  */
 import { prisma } from '../lib/prisma.js';
 import { NotFoundError } from '../lib/errors.js';
-import type { OrderEvent as OrderEventRow } from '../generated/prisma/client.js';
+import type { OrderEvent as OrderEventRow, Partner } from '../generated/prisma/client.js';
 import type { OrderEvent, Page, Pagination } from '../types/index.js';
 
-/** Maps a database row to the OrderEvent resource of the API spec, in snake_case. */
-const toOrderEvent = (event: OrderEventRow): OrderEvent => ({
+/** Maps a database row with its partner to the OrderEvent resource of the API spec, in snake_case. */
+const toOrderEvent = (event: OrderEventRow & { partner: Partner }): OrderEvent => ({
   event_id: event.eventId,
   event_type: event.eventType,
   occurred_at: event.occurredAt.toISOString(),
+  // The spec returns partner_id as the partner name (products/api-specification.md, OrderEvent)
+  producer: event.partner.name,
 });
 
 /** Reads the event log and returns it as API resources. */
@@ -35,6 +37,7 @@ export class EventService {
         orderBy: [{ occurredAt: 'asc' }, { eventId: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
+        include: { partner: true },
       }),
       prisma.orderEvent.count({ where: { orderId } }),
     ]);

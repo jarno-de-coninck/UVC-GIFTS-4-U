@@ -42,5 +42,6 @@ export const orderEvent = (overrides: Partial<OrderEvent> = {}): OrderEvent => (
   event_id: '5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11',
   event_type: 'order.received',
   occurred_at: '2026-11-26T14:03:00.000Z',
+  producer: 'WEBSHOP',
   ...overrides
 });
