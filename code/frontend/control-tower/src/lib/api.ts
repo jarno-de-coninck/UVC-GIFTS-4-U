@@ -79,3 +79,19 @@ export async function fetchStock(): Promise<StockItem[]> {
   if (!res.ok) throw new Error(`Could not load the stock (${res.status})`);
   return (await res.json()).data;
 }
+
+/**
+ * All open orders that wait for stock of this SKU, for the stock card.
+ * The API returns them in pages, so this loads page after page until it has every order.
+ */
+export async function fetchAffectedOrders(sku: string): Promise<TrackedOrder[]> {
+  const orders: TrackedOrder[] = [];
+  for (let page = 1; ; page++) {
+    const res = await fetch(`${API_URL}/stock/${encodeURIComponent(sku)}/affected-orders?page=${page}`);
+    if (!res.ok) throw new Error(`Could not load the affected orders (${res.status})`);
+    const body: { data: TrackedOrder[]; total: number } = await res.json();
+    orders.push(...body.data);
+    // An empty page also stops, so a total that changed while loading can never loop forever
+    if (orders.length >= body.total || body.data.length === 0) return orders;
+  }
+}

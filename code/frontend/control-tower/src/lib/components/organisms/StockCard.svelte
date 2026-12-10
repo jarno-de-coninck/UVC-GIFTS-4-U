@@ -1,6 +1,7 @@
 <script lang="ts">
   import Badge from '#lib/components/atoms/Badge.svelte';
   import ActionDialog from '#lib/components/organisms/ActionDialog.svelte';
+  import AffectedOrdersDialog from '#lib/components/organisms/AffectedOrdersDialog.svelte';
   import { requestAction } from '#lib/api.js';
   import { button, field, label } from '#lib/styles.js';
   import type { StockItem } from '#lib/types.js';
@@ -12,6 +13,8 @@
   let quantity = $state(1);
   /** "Extra restock sent for …" after a request, shown under the button */
   let status = $state('');
+  /** The short SKU whose affected orders are open in a dialog, or '' when none is */
+  let shortSku = $state('');
 
   /** Nothing left to sell. Below 0 too: the Warehouse should never send that, but the stock card must still be right. */
   const isOutOfStock = ({ current_stock }: StockItem) => current_stock <= 0;
@@ -28,6 +31,9 @@
 
   /** No stock and a reorder point of 0: the Warehouse doesn't restock this SKU, so it is greyed out instead of a problem. */
   const isNotRestocked = (item: StockItem) => isOutOfStock(item) && item.reorder_point === 0;
+
+  /** Below the reorder point or out of stock: orders can be waiting for it, so its SKU opens them. */
+  const isShort = (item: StockItem) => item.is_stock_risk || isOutOfStock(item);
 
   /** Opens the restock form, with the first SKU chosen and a quantity of 1. */
   function openForm() {
@@ -46,7 +52,15 @@
       <div class="flex items-start justify-between gap-3">
         <div>
           <div>{item.product_name}</div>
-          <div class="text-sm opacity-70">{item.sku}</div>
+          {#if isShort(item)}
+            <!-- A button, not a link: it opens a dialog on this page -->
+            <!-- aria-haspopup: a screen reader says the button opens a dialog -->
+            <button type="button" class="text-sm underline" aria-haspopup="dialog" onclick={() => (shortSku = item.sku)}>
+              {item.sku}
+            </button>
+          {:else}
+            <div class="text-sm opacity-70">{item.sku}</div>
+          {/if}
         </div>
         <div class="flex flex-wrap items-center justify-end gap-2">
           <span class="text-sm opacity-70">{item.current_stock} / {item.reorder_point}</span>
@@ -101,4 +115,8 @@
       <input class={field} type="number" min="1" required bind:value={quantity} />
     </label>
   </ActionDialog>
+{/if}
+
+{#if shortSku}
+  <AffectedOrdersDialog sku={shortSku} onclose={() => (shortSku = '')} />
 {/if}

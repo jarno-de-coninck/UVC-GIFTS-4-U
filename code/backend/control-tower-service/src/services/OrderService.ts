@@ -49,11 +49,14 @@ export class OrderService {
    * One page of the open orders for the overview, sorted by order number so every page stays the same.
    *
    * @param pagination - Which page, and how many orders per page.
-   * @param filters - Only the open orders that match, e.g. one status.
+   * @param filters - Only the open orders that match, e.g. one status or one SKU.
    */
-  async listOrders({ page, pageSize }: Pagination, { status }: OrderFilters = {}): Promise<Page<TrackedOrder>> {
-    // AND, so a filter on DELIVERED can't undo the open orders rule; an undefined status filters nothing
-    const where = { AND: [openOrders, { currentStatus: status }] } satisfies Prisma.TrackedOrderWhereInput;
+  async listOrders({ page, pageSize }: Pagination, { status, sku }: OrderFilters = {}): Promise<Page<TrackedOrder>> {
+    // AND, so a filter on DELIVERED can't undo the open orders rule. An undefined filter filters nothing:
+    // items must stay undefined without a SKU, because `some: {}` would leave out orders without items
+    const where = {
+      AND: [openOrders, { currentStatus: status, items: sku ? { some: { sku } } : undefined }],
+    } satisfies Prisma.TrackedOrderWhereInput;
     // One transaction, so the page and the total come from the same moment. Both count only the matching orders
     const [orders, total] = await prisma.$transaction([
       prisma.trackedOrder.findMany({ where, include, orderBy: { orderNumber: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
