@@ -82,6 +82,12 @@ export interface PartnerAction {
   triggered_at: string;
 }
 
+/** The filters of `GET /orders`; a filter that is left out filters nothing. */
+export interface OrderFilters {
+  /** Only orders with this current status */
+  status?: OrderStatus;
+}
+
 /** Which page of a list is asked for. */
 export interface Pagination {
   page: number;
