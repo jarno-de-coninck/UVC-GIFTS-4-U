@@ -1,28 +1,23 @@
 <script lang="ts">
   import ActionDialog from '#lib/components/organisms/ActionDialog.svelte';
   import { requestAction } from '#lib/api.js';
-  import { field, label } from '#lib/styles.js';
+  import { button, field, label } from '#lib/styles.js';
   import type { StockItem } from '#lib/types.js';
 
   let { stock }: { stock: StockItem[] } = $props();
 
-  /** The SKU the restock form is open for; undefined while it is closed */
-  let restocking: StockItem | undefined = $state();
+  let formOpen = $state(false);
+  let sku = $state('');
   let quantity = $state(1);
-  /** "Extra restock sent for …" after a request, shown under the list */
+  /** "Extra restock sent for …" after a request, shown under the button */
   let status = $state('');
 
-  /** Opens the restock form for one SKU, starting at a quantity of 1. */
-  function openForm(item: StockItem) {
-    restocking = item;
+  /** Opens the restock form, with the first SKU chosen and a quantity of 1. */
+  function openForm() {
+    sku = stock[0].sku;
     quantity = 1;
     status = '';
-  }
-
-  /** Closes the form and says the request was sent. Takes the SKU, because closing the form clears `restocking`. */
-  function restockSent(sku: string) {
-    restocking = undefined;
-    status = `Extra restock sent for ${sku}`;
+    formOpen = true;
   }
 </script>
 
@@ -35,35 +30,37 @@
         <div>{item.product_name}</div>
         <div class="text-sm opacity-70">{item.sku}</div>
       </div>
-      <div class="flex items-center gap-3">
-        <span class="text-sm opacity-70">{item.current_stock}</span>
-        <!-- A small version of the prototype's secondary button, so it fits in the row -->
-        <button
-          class="border-2 border-ink bg-page px-2 py-1 text-sm font-semibold shadow-[2px_2px_0_var(--color-ink)]"
-          aria-label="Extra restock {item.sku}"
-          onclick={() => openForm(item)}
-        >
-          Extra restock
-        </button>
-      </div>
+      <span class="text-sm opacity-70">{item.current_stock}</span>
     </div>
   {:else}
     <p class="text-sm opacity-70">No stock levels received yet</p>
   {/each}
+  <!-- One action under the list, as the prototype does: buttons in every row don't fit in the sidebar -->
+  <button class="{button} mt-3 bg-page" disabled={stock.length === 0} onclick={openForm}>Extra restock</button>
   {#if status}
     <p role="status" class="mt-3 font-semibold">{status}</p>
   {/if}
 </section>
 
-{#if restocking}
-  {@const item = restocking}
+{#if formOpen}
   <ActionDialog
     title="Extra restock?"
-    description="{item.product_name} ({item.sku}). The Warehouse orders it from Hong Kong Novelty Goods through the message broker."
-    send={(reason) => requestAction({ action_type: 'EXTRA_RESTOCK', sku: item.sku, quantity, reason })}
-    onsent={() => restockSent(item.sku)}
-    onclose={() => (restocking = undefined)}
+    description="The Warehouse orders it from Hong Kong Novelty Goods through the message broker."
+    send={(reason) => requestAction({ action_type: 'EXTRA_RESTOCK', sku, quantity, reason })}
+    onsent={() => {
+      formOpen = false;
+      status = `Extra restock sent for ${sku}`;
+    }}
+    onclose={() => (formOpen = false)}
   >
+    <label class={label}>
+      Product
+      <select class={field} bind:value={sku}>
+        {#each stock as item (item.sku)}
+          <option value={item.sku}>{item.product_name} ({item.sku})</option>
+        {/each}
+      </select>
+    </label>
     <label class={label}>
       Quantity
       <input class={field} type="number" min="1" required bind:value={quantity} />

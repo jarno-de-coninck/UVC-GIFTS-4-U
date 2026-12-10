@@ -37,9 +37,10 @@ describe('StockCard', () => {
   });
 });
 
-/** Opens the restock form of the mug and fills in a quantity and a reason. */
+/** Opens the restock form, picks the T-shirt, and fills in a quantity and a reason. */
 async function fillInRestock() {
-  await fireEvent.click(screen.getByRole('button', { name: 'Extra restock MUG-WHT-330ML-001' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Extra restock' }));
+  await fireEvent.change(screen.getByLabelText('Product'), { target: { value: 'TSH-WHT-M-001' } });
   await fireEvent.input(screen.getByLabelText('Quantity'), { target: { value: '300' } });
   await fireEvent.input(screen.getByLabelText('Reason'), { target: { value: 'Christmas peak' } });
 }
@@ -51,7 +52,7 @@ const stock = [
 
 /** Tests for US-CT-30: an extra restock for one SKU from the stock card. */
 describe('StockCard extra restock', () => {
-  it('AC3: sends an extra restock with the SKU and the quantity the employee entered', async () => {
+  it('AC3: sends an extra restock with the chosen SKU and the quantity the employee entered', async () => {
     vi.mocked(requestAction).mockResolvedValueOnce();
     render(StockCard, { props: { stock } });
 
@@ -60,21 +61,22 @@ describe('StockCard extra restock', () => {
 
     expect(requestAction).toHaveBeenCalledWith({
       action_type: 'EXTRA_RESTOCK',
-      sku: 'MUG-WHT-330ML-001',
+      sku: 'TSH-WHT-M-001',
       quantity: 300,
       reason: 'Christmas peak'
     });
-    expect(await screen.findByRole('status')).toHaveTextContent('Extra restock sent for MUG-WHT-330ML-001');
+    expect(await screen.findByRole('status')).toHaveTextContent('Extra restock sent for TSH-WHT-M-001');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('AC3: names the product and Hong Kong Novelty Goods in the form', async () => {
+  it('AC3: offers every SKU and names Hong Kong Novelty Goods in the form', async () => {
     render(StockCard, { props: { stock } });
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Extra restock TSH-WHT-M-001' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Extra restock' }));
 
-    expect(screen.getByRole('dialog', { name: 'Extra restock?' })).toHaveTextContent('T-shirt (TSH-WHT-M-001)');
-    expect(screen.getByRole('dialog')).toHaveTextContent('Hong Kong Novelty Goods');
+    expect(screen.getByRole('option', { name: 'Mug (MUG-WHT-330ML-001)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'T-shirt (TSH-WHT-M-001)' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Extra restock?' })).toHaveTextContent('Hong Kong Novelty Goods');
   });
 
   it('keeps the form open with an error when the request fails', async () => {
@@ -86,5 +88,11 @@ describe('StockCard extra restock', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The request could not be sent. Try again.');
     expect(screen.getByLabelText('Quantity')).toHaveValue(300);
+  });
+
+  it('disables the extra restock while no stock levels were received', () => {
+    render(StockCard, { props: { stock: [] } });
+
+    expect(screen.getByRole('button', { name: 'Extra restock' })).toBeDisabled();
   });
 });
