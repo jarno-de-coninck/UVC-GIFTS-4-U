@@ -22,6 +22,7 @@ const channel = {
   assertExchange: jest.fn<Channel['assertExchange']>(),
   assertQueue: jest.fn<Channel['assertQueue']>(),
   bindQueue: jest.fn<Channel['bindQueue']>(),
+  prefetch: jest.fn<Channel['prefetch']>(),
   // Typed with the async callback the server passes in, so the tests can await it
   consume: jest.fn<(queue: string, onMessage: OnMessage) => Promise<Replies.Consume>>(),
   ack: jest.fn<Channel['ack']>(),
