@@ -45,6 +45,12 @@ export interface TrackedOrder {
   open_exceptions: OrderException[];
 }
 
+/** The filters of `GET /orders`; a filter that is left out filters nothing. */
+export interface OrderFilters {
+  /** Only orders with this current status */
+  status?: OrderStatus;
+}
+
 /** The StockItem resource: the last known stock of one SKU. More fields are added per acceptance criterion. */
 export interface StockItem {
   sku: string;
@@ -80,12 +86,6 @@ export interface PartnerAction {
   notes: string;
   /** ISO 8601 timestamp of when the employee started the action */
   triggered_at: string;
-}
-
-/** The filters of `GET /orders`; a filter that is left out filters nothing. */
-export interface OrderFilters {
-  /** Only orders with this current status */
-  status?: OrderStatus;
 }
 
 /** Which page of a list is asked for. */

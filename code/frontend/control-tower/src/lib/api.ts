@@ -1,6 +1,5 @@
 /** Calls to the Control Tower API, through the API gateway. */
 import { ConflictError } from './errors';
-import type { OrderStatus } from './status';
 import type { ActionRequest, OrderEvent, StockItem, TrackedOrder } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
@@ -10,7 +9,7 @@ const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/
  *
  * @param status - Only the orders with this status; '' for all open orders.
  */
-export async function fetchOrders(status: OrderStatus | '' = ''): Promise<TrackedOrder[]> {
+export async function fetchOrders(status: TrackedOrder['current_status'] | '' = ''): Promise<TrackedOrder[]> {
   const res = await fetch(`${API_URL}/orders${status ? `?status=${status}` : ''}`);
   if (!res.ok) throw new Error(`Could not load the orders (${res.status})`);
   return (await res.json()).data;

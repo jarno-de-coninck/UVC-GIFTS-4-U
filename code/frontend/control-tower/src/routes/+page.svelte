@@ -28,6 +28,8 @@
   /** Shows the orders of another status: the API filters, so every page of orders is searched. */
   function selectStatus(value: OrderStatus | '') {
     status = value;
+    // The orders of the old status don't match the new filter, so a failed load must not leave them on screen
+    orders = [];
     load();
   }
 

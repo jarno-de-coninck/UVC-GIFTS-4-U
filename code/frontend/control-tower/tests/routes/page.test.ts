@@ -117,6 +117,19 @@ describe('overview page', () => {
     expect(fetchOrders).toHaveBeenLastCalledWith('IN_TRANSIT');
   });
 
+  it('US-CT-13 AC1: shows no orders of the old status when the new status fails to load', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce([printing, inTransit])
+      .mockRejectedValueOnce(new Error('Could not load the orders (500)'));
+    render(Page);
+    await screen.findByText('G4U-1');
+
+    await selectStatus('IN_TRANSIT');
+
+    expect(await screen.findByText('No open orders')).toBeInTheDocument();
+    expect(screen.queryByText('G4U-1')).not.toBeInTheDocument();
+  });
+
   it('US-CT-13 AC1: keeps the selected status after a live update', async () => {
     vi.mocked(fetchOrders)
       .mockResolvedValueOnce([printing, inTransit])
