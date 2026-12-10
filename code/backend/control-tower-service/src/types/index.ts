@@ -29,7 +29,7 @@ export interface TrackedOrder {
   customer_type: 'B2B' | 'B2C';
   /** The SKU of every product in the order */
   skus: string[];
-  /** Every item of the order, so an action such as a reprint can name the item. Not in the API spec yet */
+  /** Every item of the order, so an action such as a reprint can name the item */
   items: OrderItem[];
   /** The latest happy flow step of the order; grows with the OrderStatus enum in the Prisma schema */
   current_status: OrderStatus;

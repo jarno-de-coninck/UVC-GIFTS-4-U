@@ -387,6 +387,7 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 | `customer_type` | CustomerType | |
 | `is_priority` | boolean | |
 | `skus` | string[] | From `TRACKED_ORDER_ITEM` |
+| `items` | OrderItem[] | From `TRACKED_ORDER_ITEM`: `order_item_id` and `sku` of every item, used by `POST /actions` |
 | `current_status` | string | See the status table in the message design |
 | `promised_delivery_date` | timestamp | |
 | `responsible_partner` | Partner | |
