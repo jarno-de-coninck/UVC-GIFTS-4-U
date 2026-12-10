@@ -18,6 +18,12 @@
     quantity = 1;
     status = '';
   }
+
+  /** Closes the form and says the request was sent. Takes the SKU, because closing the form clears `restocking`. */
+  function restockSent(sku: string) {
+    restocking = undefined;
+    status = `Extra restock sent for ${sku}`;
+  }
 </script>
 
 <!-- The "Warehouse stock" card in the sidebar of the overview, as in the prototype -->
@@ -55,10 +61,7 @@
     title="Extra restock?"
     description="{item.product_name} ({item.sku}). The Warehouse orders it from Hong Kong Novelty Goods through the message broker."
     send={(reason) => requestAction({ action_type: 'EXTRA_RESTOCK', sku: item.sku, quantity, reason })}
-    onsent={() => {
-      restocking = undefined;
-      status = `Extra restock sent for ${item.sku}`;
-    }}
+    onsent={() => restockSent(item.sku)}
     onclose={() => (restocking = undefined)}
   >
     <label class={label}>
