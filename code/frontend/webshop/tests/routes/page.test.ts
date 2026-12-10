@@ -1,0 +1,42 @@
+import { render, screen } from '@testing-library/svelte';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import Page from '../../src/routes/+page.svelte';
+import { catalogue, jsonResponse } from '../fixtures.js';
+
+const listOf = (products: unknown[]) =>
+  jsonResponse({ data: products, page: 1, page_size: 25, total: products.length });
+
+describe('products page', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('loads the six products from the webshop API and shows them as cards (WS-FR001)', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(listOf(catalogue));
+
+    render(Page);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'All gifts' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Photo mug' })).toBeInTheDocument();
+    expect(screen.getAllByRole('article')).toHaveLength(6);
+    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/api/webshop/products', {
+      headers: { Accept: 'application/json' }
+    });
+  });
+
+  it('shows a loading message until the products are there', () => {
+    vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
+
+    render(Page);
+
+    expect(screen.getByText('Loading gifts...')).toBeInTheDocument();
+  });
+
+  it('shows an error alert when the API request fails', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({}, 502));
+
+    render(Page);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('502');
+  });
+});
