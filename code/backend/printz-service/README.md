@@ -2,7 +2,7 @@
 
 The service for PRINTZ Middelburg, the print company that personalises the products. It will receive print orders from the warehouse, print B2B orders first, report every print step and request DHL transport to the customer when a product is ready. See the PRINTZ section of [products/api-specification.md](../../../products/api-specification.md) for the planned endpoints and events.
 
-> For now the service has a health endpoint and a RabbitMQ connection. The exchanges and queues, the database and Docker are added in later issues.
+> For now the service has a health endpoint and a RabbitMQ connection, and declares its exchange and queues. The database, Docker and the print job features are added in later issues.
 
 ## Quick Start
 
@@ -39,13 +39,17 @@ npm start
 src/
 ├── app.ts                  # Express app with /health, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ
-└── lib/
-    ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
-    └── rabbitmq.ts             # The shared connection instance
+├── lib/
+│   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
+│   └── rabbitmq.ts             # The shared connection instance, declares the topology on connect
+└── messaging/
+    └── topology.ts         # All exchange, queue and routing key names, and declareTopology()
 tests/
 ├── app.test.ts             # Jest + supertest tests for the app
-└── lib/
-    └── RabbitMQConnection.test.ts  # Retry and reconnect tests with a fake broker
+├── lib/
+│   └── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
+└── messaging/
+    └── topology.test.ts    # Declare tests with a mocked channel
 
 tsconfig.json               # TypeScript config (ESM, NodeNext, src/ → dist/)
 jest.config.js              # Jest config for ESM + TypeScript
@@ -61,6 +65,18 @@ This service uses native ESM, so relative imports end in `.js` (TypeScript resol
 
 PRINTZ only talks to other services through its own API and RabbitMQ. It has no HTTP client and never calls another service directly (US-PZ-16). This keeps PRINTZ independent: it starts and keeps working when the webshop, warehouse, DHL or HK is down.
 
+### RabbitMQ topology
+
+Following the RabbitMQ setup in the API Message Design ([products/api-message-design.md](../../../products/api-message-design.md#rabbitmq-setup)), all services share one `topic` exchange, `gifts4u.events`, with the `event_type` as routing key. Every service declares its own queues and only binds the messages it needs. All names live in [src/messaging/topology.ts](src/messaging/topology.ts).
+
+| Direction | Routing key | Queue |
+| --- | --- | --- |
+| Receives from the warehouse | `print.requested` | `printz.print-requests` (durable) |
+| Receives from DHL | `shipment.delivered` (PRINTZ only uses leg `WAREHOUSE_TO_PRINTZ`: the blanks have arrived) | `printz.shipments` (durable) |
+| Publishes | `print.started`, `print.completed`, `print.ready_to_ship`, `print.delayed`, `print.failed`, `transport.requested` | None: each receiving service declares its own queue |
+
+PRINTZ declares the exchange, its queues and the bindings after every (re)connect. Declaring is safe to repeat: it only creates what is missing, so the topology comes back after RabbitMQ restarts without its data.
+
 ---
 
 ## Startup and RabbitMQ
@@ -69,6 +85,7 @@ PRINTZ starts without any other service running (US-PZ-14). The HTTP server star
 
 - When RabbitMQ is not reachable yet, PRINTZ does not crash but retries with a growing wait: 1s, 2s, 4s, ... up to 30s between attempts.
 - When an open connection is lost, PRINTZ starts reconnecting the same way.
+- After connecting, PRINTZ declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)). If that fails, the attempt counts as failed and PRINTZ retries.
 - `/health` keeps responding the whole time and shows the connection in `broker`.
 
 RabbitMQ can take around 30 seconds to start, so a few failed attempts in the log right after `docker compose up` are normal.
