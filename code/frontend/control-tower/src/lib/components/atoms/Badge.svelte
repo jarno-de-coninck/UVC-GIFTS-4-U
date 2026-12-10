@@ -4,14 +4,20 @@
   /**
    * A short label with an optional icon, so it never relies on colour alone.
    * tone "exception": the thick magenta border and icon of a problem, as in the prototype.
+   * tone "warning": the yellow background of a risk that is not a problem yet, as `.wa` in the prototype.
    */
-  let { label, icon, tone = 'default' }: { label: string; icon?: string; tone?: 'default' | 'exception' } = $props();
+  let {
+    label,
+    icon,
+    tone = 'default'
+  }: { label: string; icon?: string; tone?: 'default' | 'exception' | 'warning' } = $props();
 </script>
 
 <span
   class={[
     'inline-flex items-center gap-1 px-2 py-0.5 text-sm font-semibold whitespace-nowrap',
-    tone === 'exception' ? 'border-3 border-magenta [&_.material-icons]:text-magenta' : 'border-2 border-ink'
+    tone === 'exception' ? 'border-3 border-magenta [&_.material-icons]:text-magenta' : 'border-2 border-ink',
+    tone === 'warning' && 'bg-yellow'
   ]}
 >
   {#if icon}<Icon name={icon} />{/if}

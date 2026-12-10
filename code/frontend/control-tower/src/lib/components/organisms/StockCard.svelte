@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Badge from '#lib/components/atoms/Badge.svelte';
   import ActionDialog from '#lib/components/organisms/ActionDialog.svelte';
   import { requestAction } from '#lib/api.js';
   import { button, field, label } from '#lib/styles.js';
@@ -39,11 +40,20 @@
           <div>{item.product_name}</div>
           <div class="text-sm opacity-70">{item.sku}</div>
         </div>
-        <span class="text-sm opacity-70">{item.current_stock} / {item.reorder_point}</span>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <span class="text-sm opacity-70">{item.current_stock} / {item.reorder_point}</span>
+          <!-- Label and icon, so the risk never relies on the colour of the bar alone -->
+          {#if item.current_stock === 0}
+            <Badge label="Out of stock" icon="error" tone="exception" />
+          {:else if item.is_stock_risk}
+            <Badge label="Stock risk" icon="warning" tone="warning" />
+          {/if}
+        </div>
       </div>
       <!-- Hidden from screen readers: the numbers above say the same -->
       <div class="relative mt-1 h-3.5 border-2 border-ink bg-page" aria-hidden="true">
-        <div class="h-full bg-blue" style:width="{barWidth(item)}%"></div>
+        <!-- Magenta below the reorder point, as the prototype's low stock bar -->
+        <div class={['h-full', item.is_stock_risk ? 'bg-magenta' : 'bg-blue']} style:width="{barWidth(item)}%"></div>
         <!-- The reorder point, in the middle of the bar -->
         <div class="absolute -top-1 -bottom-1 left-1/2 w-[3px] bg-ink"></div>
       </div>

@@ -34,6 +34,7 @@ export const stockItem = (overrides: Partial<StockItem> = {}): StockItem => ({
   product_name: 'Mug',
   current_stock: 48,
   reorder_point: 20,
+  is_stock_risk: false,
   ...overrides
 });
 
