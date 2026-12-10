@@ -181,6 +181,8 @@ describe('restock_overview', () => {
       sku: 'CAP-RED-OS-001',
       quantityOrdered: 500,
       status: 'ORDERED',
+      // Not confirmed yet, so no expected delivery date
+      expectedDeliveryDate: null,
       lastUpdatedAt: new Date('2026-11-26T14:03:02Z'),
     } as const;
 
