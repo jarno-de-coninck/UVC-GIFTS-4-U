@@ -52,6 +52,15 @@ export const restockOrderedSchema = z.object({
   quantity_ordered: z.int().min(1),
 });
 
+/**
+ * The parts of the `restock.confirmed` data the Control Tower uses: the same fields as restock.ordered,
+ * so a confirmation that arrives first can still save the restock order, and the expected delivery date.
+ */
+export const restockConfirmedSchema = restockOrderedSchema.extend({
+  /** ISO 8601 timestamp, for example `2026-12-24T12:00:00Z` */
+  expected_delivery_date: z.iso.datetime(),
+});
+
 /** The parts of a problem event the Control Tower uses: its ExceptionInfo (products/api-message-design.md). */
 export const exceptionEventSchema = z.object({
   exception: z.object({

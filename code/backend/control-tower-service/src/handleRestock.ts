@@ -4,7 +4,7 @@
  *
  * @module handleRestock
  */
-import { restockOrderedSchema, type EventEnvelope } from './events.js';
+import { restockConfirmedSchema, restockOrderedSchema, type EventEnvelope } from './events.js';
 import { prisma } from './lib/prisma.js';
 
 /**
@@ -27,5 +27,34 @@ export async function handleRestockOrdered(event: EventEnvelope): Promise<void> 
       status: 'ORDERED',
       lastUpdatedAt: new Date(event.occurred_at),
     },
+  });
+}
+
+/**
+ * Saves that Hong Kong Novelty Goods confirmed a restock order: status CONFIRMED and the expected delivery date.
+ *
+ * - A confirmation older than the saved state changes nothing, so a late one never moves a restock in transit back.
+ * - A confirmation that arrives before restock.ordered saves the restock order itself: it has every field for it.
+ *
+ * @param event - The received restock.confirmed event.
+ * @throws {ZodError} When the data has no valid restock_order_id, sku, quantity_ordered or expected_delivery_date. Nothing is saved then.
+ */
+export async function handleRestockConfirmed(event: EventEnvelope): Promise<void> {
+  const { restock_order_id, sku, quantity_ordered, expected_delivery_date } = restockConfirmedSchema.parse(event.data);
+  const occurredAt = new Date(event.occurred_at);
+  const confirmation = { status: 'CONFIRMED', expectedDeliveryDate: new Date(expected_delivery_date), lastUpdatedAt: occurredAt } as const;
+
+  // Only when nothing newer is saved (products/api-message-design.md, Reliability: messages can arrive late)
+  const { count } = await prisma.restockOrder.updateMany({
+    where: { restockOrderId: restock_order_id, lastUpdatedAt: { lte: occurredAt } },
+    data: confirmation,
+  });
+  if (count > 0) return;
+
+  // Not updated: the restock order has a newer state (kept by the empty update), or restock.ordered has not arrived yet
+  await prisma.restockOrder.upsert({
+    where: { restockOrderId: restock_order_id },
+    update: {},
+    create: { restockOrderId: restock_order_id, sku, quantityOrdered: quantity_ordered, ...confirmation },
   });
 }
