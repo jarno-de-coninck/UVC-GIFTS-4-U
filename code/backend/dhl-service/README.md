@@ -56,6 +56,7 @@ src/
     └── topology.ts         # All exchange, queue and routing key names, and declareTopology()
 tests/
 ├── app.test.ts             # Jest + supertest tests for the app
+├── noHttpClients.test.ts   # Fails when an HTTP client is added to package.json or used in src (DHL-TR004)
 ├── lib/
 │   └── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 └── messaging/
@@ -63,7 +64,7 @@ tests/
 
 tsconfig.json               # TypeScript config (ESM, NodeNext, src/ → dist/)
 jest.config.js              # Jest config for ESM + TypeScript
-eslint.config.js            # ESLint config, identical in every service
+eslint.config.js            # ESLint config, shared rules plus a DHL-only block that blocks HTTP clients
 .env.example                # Template for your local .env
 ```
 
@@ -74,6 +75,13 @@ This service uses native ESM, so relative imports end in `.js` (TypeScript resol
 ## Communication with other services
 
 DHL only talks to other services through its own API and RabbitMQ. It has no HTTP client and never calls another service directly (US-DHL-17). This keeps DHL independent: it starts and keeps working when the warehouse, PRINTZ, HK Export or the webshop is down.
+
+This is not only an agreement: lint and a test enforce it (DHL-TR004), so CI fails when someone adds an HTTP call anyway.
+
+- `npm run lint` fails on importing `axios`, `node-fetch`, `undici`, `got`, `http`, `https`, `node:http` or `node:https`, and on using `fetch`. The rules are in the DHL-only block at the end of `eslint.config.js`.
+- `tests/noHttpClients.test.ts` fails when one of those HTTP clients is added to `package.json`, or when a file in `src` imports one or calls `fetch`.
+
+When you need data from another service, subscribe to its events on RabbitMQ instead.
 
 ### RabbitMQ topology
 
