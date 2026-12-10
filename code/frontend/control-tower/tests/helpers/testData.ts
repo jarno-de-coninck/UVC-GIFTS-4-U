@@ -3,7 +3,15 @@
  *
  * @module tests/helpers/testData
  */
-import type { TrackedOrder } from '../../src/lib/types.js';
+import type { OrderEvent, OrderException, StockItem, TrackedOrder } from '../../src/lib/types.js';
+
+/** An open OrderException as the API returns it, for component tests: a lost package, so without a revised date. */
+export const orderException = (overrides: Partial<OrderException> = {}): OrderException => ({
+  exception_id: '7d1e4b2a-3c5f-4e6a-9b8c-0d2e4f6a8b1c',
+  exception_type: 'LOST_PACKAGE',
+  revised_delivery_date: null,
+  ...overrides
+});
 
 /** A TrackedOrder as the API returns it, for component tests. */
 export const order = (overrides: Partial<TrackedOrder> = {}): TrackedOrder => ({
@@ -11,7 +19,29 @@ export const order = (overrides: Partial<TrackedOrder> = {}): TrackedOrder => ({
   order_number: 'G4U-2026-000123',
   customer_type: 'B2C',
   skus: ['MUG-WHT-330ML-001'],
+  items: [{ order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'MUG-WHT-330ML-001', quantity: 1 }],
   current_status: 'PRINTING',
   promised_delivery_date: '2026-12-02T17:00:00.000Z',
+  last_updated_at: '2026-11-26T14:03:00.000Z',
+  responsible_partner: 'PRINTZ',
+  open_exceptions: [],
+  ...overrides
+});
+
+/** A StockItem as the API returns it, for component tests. */
+export const stockItem = (overrides: Partial<StockItem> = {}): StockItem => ({
+  sku: 'MUG-WHT-330ML-001',
+  product_name: 'Mug',
+  current_stock: 48,
+  reorder_point: 20,
+  ...overrides
+});
+
+/** An OrderEvent as the API returns it, for component tests. */
+export const orderEvent = (overrides: Partial<OrderEvent> = {}): OrderEvent => ({
+  event_id: '5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11',
+  event_type: 'order.received',
+  occurred_at: '2026-11-26T14:03:00.000Z',
+  producer: 'WEBSHOP',
   ...overrides
 });

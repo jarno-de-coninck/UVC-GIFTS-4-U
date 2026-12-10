@@ -13,7 +13,7 @@ The backend of the GIFTS-4-U supply chain platform: one microservice per partner
 | [warehouse-service](warehouse-service/) | 4003 | Proof of concept | Consumes orders from the `orders` exchange (queue `warehouse.orders`) |
 | [control-tower-service](control-tower-service/) | 4007 | In progress | Saves orders from the `orders` exchange (queue `control-tower.orders`) |
 | [printz-service](printz-service/) | | Not started | Print jobs at PRINTZ |
-| [dhl-service](dhl-service/) | | Not started | Shipments and deliveries by DHL |
+| [dhl-service](dhl-service/) | 4005 | In progress | Shipments and deliveries by DHL. See [dhl-service/README.md](dhl-service/README.md) |
 | [hk-export-service](hk-export-service/) | 4006 | In progress | Restock orders at Hong Kong Novelty Goods |
 
 The services that are not started yet only contain an `eslint.config.js`. CI skips a service until it has a `package.json`.

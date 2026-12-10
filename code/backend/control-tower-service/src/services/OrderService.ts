@@ -4,11 +4,20 @@
  * @module services/OrderService
  */
 import { prisma } from '../lib/prisma.js';
+import { NotFoundError } from '../lib/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Page, Pagination, TrackedOrder } from '../types/index.js';
 
-/** What is loaded with every order: only the SKU of each of its items. */
-const include = { items: { select: { sku: true } } } satisfies Prisma.TrackedOrderInclude;
+/**
+ * What is loaded with every order: the id, SKU and quantity of each of its items, the name of its responsible partner,
+ * and its exceptions that are not resolved, oldest first.
+ */
+const include = {
+  items: { select: { id: true, sku: true, quantity: true } },
+  responsiblePartner: { select: { name: true } },
+  // The follow-up status, not resolved_at: PATCH /exceptions changes the follow-up status (api-specification.md)
+  exceptions: { where: { followUpStatus: { not: 'RESOLVED' } }, orderBy: { createdAt: 'asc' } },
+} satisfies Prisma.TrackedOrderInclude;
 
 /** A tracked order row as loaded with {@link include}. */
 type TrackedOrderRow = Prisma.TrackedOrderGetPayload<{ include: typeof include }>;
@@ -19,23 +28,46 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
   order_number: order.orderNumber,
   customer_type: order.customerType,
   skus: order.items.map((item) => item.sku),
+  items: order.items.map((item) => ({ order_item_id: item.id, sku: item.sku, quantity: item.quantity })),
   current_status: order.currentStatus,
   promised_delivery_date: order.promisedDeliveryDate.toISOString(),
+  last_updated_at: order.lastUpdatedAt.toISOString(),
+  responsible_partner: order.responsiblePartner?.name ?? null,
+  open_exceptions: order.exceptions.map((exception) => ({
+    exception_id: exception.exceptionId,
+    exception_type: exception.exceptionType,
+    revised_delivery_date: exception.revisedDeliveryDate?.toISOString() ?? null,
+  })),
 });
+
+/** An order is open until it is delivered: the overview only lists open orders. */
+const openOrders = { currentStatus: { not: 'DELIVERED' } } satisfies Prisma.TrackedOrderWhereInput;
 
 /** Reads tracked orders and returns them as API resources. */
 export class OrderService {
   /**
-   * One page of the orders for the overview, sorted by order number so every page stays the same.
+   * One page of the open orders for the overview, sorted by order number so every page stays the same.
    *
    * @param pagination - Which page, and how many orders per page.
    */
   async listOrders({ page, pageSize }: Pagination): Promise<Page<TrackedOrder>> {
-    // One transaction, so the page and the total come from the same moment
+    // One transaction, so the page and the total come from the same moment. Both count only open orders
     const [orders, total] = await prisma.$transaction([
-      prisma.trackedOrder.findMany({ include, orderBy: { orderNumber: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
-      prisma.trackedOrder.count(),
+      prisma.trackedOrder.findMany({ where: openOrders, include, orderBy: { orderNumber: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.trackedOrder.count({ where: openOrders }),
     ]);
     return { data: orders.map(toTrackedOrder), page, page_size: pageSize, total };
+  }
+
+  /**
+   * One order for its detail page, also when it is delivered.
+   *
+   * @param orderId - The id of the order.
+   * @throws {NotFoundError} When the Control Tower doesn't know the order.
+   */
+  async getOrder(orderId: string): Promise<TrackedOrder> {
+    const order = await prisma.trackedOrder.findUnique({ where: { orderId }, include });
+    if (!order) throw new NotFoundError(`Order ${orderId} not found.`);
+    return toTrackedOrder(order);
   }
 }

@@ -1,5 +1,6 @@
 /** Calls to the Control Tower API, through the API gateway. */
-import type { TrackedOrder } from './types';
+import { ConflictError } from './errors';
+import type { ActionRequest, OrderEvent, StockItem, TrackedOrder } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
 
@@ -7,5 +8,63 @@ const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/
 export async function fetchOrders(): Promise<TrackedOrder[]> {
   const res = await fetch(`${API_URL}/orders`);
   if (!res.ok) throw new Error(`Could not load the orders (${res.status})`);
+  return (await res.json()).data;
+}
+
+/** One order for its detail page. */
+export async function fetchOrder(orderId: string): Promise<TrackedOrder> {
+  const res = await fetch(`${API_URL}/orders/${orderId}`);
+  if (!res.ok) throw new Error(`Could not load the order (${res.status})`);
+  return res.json();
+}
+
+/**
+ * All events of one order for its timeline, oldest first.
+ * The API returns them in pages, so this loads page after page until it has every event.
+ */
+export async function fetchOrderEvents(orderId: string): Promise<OrderEvent[]> {
+  const events: OrderEvent[] = [];
+  for (let page = 1; ; page++) {
+    const res = await fetch(`${API_URL}/orders/${orderId}/events?page=${page}`);
+    if (!res.ok) throw new Error(`Could not load the events of the order (${res.status})`);
+    const body: { data: OrderEvent[]; total: number } = await res.json();
+    events.push(...body.data);
+    // An empty page also stops, so a total that changed while loading can never loop forever
+    if (events.length >= body.total || body.data.length === 0) return events;
+  }
+}
+
+/**
+ * Calls `onChange` every time an order changed, through the Server-Sent Events of `GET /orders/stream`.
+ * EventSource reconnects by itself when the connection drops.
+ *
+ * @returns A function that closes the stream.
+ */
+export function subscribeToOrders(onChange: () => void): () => void {
+  const stream = new EventSource(`${API_URL}/orders/stream`);
+  stream.onmessage = onChange;
+  return () => stream.close();
+}
+
+/**
+ * Asks a partner to act, such as a reprint at the warehouse. The API saves the request and sends it through the message broker.
+ *
+ * @throws {ConflictError} With the API's message when the action is not possible in the current state, e.g. the order is already delivered.
+ * @throws When the API refuses the request for another reason.
+ */
+export async function requestAction(request: ActionRequest): Promise<void> {
+  const res = await fetch(`${API_URL}/actions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request)
+  });
+  if (res.status === 409) throw new ConflictError((await res.json()).error.message);
+  if (!res.ok) throw new Error(`Could not send the request (${res.status})`);
+}
+
+/** The last known stock per SKU, for the stock card of the overview. */
+export async function fetchStock(): Promise<StockItem[]> {
+  const res = await fetch(`${API_URL}/stock`);
+  if (!res.ok) throw new Error(`Could not load the stock (${res.status})`);
   return (await res.json()).data;
 }

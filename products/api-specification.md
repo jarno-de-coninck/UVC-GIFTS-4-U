@@ -165,6 +165,7 @@ The gateway forwards every request to the right service and checks the login tok
 |---|---|---|---|---|
 | GET | `/inventory` | Stock and reorder point per SKU | 200 InventoryItem[] | Must Have |
 | GET | `/inventory/{sku}` | One SKU | 200 InventoryItem | Must Have |
+| GET | `/inventory/{sku}/movements` | Stock movement history of one SKU | 200 StockMovement[] | Must Have |
 | PATCH | `/inventory/{sku}` | Change reorder point, batch size or minimum store stock | 200 InventoryItem | Should Have |
 | GET | `/seasonal-thresholds` | All seasonal minimum stock levels | 200 SeasonalThreshold[] | Should Have |
 | POST | `/seasonal-thresholds` | Add a seasonal minimum stock level | 201 SeasonalThreshold | Should Have |
@@ -181,6 +182,7 @@ The stock itself can't be changed through the API. It only changes through messa
 | InventoryItem | `INVENTORY_ITEM` | Adds `quantity_reserved`, `quantity_available`, `reorder_point` (the active one, including a seasonal threshold) and `is_below_reorder_point` |
 | SeasonalThreshold | `SEASONAL_THRESHOLD` | |
 | RestockOrder | `RESTOCK_ORDER` | |
+| StockMovement | `STOCK_MOVEMENT` | Adds `reason` |
 
 ### Request bodies
 
@@ -385,6 +387,7 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 | `customer_type` | CustomerType | |
 | `is_priority` | boolean | |
 | `skus` | string[] | From `TRACKED_ORDER_ITEM` |
+| `items` | OrderItem[] | From `TRACKED_ORDER_ITEM`: `order_item_id`, `sku` and `quantity` of every item, used by `POST /actions` |
 | `current_status` | string | See the status table in the message design |
 | `promised_delivery_date` | timestamp | |
 | `responsible_partner` | Partner | |
@@ -434,10 +437,10 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 | `action_type` | string | yes | `REPRINT`, `REDELIVERY` or `EXTRA_RESTOCK` |
 | `order_id` | uuid | no | Required for `REPRINT` and `REDELIVERY` |
 | `order_item_id` | uuid | no | Required for `REPRINT` |
-| `tracking_number` | string | no | Required for `REDELIVERY` |
-| `new_address` | Address | no | Only for `REDELIVERY` |
+| `tracking_number` | string | no | Not sent: for `REDELIVERY` the Control Tower takes it from the last `shipment.*` event of the order's parcel to the customer |
+| `new_address` | Address | no | Only for `REDELIVERY`, after a `WRONG_ADDRESS` exception. Passed on to DHL in `shipment.redelivery.requested` |
 | `sku` | string | no | Required for `EXTRA_RESTOCK` |
-| `quantity` | int | no | Required for `REPRINT` and `EXTRA_RESTOCK` |
+| `quantity` | int | no | Required for `REPRINT` and `EXTRA_RESTOCK`. For `REPRINT` at most the ordered quantity of the item |
 | `reason` | string | yes | |
 
 | action_type | Sends |
@@ -458,4 +461,6 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 | Endpoint | Status | When |
 |---|---|---|
 | `POST /actions` | 400 | A field that is required for the `action_type` is missing |
-| `POST /actions` | 409 | `REDELIVERY` for a shipment that is already delivered |
+| `POST /actions` | 400 | The `quantity` of a `REPRINT` is higher than the ordered quantity of the item |
+| `POST /actions` | 404 | Unknown order item (`REPRINT`), order (`REDELIVERY`) or SKU (`EXTRA_RESTOCK`) |
+| `POST /actions` | 409 | `REDELIVERY` for an order that is not `IN_TRANSIT`: not picked up yet, or already delivered |

@@ -7,7 +7,8 @@
  */
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
-import { createTestDatabase } from '../helpers/testDatabase.js';
+import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
+import { envelope, exceptionInfo, OCCURRED_AT, ORDER_ID } from '../helpers/events.js';
 import type { OrderReceived } from '../../src/events.js';
 
 createTestDatabase('test-orders-api');
@@ -15,6 +16,7 @@ createTestDatabase('test-orders-api');
 // Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
 const { prisma } = await import('../../src/lib/prisma.js');
 const { handleOrderReceived } = await import('../../src/handleOrderReceived.js');
+const { handleEvent } = await import('../../src/handleEvent.js');
 const { app } = await import('../../src/app.js');
 
 /** The data of an order.received event as described in products/api-message-design.md, with its own id and order number. */
@@ -26,12 +28,14 @@ const orderReceived = (orderId: string, orderNumber: string): OrderReceived => (
   promised_delivery_date: '2026-12-02T17:00:00Z',
 });
 
+/** Saves an order as if its order.received event happened at the time of every test event. */
+const receiveOrder = (order: OrderReceived) => handleOrderReceived(order, new Date(OCCURRED_AT));
+
 beforeEach(async () => {
-  // Items first, because they point to their order
-  await prisma.trackedOrderItem.deleteMany();
-  await prisma.trackedOrder.deleteMany();
+  // Also clears the event log, which the AC6 test writes to
+  await clearOrders(prisma);
   // Every test starts with one received order
-  await handleOrderReceived(orderReceived('a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', 'G4U-2026-000123'));
+  await receiveOrder(orderReceived('a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21', 'G4U-2026-000123'));
 });
 
 afterAll(async () => {
@@ -51,7 +55,7 @@ describe('GET /orders', () => {
   });
 
   it('AC2: returns the customer type of every order', async () => {
-    await handleOrderReceived({ ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'), customer_type: 'B2B' });
+    await receiveOrder({ ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'), customer_type: 'B2B' });
 
     const res = await request(app).get('/orders');
 
@@ -62,11 +66,11 @@ describe('GET /orders', () => {
   });
 
   it('AC3: returns the SKU of every product in the order', async () => {
-    await handleOrderReceived({
+    await receiveOrder({
       ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'),
       items: [
-        { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001' },
-        { order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'MUG-WHT-330ML-001' },
+        { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001', quantity: 1 },
+        { order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'MUG-WHT-330ML-001', quantity: 1 },
       ],
     });
 
@@ -98,6 +102,100 @@ describe('GET /orders', () => {
     ]);
   });
 
+  it('AC6: returns the time of the last update of every order', async () => {
+    // The envelope is about the order from beforeEach
+    await handleEvent({ ...envelope('shipment.picked_up', { leg: 'PRINTZ_TO_CUSTOMER' }, 'DHL'), occurred_at: '2026-11-29T09:00:00Z' });
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ order_number: 'G4U-2026-000123', last_updated_at: '2026-11-29T09:00:00.000Z' }),
+    ]);
+  });
+
+  it('AC7: returns the responsible partner of every order', async () => {
+    const res = await request(app).get('/orders');
+
+    // A received order waits for the Warehouse
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ order_number: 'G4U-2026-000123', responsible_partner: 'WAREHOUSE' }),
+    ]);
+  });
+
+  it('AC8: leaves out a delivered order, also in the total', async () => {
+    const deliveredOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await receiveOrder(orderReceived(deliveredOrderId, 'G4U-2026-000124'));
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL', deliveredOrderId));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body).toMatchObject({ data: [expect.objectContaining({ order_number: 'G4U-2026-000123' })], total: 1 });
+  });
+
+  it('AC8: still opens a delivered order on its detail page', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ current_status: 'DELIVERED' });
+  });
+
+  it('US-CT-09 AC1: returns the open exceptions of every order', async () => {
+    // The order from beforeEach; LOST_PACKAGE is a quantity problem (products/api-message-design.md)
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ open_exceptions: [expect.objectContaining({ exception_type: 'LOST_PACKAGE' })] }),
+    ]);
+  });
+
+  it('US-CT-09 AC1: leaves out resolved exceptions', async () => {
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+    await prisma.orderException.updateMany({ data: { followUpStatus: 'RESOLVED' } });
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([expect.objectContaining({ open_exceptions: [] })]);
+  });
+
+  it('US-CT-17 AC2: returns the revised delivery date of a delay next to the promised date', async () => {
+    await handleEvent(
+      envelope(
+        'print.delayed',
+        {
+          print_job_id: '4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09',
+          order_id: ORDER_ID,
+          is_reprint: false,
+          ...exceptionInfo('MACHINE_BREAKDOWN', 'TIME', '2026-12-03T12:00:00Z'),
+        },
+        'PRINTZ',
+      ),
+    );
+
+    const res = await request(app).get('/orders');
+
+    // The new ready date + 2 days of DHL transit; the promised date stays as it was
+    expect(res.body.data).toEqual([
+      expect.objectContaining({
+        promised_delivery_date: '2026-12-02T17:00:00.000Z',
+        open_exceptions: [expect.objectContaining({ exception_type: 'MACHINE_BREAKDOWN', revised_delivery_date: '2026-12-05T12:00:00.000Z' })],
+      }),
+    ]);
+  });
+
+  it('US-CT-17 AC2: returns no revised delivery date for an exception that is not a delay', async () => {
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ open_exceptions: [expect.objectContaining({ exception_type: 'LOST_PACKAGE', revised_delivery_date: null })] }),
+    ]);
+  });
+
   it('returns the first page of 25 orders when no page is asked for', async () => {
     const res = await request(app).get('/orders');
 
@@ -105,8 +203,8 @@ describe('GET /orders', () => {
   });
 
   it('returns the asked page, sorted by order number, with the total of all orders', async () => {
-    await handleOrderReceived(orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000125'));
-    await handleOrderReceived(orderReceived('9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', 'G4U-2026-000124'));
+    await receiveOrder(orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000125'));
+    await receiveOrder(orderReceived('9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', 'G4U-2026-000124'));
 
     const res = await request(app).get('/orders?page=2&page_size=2');
 
@@ -123,5 +221,115 @@ describe('GET /orders', () => {
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: { code: 'VALIDATION_FAILED', message: 'page must be a positive whole number.' } });
+  });
+});
+
+/** Tests for US-CT-21: the order detail page gets its order from GET /orders/:orderId. */
+describe('GET /orders/:orderId', () => {
+  it('US-CT-21 AC1: returns the order with its order number and current status', async () => {
+    const res = await request(app).get('/orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ order_number: 'G4U-2026-000123', current_status: 'ORDER_RECEIVED' });
+  });
+
+  it('US-CT-30 AC1: returns the id and SKU of every item, so the page can request a reprint of one', async () => {
+    const orderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await receiveOrder({
+      ...orderReceived(orderId, 'G4U-2026-000124'),
+      items: [{ order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001', quantity: 3 }],
+    });
+
+    const res = await request(app).get(`/orders/${orderId}`);
+
+    expect(res.body.items).toEqual([{ order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001', quantity: 3 }]);
+  });
+
+  it('answers 404 NOT_FOUND for an unknown order', async () => {
+    const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+    const res = await request(app).get(`/orders/${unknownOrderId}`);
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Order ${unknownOrderId} not found.` } });
+  });
+
+  it('still answers GET /orders/stream with the live stream, not as an order id', async () => {
+    // A HEAD request ends as soon as the headers are in, so the open stream doesn't keep the test waiting
+    const res = await request(app).head('/orders/stream');
+
+    expect(res.headers['content-type']).toBe('text/event-stream');
+  });
+});
+
+/** Tests for US-CT-21: the timeline of the order detail page gets its events from GET /orders/:orderId/events. */
+describe('GET /orders/:orderId/events', () => {
+  /** Sends an event about the order from beforeEach, at the given time. */
+  const sendAt = (eventType: string, producer: 'WAREHOUSE' | 'PRINTZ', occurredAt: string) =>
+    handleEvent({ ...envelope(eventType, {}, producer), occurred_at: occurredAt });
+
+  it('AC2: returns all events of the order in time order, oldest first', async () => {
+    // Received out of order, as messages can arrive late
+    await sendAt('print.started', 'PRINTZ', '2026-11-27T10:00:00Z');
+    await sendAt('stock.reserved', 'WAREHOUSE', '2026-11-26T15:00:00Z');
+    await sendAt('print.requested', 'WAREHOUSE', '2026-11-26T16:00:00Z');
+
+    const res = await request(app).get('/orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((event: { event_type: string }) => event.event_type)).toEqual([
+      'stock.reserved',
+      'print.requested',
+      'print.started',
+    ]);
+  });
+
+  it('AC2: sorts events of the same time by event id, so every request gives the same order', async () => {
+    const sameTime = '2026-11-27T11:00:00Z';
+    const later = { ...envelope('print.completed', {}, 'PRINTZ'), event_id: 'ffffffff-0000-4000-8000-000000000000', occurred_at: sameTime };
+    const earlier = { ...envelope('transport.requested', {}, 'PRINTZ'), event_id: '00000000-0000-4000-8000-000000000000', occurred_at: sameTime };
+    await handleEvent(later);
+    await handleEvent(earlier);
+
+    const res = await request(app).get('/orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events');
+
+    expect(res.body.data.map((event: { event_id: string }) => event.event_id)).toEqual([earlier.event_id, later.event_id]);
+  });
+
+  it('AC2: leaves out the events of other orders', async () => {
+    const otherOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await receiveOrder(orderReceived(otherOrderId, 'G4U-2026-000124'));
+    await handleEvent(envelope('stock.reserved', {}, 'WAREHOUSE', otherOrderId));
+
+    const res = await request(app).get('/orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events');
+
+    expect(res.body).toMatchObject({ data: [], total: 0 });
+  });
+
+  it('AC3: returns the time every event happened at the partner', async () => {
+    await sendAt('print.started', 'PRINTZ', '2026-11-27T10:00:00Z');
+
+    const res = await request(app).get('/orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events');
+
+    // An ISO 8601 string with milliseconds, as toISOString() writes it
+    expect(res.body.data).toEqual([expect.objectContaining({ event_type: 'print.started', occurred_at: '2026-11-27T10:00:00.000Z' })]);
+  });
+
+  it('AC4: returns the partner that reported every event as producer', async () => {
+    await sendAt('stock.reserved', 'WAREHOUSE', '2026-11-26T15:00:00Z');
+    await sendAt('print.started', 'PRINTZ', '2026-11-27T10:00:00Z');
+
+    const res = await request(app).get('/orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events');
+
+    expect(res.body.data.map((event: { producer: string }) => event.producer)).toEqual(['WAREHOUSE', 'PRINTZ']);
+  });
+
+  it('answers 404 NOT_FOUND for an unknown order', async () => {
+    const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+    const res = await request(app).get(`/orders/${unknownOrderId}/events`);
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Order ${unknownOrderId} not found.` } });
   });
 });

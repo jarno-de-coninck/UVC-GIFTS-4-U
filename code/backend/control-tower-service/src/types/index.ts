@@ -3,7 +3,25 @@
  *
  * @module types
  */
-import type { OrderStatus } from '../generated/prisma/enums.js';
+import type { ActionStatus, ActionType, ExceptionType, OrderStatus } from '../generated/prisma/enums.js';
+
+/** The OrderException resource: a problem a partner reported on an order. More fields are added per acceptance criterion. */
+export interface OrderException {
+  exception_id: string;
+  /** ExceptionType from products/api-message-design.md, for example `LOST_PACKAGE` */
+  exception_type: ExceptionType;
+  /** ISO 8601 timestamp of the new expected delivery date of a delay; null for other exceptions */
+  revised_delivery_date: string | null;
+}
+
+/** One item of a TrackedOrder, from TRACKED_ORDER_ITEM. */
+export interface OrderItem {
+  /** Same id as the order item in the webshop */
+  order_item_id: string;
+  sku: string;
+  /** How many the customer ordered: the most a reprint can be for */
+  quantity: number;
+}
 
 /** The TrackedOrder resource. More fields are added per acceptance criterion. */
 export interface TrackedOrder {
@@ -13,10 +31,55 @@ export interface TrackedOrder {
   customer_type: 'B2B' | 'B2C';
   /** The SKU of every product in the order */
   skus: string[];
+  /** Every item of the order, so an action such as a reprint can name the item */
+  items: OrderItem[];
   /** The latest happy flow step of the order; grows with the OrderStatus enum in the Prisma schema */
   current_status: OrderStatus;
   /** ISO 8601 timestamp, for example `2026-12-02T17:00:00.000Z` */
   promised_delivery_date: string;
+  /** ISO 8601 timestamp of the latest event about the order */
+  last_updated_at: string;
+  /** The Partner that has to act next, for example `WAREHOUSE`; null for an order without one */
+  responsible_partner: string | null;
+  /** The exceptions that are not resolved, oldest first; empty for an order without problems */
+  open_exceptions: OrderException[];
+}
+
+/** The StockItem resource: the last known stock of one SKU. More fields are added per acceptance criterion. */
+export interface StockItem {
+  sku: string;
+  product_name: string;
+  /** quantity_available from the latest stock.level_changed: what is left to sell */
+  current_stock: number;
+  /** reorder_point from the latest stock.level_changed: below it, the Warehouse orders new stock */
+  reorder_point: number;
+}
+
+/** The OrderEvent resource: one event in the timeline of an order. More fields are added per acceptance criterion. */
+export interface OrderEvent {
+  event_id: string;
+  /** The event type of the message, for example `print.started` */
+  event_type: string;
+  /** ISO 8601 timestamp of when it happened at the partner, not when the Control Tower received it */
+  occurred_at: string;
+  /** The Partner that reported it, for example `WAREHOUSE` */
+  producer: string;
+}
+
+/** The PartnerAction resource: an action the employee started at a partner. */
+export interface PartnerAction {
+  action_id: string;
+  /** Null for an action that is not about one order, such as an extra restock */
+  order_id: string | null;
+  /** The Partner the command goes to, for example `WAREHOUSE` */
+  partner: string;
+  action_type: ActionType;
+  /** REQUESTED until the partner answers */
+  status: ActionStatus;
+  /** The reason the employee entered */
+  notes: string;
+  /** ISO 8601 timestamp of when the employee started the action */
+  triggered_at: string;
 }
 
 /** Which page of a list is asked for. */

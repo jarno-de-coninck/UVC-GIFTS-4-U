@@ -5,6 +5,7 @@
  * @module events
  */
 import { z } from 'zod';
+import { ExceptionType, ReturnReason } from './generated/prisma/enums.js';
 
 /** The envelope around every message. `data` is checked per event type in handlers.ts. */
 export const envelopeSchema = z.object({
@@ -29,8 +30,55 @@ export const orderReceivedSchema = z.object({
   order_id: z.uuid(),
   order_number: z.string().min(1),
   customer_type: z.enum(['B2B', 'B2C']),
-  items: z.array(z.object({ order_item_id: z.uuid(), sku: z.string().min(1) })).min(1),
+  items: z.array(z.object({ order_item_id: z.uuid(), sku: z.string().min(1), quantity: z.int().min(1) })).min(1),
   /** ISO 8601 timestamp, for example `2026-12-02T17:00:00Z` */
   promised_delivery_date: z.iso.datetime(),
 });
 export type OrderReceived = z.infer<typeof orderReceivedSchema>;
+
+/** The parts of the `stock.level_changed` data the Control Tower uses. Other fields are allowed and ignored. */
+export const stockLevelChangedSchema = z.object({
+  sku: z.string().min(1),
+  product_name: z.string().min(1),
+  quantity_available: z.int(),
+  reorder_point: z.int().min(0),
+});
+export type StockLevelChanged = z.infer<typeof stockLevelChangedSchema>;
+
+/** The parts of the `restock.ordered` data the Control Tower uses: RestockBase and the quantity. Other fields are allowed and ignored. */
+export const restockOrderedSchema = z.object({
+  restock_order_id: z.uuid(),
+  sku: z.string().min(1),
+  quantity_ordered: z.int().min(1),
+});
+
+/** The parts of a problem event the Control Tower uses: its ExceptionInfo (products/api-message-design.md). */
+export const exceptionEventSchema = z.object({
+  exception: z.object({
+    // The Prisma enum, so the message and the database accept the same exception types
+    exception_type: z.enum(ExceptionType),
+    problem_dimension: z.enum(['QUANTITY', 'QUALITY', 'TIME']),
+    reason: z.string().min(1),
+    /** ISO 8601 timestamp: the new ready or delivery date of a delay */
+    revised_date: z.iso.datetime().optional(),
+  }),
+});
+export type ExceptionEvent = z.infer<typeof exceptionEventSchema>;
+
+/** The parts of the `return.requested` data the Control Tower uses. Other fields are allowed and ignored. */
+export const returnRequestedSchema = z.object({
+  return_id: z.uuid(),
+  // The Prisma enum, so the message and the database accept the same return reasons
+  reason: z.enum(ReturnReason),
+});
+
+/** The parts of the data of every DHL `shipment.*` event (ShipmentBase) that say which parcel it is about. */
+export const shipmentSchema = z.object({
+  leg: z.string(),
+  tracking_number: z.string().min(1),
+});
+
+/** The parts of the `return.resolved` data the Control Tower uses so far. Other fields are allowed and ignored. */
+export const returnResolvedSchema = z.object({
+  return_id: z.uuid(),
+});

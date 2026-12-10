@@ -1,19 +1,20 @@
 /**
  * Routes for /orders (products/api-specification.md, Control Tower).
  *
- * Routes only translate HTTP to service calls; the logic lives in {@link OrderService}.
+ * Routes only translate HTTP to service calls; the logic lives in {@link OrderService} and {@link EventService}.
  *
  * @module routes/orders
  */
 import { Router } from 'express';
-import { orderService } from '../services/index.js';
+import { eventService, orderService } from '../services/index.js';
 import { parsePagination } from '../lib/pagination.js';
+import { subscribe } from '../lib/live.js';
 
 /** Router mounted at `/orders`. */
 export const ordersRouter = Router();
 
 /**
- * `GET /orders` - one page of the orders for the overview.
+ * `GET /orders` - one page of the open orders for the overview: every order that is not delivered.
  *
  * @example
  * // Request
@@ -23,4 +24,37 @@ export const ordersRouter = Router();
  */
 ordersRouter.get('/', async (req, res) => {
   res.json(await orderService.listOrders(parsePagination(req.query)));
+});
+
+/** `GET /orders/stream` - Server-Sent Events: one message every time an order changed. */
+ordersRouter.get('/stream', (_req, res) => subscribe(res));
+
+/**
+ * `GET /orders/:orderId` - one order. Must stay below `/stream`, or "stream" is read as an order id.
+ *
+ * @example
+ * // Request
+ * GET /orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21
+ * // Response 200
+ * { "order_id": "a3b1e6d0-…", "order_number": "G4U-2026-000123", "current_status": "PRINTING" }
+ * // Response 404
+ * { "error": { "code": "NOT_FOUND", "message": "Order … not found." } }
+ */
+ordersRouter.get('/:orderId', async (req, res) => {
+  res.json(await orderService.getOrder(req.params.orderId));
+});
+
+/**
+ * `GET /orders/:orderId/events` - one page of the timeline of an order, oldest first.
+ *
+ * @example
+ * // Request
+ * GET /orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events
+ * // Response 200
+ * { "data": [{ "event_id": "5f0c3a52-…", "event_type": "order.received", "occurred_at": "2026-11-26T14:03:00.000Z", "producer": "WEBSHOP" }], "page": 1, "page_size": 25, "total": 1 }
+ * // Response 404
+ * { "error": { "code": "NOT_FOUND", "message": "Order … not found." } }
+ */
+ordersRouter.get('/:orderId/events', async (req, res) => {
+  res.json(await eventService.listOrderEvents(req.params.orderId, parsePagination(req.query)));
 });

@@ -10,9 +10,17 @@ datasource db {
   provider = "sqlite"
 }
 
-/// Order status in the Control Tower (products/api-message-design.md). More values are added per user story.
+/// Order status in the Control Tower: the seven happy flow steps of products/api-message-design.md.
+/// In happy flow order: handlers.ts relies on it, so never reorder. tests/happyFlow.test.ts checks the order.
 enum OrderStatus {
   ORDER_RECEIVED
+  STOCK_RESERVED
+  SENT_TO_PRINT
+  PRINTING
+  READY_TO_SHIP
+  IN_TRANSIT
+  /// The last step: a delivered order is no longer open
+  DELIVERED
 }
 
 /// CustomerType from products/api-message-design.md.
@@ -46,11 +54,16 @@ model TrackedOrder {
   customerType         CustomerType @map("customer_type")
   currentStatus        OrderStatus  @map("current_status")
   promisedDeliveryDate DateTime     @map("promised_delivery_date")
+  /// occurred_at of the latest event about this order. The default only fills orders that already exist
+  lastUpdatedAt        DateTime     @default(now()) @map("last_updated_at")
   items                TrackedOrderItem[]
   /// The partner that has to act next. Optional, so the migration also works on a database that already has orders
   responsiblePartnerId String?  @map("responsible_partner_id")
   responsiblePartner   Partner? @relation(fields: [responsiblePartnerId], references: [partnerId])
   events               OrderEvent[]
+  exceptions           OrderException[]
+  returns              OrderReturn[]
+  actions              PartnerAction[]
 
   @@map("tracked_order")
 }
@@ -58,10 +71,12 @@ model TrackedOrder {
 /// TRACKED_ORDER_ITEM from the Control Tower ERD: one row per product in an order.
 model TrackedOrderItem {
   /// Same id as the order item in the webshop
-  id      String       @id
-  orderId String       @map("order_id")
-  sku     String
-  order   TrackedOrder @relation(fields: [orderId], references: [orderId])
+  id       String       @id
+  orderId  String       @map("order_id")
+  sku      String
+  /// How many the customer ordered, so a reprint can never be for more
+  quantity Int
+  order    TrackedOrder @relation(fields: [orderId], references: [orderId])
 
   @@map("tracked_order_item")
 }
@@ -73,6 +88,7 @@ model Partner {
   name      String @unique
   orders    TrackedOrder[]
   events    OrderEvent[]
+  actions   PartnerAction[]
 
   @@map("partner")
 }
@@ -93,4 +109,162 @@ model OrderEvent {
   partner    Partner       @relation(fields: [partnerId], references: [partnerId])
 
   @@map("order_event")
+}
+
+/// ExceptionType from products/api-message-design.md.
+enum ExceptionType {
+  OUT_OF_STOCK
+  MACHINE_BREAKDOWN
+  PRINT_FAILED
+  CUSTOMS_DELAY
+  VEHICLE_SHORTAGE
+  STAFF_UNAVAILABLE
+  LOST_PACKAGE
+  FAILED_DELIVERY
+  WRONG_ADDRESS
+  DISPATCH_DELAY
+}
+
+/// Follow-up status of an exception (products/activity-diagrams/handle-exceptions.md).
+enum FollowUpStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+/// ORDER_EXCEPTION from the Control Tower ERD: a problem a partner reported on an order.
+model OrderException {
+  exceptionId         String         @id @default(uuid()) @map("exception_id")
+  orderId             String         @map("order_id")
+  /// The event that reported it. Unique, so one event never makes two exceptions.
+  /// No relation: the handler saves the exception before the event is logged
+  eventId             String?        @unique @map("event_id")
+  exceptionType       ExceptionType  @map("exception_type")
+  /// A new exception is open (products/activity-diagrams/notify-exception.md)
+  followUpStatus      FollowUpStatus @default(OPEN) @map("follow_up_status")
+  /// The reason text from the partner
+  reason              String
+  /// For a delay: the new expected delivery date
+  revisedDeliveryDate DateTime?      @map("revised_delivery_date")
+  createdAt           DateTime       @map("created_at")
+  /// Empty while the exception is not resolved
+  resolvedAt          DateTime?      @map("resolved_at")
+  order               TrackedOrder   @relation(fields: [orderId], references: [orderId])
+
+  @@map("order_exception")
+}
+
+/// The steps of a return, in order (products/requirements.md, FR007).
+enum ReturnStep {
+  REQUESTED
+  ASSESSED
+  RECEIVED
+}
+
+/// ReturnReason from products/api-message-design.md.
+enum ReturnReason {
+  WRONG_PRODUCT
+  WRONG_PRINT
+  DAMAGED
+  OTHER
+}
+
+/// ORDER_RETURN from the Control Tower ERD: a return of an order, from request to agreed outcome.
+model OrderReturn {
+  /// Same id as return_id in the return events
+  returnId    String       @id @map("return_id")
+  orderId     String       @map("order_id")
+  step        ReturnStep
+  reason      ReturnReason
+  /// occurred_at of the return.requested event
+  requestedAt DateTime     @map("requested_at")
+  order       TrackedOrder @relation(fields: [orderId], references: [orderId])
+
+  @@map("order_return")
+}
+
+/// STOCK_SNAPSHOT from the Control Tower ERD: the last known stock per SKU.
+model StockSnapshot {
+  sku           String   @id
+  productName   String   @map("product_name")
+  /// quantity_available from stock.level_changed: what is left to sell
+  currentStock  Int      @map("current_stock")
+  reorderPoint  Int      @map("reorder_point")
+  /// occurred_at of the event that set this stock level
+  lastUpdatedAt DateTime @map("last_updated_at")
+
+  @@map("stock_snapshot")
+}
+
+/// The steps of a restock order to Hong Kong Novelty Goods, in order (US-CT-24).
+enum RestockStatus {
+  ORDERED
+  CONFIRMED
+  IN_TRANSIT
+  DELIVERED
+}
+
+/// RESTOCK_OVERVIEW from the Control Tower ERD: a restock order of the Warehouse at Hong Kong Novelty Goods.
+/// More columns are added per acceptance criterion.
+model RestockOrder {
+  /// Same id as restock_order_id in the restock events
+  restockOrderId  String        @id @map("restock_order_id")
+  /// No relation to STOCK_SNAPSHOT: a restock can arrive before the first stock level of its SKU
+  sku             String
+  quantityOrdered Int           @map("quantity_ordered")
+  status          RestockStatus
+  /// occurred_at of the latest event about this restock order
+  lastUpdatedAt   DateTime      @map("last_updated_at")
+
+  @@map("restock_overview")
+}
+
+/// The actions the employee can start at a partner (products/api-specification.md, POST /actions).
+enum ActionType {
+  REPRINT
+  REDELIVERY
+  EXTRA_RESTOCK
+}
+
+/// REQUESTED once the command is saved, COMPLETED when the partner answers (products/api-message-design.md).
+enum ActionStatus {
+  REQUESTED
+  COMPLETED
+}
+
+/// PARTNER_ACTION from the Control Tower ERD: an action the employee started at a partner.
+/// Without triggered_by_user_id: the Control Tower has no users yet (login is a Won't Have, FR031).
+model PartnerAction {
+  /// Same id as action_id in the command
+  actionId    String        @id @default(uuid()) @map("action_id")
+  /// Empty for an extra restock, which is about an SKU and not about an order
+  orderId     String?       @map("order_id")
+  /// The partner the command goes to, e.g. WAREHOUSE for a reprint
+  partnerId   String        @map("partner_id")
+  actionType  ActionType    @map("action_type")
+  status      ActionStatus  @default(REQUESTED)
+  /// The reason the employee entered
+  notes       String
+  triggeredAt DateTime      @default(now()) @map("triggered_at")
+  order       TrackedOrder? @relation(fields: [orderId], references: [orderId])
+  partner     Partner       @relation(fields: [partnerId], references: [partnerId])
+
+  @@map("partner_action")
+}
+
+/// OUTBOX_EVENT (products/erd.md, Outbox pattern): a message saved in the same transaction as its data,
+/// and sent to RabbitMQ by a background job, so it is not lost when RabbitMQ is down.
+model OutboxEvent {
+  /// Becomes event_id in the envelope
+  eventId       String    @id @default(uuid()) @map("event_id")
+  eventType     String    @map("event_type")
+  correlationId String    @map("correlation_id")
+  /// The data of the message
+  payload       Json
+  /// Empty until the background job sent it
+  publishedAt   DateTime? @map("published_at")
+  /// Becomes occurred_at in the envelope
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@map("outbox_event")
 }

@@ -51,6 +51,7 @@ services:
       WAREHOUSE_SERVICE_URL: http://warehouse-service:4003
       CONTROL_TOWER_SERVICE_URL: http://control-tower-service:4007
       WEBSHOP_SERVICE_URL: http://webshop-service:4002
+      HK_EXPORT_SERVICE_URL: http://hk-export-service:4006
     depends_on:
       - car-service
       - auth-service
@@ -88,6 +89,17 @@ services:
         condition: service_healthy
     ports:
       - "4003:4003"
+
+  dhl-service:
+    build: ./dhl-service
+    environment:
+      PORT: 4005
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "4005:4005"
 
   hk-export-service:
     build: ./hk-export-service

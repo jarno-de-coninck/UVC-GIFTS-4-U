@@ -1,24 +1,31 @@
 /**
  * Entry point for the control-tower-service.
  *
- * Receives the orders the webshop publishes and saves them.
+ * Receives the events of all partners, passes them to handleEvent, and starts the REST API.
  *
  * @module server
  */
 // Must be the first import: the code below reads process.env
 import 'dotenv/config';
-import amqp from 'amqplib';
+import amqp, { type ConsumeMessage } from 'amqplib';
 import { handleEvent } from './handleEvent.js';
+import { startOutbox } from './lib/outbox.js';
 import { app } from './app.js';
 
-/** Fanout exchange the webshop publishes orders to. */
+/** Fanout exchange the webshop publishes orders to. Remove once the webshop publishes to the events exchange. */
 const ORDERS_EXCHANGE = 'orders';
 
 /** The Control Tower's own queue on the orders exchange, so it gets its own copy of every order. */
 const ORDERS_QUEUE = 'control-tower.orders';
 
+/** Topic exchange every partner publishes to, with the event type as routing key (products/api-message-design.md, RabbitMQ setup). */
+const EVENTS_EXCHANGE = 'gifts4u.events';
+
+/** The Control Tower's own queue on the events exchange. */
+const EVENTS_QUEUE = 'control-tower.events';
+
 const connection = await amqp.connect(process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672');
-// amqplib doesn't reconnect by itself: without this the service keeps running but gets no orders anymore.
+// amqplib doesn't reconnect by itself: without this the service keeps running but gets no events anymore.
 // So it stops instead, and Docker (restart: unless-stopped) starts it again with a new connection
 connection.on('error', (error) => console.error('RabbitMQ connection error:', error));
 connection.on('close', () => {
@@ -26,12 +33,17 @@ connection.on('close', () => {
   process.exit(1);
 });
 const channel = await connection.createChannel();
-// assert* creates the exchange/queue if they don't exist yet, with the same settings as the webshop
+// assert* creates the exchange/queue if they don't exist yet, with the same settings as the publishers
 await channel.assertExchange(ORDERS_EXCHANGE, 'fanout', { durable: true });
 await channel.assertQueue(ORDERS_QUEUE, { durable: true });
 await channel.bindQueue(ORDERS_QUEUE, ORDERS_EXCHANGE, '');
+await channel.assertExchange(EVENTS_EXCHANGE, 'topic', { durable: true });
+await channel.assertQueue(EVENTS_QUEUE, { durable: true });
+// '#' matches every routing key, so the Control Tower gets every event
+await channel.bindQueue(EVENTS_QUEUE, EVENTS_EXCHANGE, '#');
 
-await channel.consume(ORDERS_QUEUE, async (msg) => {
+/** Handles one message from either queue. */
+async function onMessage(msg: ConsumeMessage | null): Promise<void> {
   // RabbitMQ sends null when the consumer is cancelled, e.g. the queue was deleted
   if (!msg) return;
   try {
@@ -42,8 +54,16 @@ await channel.consume(ORDERS_QUEUE, async (msg) => {
     console.error('Could not process event, message rejected:', error);
     channel.nack(msg, false, false);
   }
-});
-console.log(`Waiting for orders on queue "${ORDERS_QUEUE}"`);
+}
+
+await channel.consume(ORDERS_QUEUE, onMessage);
+await channel.consume(EVENTS_QUEUE, onMessage);
+console.log(`Waiting for events on queues "${ORDERS_QUEUE}" and "${EVENTS_QUEUE}"`);
+
+// Sends the commands of partner actions; persistent, so RabbitMQ keeps them through a restart
+startOutbox((routingKey, content) =>
+  channel.publish(EVENTS_EXCHANGE, routingKey, content, { persistent: true, contentType: 'application/json' }),
+);
 
 const PORT = process.env.PORT || 4007;
 app.listen(PORT, () => console.log(`Control Tower API running at http://localhost:${PORT}`));

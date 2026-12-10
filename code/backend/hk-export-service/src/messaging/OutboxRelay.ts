@@ -7,7 +7,10 @@ import type { PrismaClient } from '../generated/prisma/client.js';
 import type { EventPublisher } from './EventPublisher.js';
 
 /** How often the relay looks for unpublished events, in milliseconds. */
-const DEFAULT_INTERVAL_MS = 1000;
+export const DEFAULT_INTERVAL_MS = 1000;
+
+/** The most events one round publishes; 50 restock orders at once fit in one round (US-HK-03 AC2). */
+export const DEFAULT_BATCH_SIZE = 100;
 
 /**
  * Background job that sends every outbox event without `published_at` to
@@ -32,11 +35,13 @@ export class OutboxRelay {
    * @param db - Prisma client of the HK database.
    * @param publisher - Validates and sends the events.
    * @param intervalMs - Time between rounds.
+   * @param batchSize - The most events one round publishes; the rest wait for the next round.
    */
   constructor(
     private readonly db: PrismaClient,
     private readonly publisher: EventPublisher,
     private readonly intervalMs = DEFAULT_INTERVAL_MS,
+    private readonly batchSize = DEFAULT_BATCH_SIZE,
   ) {}
 
   /** Runs a round every `intervalMs` until {@link stop} is called. */
@@ -51,12 +56,16 @@ export class OutboxRelay {
   }
 
   /**
-   * One round: publishes all unpublished events, oldest first.
+   * One round: publishes up to `batchSize` unpublished events, oldest first.
    *
    * @returns The number of events that were published.
    */
   async runOnce(): Promise<number> {
-    const events = await this.db.outboxEvent.findMany({ where: { publishedAt: null }, orderBy: { createdAt: 'asc' } });
+    const events = await this.db.outboxEvent.findMany({
+      where: { publishedAt: null },
+      orderBy: { createdAt: 'asc' },
+      take: this.batchSize,
+    });
     let published = 0;
 
     for (const event of events) {

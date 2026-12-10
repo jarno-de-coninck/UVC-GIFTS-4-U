@@ -1,0 +1,191 @@
+/**
+ * Tests for {@link dispatchRestockOrder} (US-HK-04 and US-HK-05).
+ *
+ * Uses a real, migrated SQLite test database, so the tests prove what ends
+ * up in the restock order and in the outbox.
+ *
+ * @module tests/restock/dispatchRestockOrder
+ */
+import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
+import { createTestDatabase } from '../helpers/testDatabase.js';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { dispatchRestockOrder } from '../../src/restock/dispatchRestockOrder.js';
+import { RestockDispatchedEvent, TransportRequestedEvent } from '../../src/messaging/schemas.js';
+import { parcelFor } from '../../src/restock/skuDimensions.js';
+import { HK_ADDRESS, WAREHOUSE_ADDRESS } from '../../src/restock/transportRequest.js';
+
+const RESTOCK_ORDER_ID = '11111111-1111-4111-8111-111111111111';
+const UNKNOWN_ID = '99999999-9999-4999-8999-999999999999';
+
+let prisma: PrismaClient;
+
+beforeAll(async () => {
+  createTestDatabase('test-dispatch-restock-order');
+  // Imported after the test database is created, because prisma.ts reads DATABASE_URL on load
+  prisma = (await import('../../src/lib/prisma.js')).prisma;
+});
+
+beforeEach(async () => {
+  await prisma.outboxEvent.deleteMany();
+  await prisma.supplierRestockOrder.deleteMany();
+  await prisma.supplierRestockOrder.create({
+    data: {
+      restockOrderId: RESTOCK_ORDER_ID,
+      sku: 'MUG-WHT-330ML-001',
+      quantityOrdered: 50,
+      expectedDeliveryDate: new Date('2026-12-16T10:00:00Z'),
+    },
+  });
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
+/** Dispatches the whole test order and reads it back from the database. */
+async function dispatchAndRead() {
+  await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 50);
+  return prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
+}
+
+describe('dispatchRestockOrder', () => {
+  it('sets the status to DISPATCHED with the dispatched quantity and time', async () => {
+    const before = Date.now();
+
+    await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 50);
+
+    const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
+    expect(order).toMatchObject({ status: 'DISPATCHED', quantityDispatched: 50 });
+    expect(order.dispatchedAt!.getTime()).toBeGreaterThanOrEqual(before);
+  });
+
+  it('returns the dispatched order with its exceptions', async () => {
+    const result = await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 50);
+
+    expect(result).toMatchObject({
+      outcome: 'DISPATCHED',
+      order: { restockOrderId: RESTOCK_ORDER_ID, status: 'DISPATCHED', dispatchExceptions: [] },
+    });
+  });
+
+  it('writes exactly one restock.dispatched to the outbox that matches the event contract', async () => {
+    const order = await dispatchAndRead();
+
+    const rows = await prisma.outboxEvent.findMany({ where: { eventType: 'restock.dispatched' } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ correlationId: RESTOCK_ORDER_ID, publishedAt: null });
+
+    const event = RestockDispatchedEvent.parse(JSON.parse(rows[0]!.payload));
+    expect(event).toMatchObject({
+      event_id: rows[0]!.eventId,
+      producer: 'HK_EXPORT',
+      data: {
+        restock_order_id: RESTOCK_ORDER_ID,
+        sku: 'MUG-WHT-330ML-001',
+        quantity_ordered: 50,
+        quantity_dispatched: 50,
+        is_partial: false,
+        dispatched_at: order.dispatchedAt!.toISOString(),
+      },
+    });
+  });
+
+  it('writes exactly one transport.requested to the outbox that matches the event contract (US-HK-04 AC2)', async () => {
+    const order = await dispatchAndRead();
+
+    const rows = await prisma.outboxEvent.findMany({ where: { eventType: 'transport.requested' } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ correlationId: RESTOCK_ORDER_ID, publishedAt: null });
+
+    const event = TransportRequestedEvent.parse(JSON.parse(rows[0]!.payload));
+    expect(event).toMatchObject({
+      event_id: rows[0]!.eventId,
+      producer: 'HK_EXPORT',
+      data: {
+        leg: 'SUPPLIER_TO_WAREHOUSE',
+        reference_type: 'RESTOCK_ORDER',
+        reference_id: RESTOCK_ORDER_ID,
+        origin: HK_ADDRESS,
+        destination: WAREHOUSE_ADDRESS,
+        is_priority: false,
+        requested_pickup_date: order.dispatchedAt!.toISOString(),
+      },
+    });
+    expect(event.data.origin.country).toBe('HK');
+    expect(event.data.request_id).not.toBe(event.event_id);
+  });
+
+  it('bases the parcel on the dispatched quantity, not the ordered one (US-HK-05 AC3)', async () => {
+    await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20);
+
+    const row = await prisma.outboxEvent.findFirstOrThrow({ where: { eventType: 'transport.requested' } });
+    expect(JSON.parse(row.payload).data.parcel).toEqual(parcelFor('MUG-WHT-330ML-001', 20));
+  });
+
+  it('saves nothing when the SKU has no known weight and volume', async () => {
+    await prisma.supplierRestockOrder.update({ where: { restockOrderId: RESTOCK_ORDER_ID }, data: { sku: 'UNKNOWN-SKU' } });
+
+    await expect(dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 50)).rejects.toThrow('No weight and volume known for SKU UNKNOWN-SKU');
+
+    const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
+    expect(order).toMatchObject({ status: 'CONFIRMED', quantityDispatched: 0, dispatchedAt: null });
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('returns NOT_FOUND and writes nothing for an unknown restock order', async () => {
+    await expect(dispatchRestockOrder(prisma, UNKNOWN_ID, 50)).resolves.toEqual({ outcome: 'NOT_FOUND' });
+
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  describe('a partial delivery (US-HK-05)', () => {
+    /** The restock.dispatched events in the outbox, oldest first. */
+    const dispatchedEvents = async () =>
+      (await prisma.outboxEvent.findMany({ where: { eventType: 'restock.dispatched' }, orderBy: { createdAt: 'asc' } })).map((row) =>
+        RestockDispatchedEvent.parse(JSON.parse(row.payload)),
+      );
+
+    it('saves the order as PARTIALLY_DISPATCHED with the dispatched quantity (AC1)', async () => {
+      const result = await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20);
+
+      expect(result).toMatchObject({ outcome: 'DISPATCHED', order: { status: 'PARTIALLY_DISPATCHED', quantityDispatched: 20 } });
+    });
+
+    it('publishes the ordered and the dispatched quantity with is_partial true (AC2)', async () => {
+      await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20);
+
+      const [event] = await dispatchedEvents();
+      expect(event!.data).toMatchObject({ quantity_ordered: 50, quantity_dispatched: 20, is_partial: true });
+    });
+
+    it('dispatches the rest later: the order becomes DISPATCHED and the messages describe only the rest', async () => {
+      await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20);
+      // Two dispatches in the same millisecond would have the same createdAt
+      await new Promise((resolve) => setTimeout(resolve, 5));
+
+      const result = await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 30);
+
+      expect(result).toMatchObject({ outcome: 'DISPATCHED', order: { status: 'DISPATCHED', quantityDispatched: 50 } });
+      const [, rest] = await dispatchedEvents();
+      expect(rest!.data).toMatchObject({ quantity_ordered: 50, quantity_dispatched: 30, is_partial: false });
+      const transports = await prisma.outboxEvent.findMany({ where: { eventType: 'transport.requested' }, orderBy: { createdAt: 'asc' } });
+      expect(JSON.parse(transports[1]!.payload).data.parcel).toEqual(parcelFor('MUG-WHT-330ML-001', 30));
+    });
+  });
+
+  it('refuses an order that is already fully dispatched and leaves the order and outbox unchanged (US-HK-04 AC3)', async () => {
+    const first = await dispatchAndRead();
+    const outboxBefore = await prisma.outboxEvent.findMany();
+
+    await expect(dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 50)).resolves.toEqual({ outcome: 'ALREADY_DISPATCHED' });
+
+    const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
+    expect(order).toEqual(first);
+    expect(await prisma.outboxEvent.findMany()).toEqual(outboxBefore);
+  });
+});

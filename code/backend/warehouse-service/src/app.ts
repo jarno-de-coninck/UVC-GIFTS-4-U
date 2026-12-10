@@ -1,5 +1,6 @@
 import express from 'express';
 import { inventoryRouter } from './routes/inventory.js';
+import { seasonalThresholdsRouter } from './routes/seasonalThresholds.js';
 import { errorHandler } from './middleware/errorHandling.js';
 
 export const app = express();
@@ -11,4 +12,5 @@ app.get('/health', (_req, res) => {
 });
 
 app.use('/inventory', inventoryRouter);
+app.use('/seasonal-thresholds', seasonalThresholdsRouter);
 app.use(errorHandler);

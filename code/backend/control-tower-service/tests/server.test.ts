@@ -37,6 +37,9 @@ jest.unstable_mockModule('amqplib', () => ({ default: { connect } }));
 const handleEvent = jest.fn<(event: unknown) => Promise<void>>();
 jest.unstable_mockModule('../src/handleEvent.js', () => ({ handleEvent }));
 
+/** Fake outbox, so importing server.ts doesn't start a timer that reads the database. */
+jest.unstable_mockModule('../src/lib/outbox.js', () => ({ startOutbox: jest.fn() }));
+
 /** Fake app, so importing server.ts doesn't open a port. */
 jest.unstable_mockModule('../src/app.js', () => ({ app: { listen: jest.fn() } }));
 
@@ -68,6 +71,17 @@ describe('startup', () => {
 
   it('starts consuming from its queue', () => {
     expect(channel.consume).toHaveBeenCalledWith('control-tower.orders', expect.any(Function));
+  });
+
+  it('binds its own durable queue with # to the topic exchange of all partners', () => {
+    expect(channel.assertExchange).toHaveBeenCalledWith('gifts4u.events', 'topic', { durable: true });
+    expect(channel.assertQueue).toHaveBeenCalledWith('control-tower.events', { durable: true });
+    expect(channel.bindQueue).toHaveBeenCalledWith('control-tower.events', 'gifts4u.events', '#');
+  });
+
+  it('consumes both queues with the same callback', () => {
+    // deliver is the callback of the orders queue, so every test below also covers the events queue
+    expect(channel.consume).toHaveBeenCalledWith('control-tower.events', deliver);
   });
 });
 

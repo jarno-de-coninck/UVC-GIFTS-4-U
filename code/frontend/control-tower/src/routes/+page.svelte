@@ -1,15 +1,41 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import OrdersTable from '#lib/components/organisms/OrdersTable.svelte';
-  import { fetchOrders } from '#lib/api.js';
-  import type { TrackedOrder } from '#lib/types.js';
+  import StockCard from '#lib/components/organisms/StockCard.svelte';
+  import { fetchOrders, fetchStock, subscribeToOrders } from '#lib/api.js';
+  import type { StockItem, TrackedOrder } from '#lib/types.js';
 
   let orders: TrackedOrder[] = $state([]);
+  let stock: StockItem[] = $state([]);
 
-  onMount(async () => {
-    orders = await fetchOrders();
+  /** Counts the loads, so only the newest one shows its result. */
+  let latestLoad = 0;
+
+  /** Loads orders and stock side by side. allSettled: when one fails, the other still updates and the failed one keeps its last list */
+  async function load() {
+    const thisLoad = ++latestLoad;
+    const [ordersResult, stockResult] = await Promise.allSettled([fetchOrders(), fetchStock()]);
+    // A burst of events starts several loads that can finish in any order: an older one must not overwrite a newer one
+    if (thisLoad !== latestLoad) return;
+    if (ordersResult.status === 'fulfilled') orders = ordersResult.value;
+    if (stockResult.status === 'fulfilled') stock = stockResult.value;
+  }
+
+  onMount(() => {
+    load();
+    // The API sends a message after every event, so the overview reloads its orders and stock without a page reload
+    return subscribeToOrders(load);
   });
 </script>
 
 <h1>Orders</h1>
-<OrdersTable {orders} />
+<!-- Orders on the left, the stock in a sidebar on the right, as in the prototype.
+     From xl the sidebar has a fixed width, so a wider screen gives all extra room to the table.
+     On smaller laptops it stays a third, because a fixed sidebar would leave the table too little room.
+     items-start: without it the grid stretches the table to the height of the sidebar -->
+<div class="grid items-start gap-6 lg:grid-cols-[2fr_1fr] xl:grid-cols-[1fr_380px]">
+  <OrdersTable {orders} />
+  <aside>
+    <StockCard {stock} />
+  </aside>
+</div>

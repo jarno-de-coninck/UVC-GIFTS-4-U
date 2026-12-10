@@ -2,7 +2,7 @@
 
 The service for PRINTZ Middelburg, the print company that personalises the products. It will receive print orders from the warehouse, print B2B orders first, report every print step and request DHL transport to the customer when a product is ready. See the PRINTZ section of [products/api-specification.md](../../../products/api-specification.md) for the planned endpoints and events.
 
-> For now the service only has a health endpoint. RabbitMQ, the database and Docker are added in later issues.
+> For now the service has a health endpoint and a RabbitMQ connection. The exchanges and queues, the database and Docker are added in later issues.
 
 ## Quick Start
 
@@ -10,6 +10,7 @@ The service for PRINTZ Middelburg, the print company that personalises the produ
 
 - Node.js 24 (current LTS)
 - npm
+- RabbitMQ, for example `docker compose up rabbitmq` in `code/backend`. The service also starts without it, see [Startup and RabbitMQ](#startup-and-rabbitmq)
 
 ### Installation
 
@@ -37,9 +38,14 @@ npm start
 ```text
 src/
 ├── app.ts                  # Express app with /health, kept separate so tests can import it
-└── server.ts               # Loads .env and starts the HTTP server
+├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ
+└── lib/
+    ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
+    └── rabbitmq.ts             # The shared connection instance
 tests/
-└── app.test.ts             # Jest + supertest tests for the app
+├── app.test.ts             # Jest + supertest tests for the app
+└── lib/
+    └── RabbitMQConnection.test.ts  # Retry and reconnect tests with a fake broker
 
 tsconfig.json               # TypeScript config (ESM, NodeNext, src/ → dist/)
 jest.config.js              # Jest config for ESM + TypeScript
@@ -57,11 +63,23 @@ PRINTZ only talks to other services through its own API and RabbitMQ. It has no 
 
 ---
 
+## Startup and RabbitMQ
+
+PRINTZ starts without any other service running (US-PZ-14). The HTTP server starts first, then the service connects to RabbitMQ in the background:
+
+- When RabbitMQ is not reachable yet, PRINTZ does not crash but retries with a growing wait: 1s, 2s, 4s, ... up to 30s between attempts.
+- When an open connection is lost, PRINTZ starts reconnecting the same way.
+- `/health` keeps responding the whole time and shows the connection in `broker`.
+
+RabbitMQ can take around 30 seconds to start, so a few failed attempts in the log right after `docker compose up` are normal.
+
+---
+
 ## Endpoints
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/health` | Returns `200` with `{ "status": "ok", "service": "printz-service", "environment": "development" }` |
+| `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "printz-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while PRINTZ is (re)connecting to RabbitMQ |
 
 ---
 
@@ -75,6 +93,7 @@ cp .env.example .env
 
 | Variable | Description | Default if unset |
 | --- | --- | --- |
+| `RABBITMQ_URL` | AMQP URL of the message broker | `amqp://guest:guest@localhost:5672` |
 | `PORT` | Port the service listens on | `4004` |
 | `NODE_ENV` | Runtime environment | `development` |
 

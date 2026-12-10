@@ -1,0 +1,93 @@
+/**
+ * Integration tests for the /stock routes: stock.level_changed in, API response out.
+ *
+ * Runs against a real SQLite database in `data/test-stock-api.sqlite`.
+ *
+ * @module tests/routes/stock
+ */
+import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import request from 'supertest';
+import { createTestDatabase } from '../helpers/testDatabase.js';
+import { envelope } from '../helpers/events.js';
+
+createTestDatabase('test-stock-api');
+
+// Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
+const { prisma } = await import('../../src/lib/prisma.js');
+const { handleEvent } = await import('../../src/handleEvent.js');
+const { app } = await import('../../src/app.js');
+
+/** Stock events are not about an order, so they get their own correlation id. */
+const STOCK_CORRELATION_ID = '6d1e2f3a-4b5c-4d6e-8f7a-9b0c1d2e3f4a';
+
+/** Sends a stock.level_changed for one SKU, as in products/api-message-design.md, with a reorder point of 100 unless given. */
+const stockLevel = (sku: string, productName: string, available: number, reorderPoint = 100) =>
+  handleEvent(
+    envelope(
+      'stock.level_changed',
+      {
+        sku,
+        product_name: productName,
+        quantity_on_hand: available,
+        quantity_reserved: 0,
+        quantity_available: available,
+        reorder_point: reorderPoint,
+        physical_store_stock: 0,
+        quantity_delta: -1,
+      },
+      'WAREHOUSE',
+      STOCK_CORRELATION_ID,
+    ),
+  );
+
+beforeEach(async () => {
+  await prisma.orderEvent.deleteMany();
+  await prisma.stockSnapshot.deleteMany();
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
+/** Tests for US-CT-22: the stock card gets its stock from GET /stock. */
+describe('GET /stock', () => {
+  it('US-CT-22 AC1: returns one StockItem per SKU with its current stock, sorted by SKU', async () => {
+    await stockLevel('TSH-WHT-M-001', 'T-shirt', 540);
+    await stockLevel('MUG-WHT-330ML-001', 'Mug', 48);
+
+    const res = await request(app).get('/stock');
+
+    expect(res.status).toBe(200);
+    // objectContaining: AC2 and AC3 add fields to StockItem without breaking this test
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ sku: 'MUG-WHT-330ML-001', product_name: 'Mug', current_stock: 48 }),
+      expect.objectContaining({ sku: 'TSH-WHT-M-001', product_name: 'T-shirt', current_stock: 540 }),
+    ]);
+  });
+
+  it('US-CT-22 AC2: returns the reorder point of every SKU', async () => {
+    await stockLevel('MUG-WHT-330ML-001', 'Mug', 48, 20);
+    await stockLevel('TSH-WHT-M-001', 'T-shirt', 540, 150);
+
+    const res = await request(app).get('/stock');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ sku: 'MUG-WHT-330ML-001', reorder_point: 20 }),
+      expect.objectContaining({ sku: 'TSH-WHT-M-001', reorder_point: 150 }),
+    ]);
+  });
+
+  it('returns the asked page with the total of all SKUs', async () => {
+    await stockLevel('MUG-WHT-330ML-001', 'Mug', 48);
+    await stockLevel('TSH-WHT-M-001', 'T-shirt', 540);
+
+    const res = await request(app).get('/stock?page=2&page_size=1');
+
+    expect(res.body).toEqual({
+      data: [expect.objectContaining({ sku: 'TSH-WHT-M-001' })],
+      page: 2,
+      page_size: 1,
+      total: 2,
+    });
+  });
+});
