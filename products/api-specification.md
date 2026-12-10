@@ -304,11 +304,20 @@ The stock itself can't be changed through the API. It only changes through messa
 | Method | Path | Description | Success | Priority |
 |---|---|---|---|---|
 | GET | `/restock-orders` | Incoming restock orders | 200 SupplierRestockOrder[] | Must Have |
+| GET | `/restock-orders/stream` | Live updates of the restock order table (Server-Sent Events) | 200 `text/event-stream` | Must Have |
 | GET | `/restock-orders/{restock_order_id}` | One restock order with its exceptions | 200 SupplierRestockOrder | Must Have |
 | POST | `/restock-orders/{restock_order_id}/dispatch` | Dispatch the order | 200 SupplierRestockOrder | Must Have |
 | POST | `/restock-orders/{restock_order_id}/scenarios/delay` | Simulate a delay | 202 SupplierRestockOrder | Must Have |
 
 New restock orders are confirmed automatically when they arrive, so there is no endpoint for that.
+
+`GET /restock-orders/stream` keeps the connection open and is not JSON. Every time a restock order is saved, dispatched or delayed, it sends one message that only says something changed:
+
+```text
+data: restock-orders-changed
+```
+
+The frontend then reloads `GET /restock-orders`. The message has no data, so a dropped connection loses nothing: the browser reconnects by itself (US-HK-06 AC2).
 
 ### Resources
 

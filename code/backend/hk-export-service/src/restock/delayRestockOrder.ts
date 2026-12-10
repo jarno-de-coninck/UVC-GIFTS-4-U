@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient, ProblemDimension } from '../generated/prisma/client.js';
+import { notifyRestockOrdersChanged } from '../lib/live.js';
 import { RoutingKey } from '../messaging/topology.js';
 import { revisedDeliveryDate } from './deliveryDate.js';
 import type { RestockOrderWithExceptions } from './restockOrderResource.js';
@@ -26,7 +27,8 @@ export type DelayResult = { outcome: 'NOT_FOUND' } | { outcome: 'DELAYED'; order
  *
  * All three are written in one transaction, so there is never a delay
  * without its event or the other way around. The revised date is the
- * current expected delivery date + `delayDays`.
+ * current expected delivery date + `delayDays`. Afterwards every open table
+ * hears that the expected delivery date changed (US-HK-06 AC2).
  *
  * @param db - Prisma client of the HK database.
  * @param restockOrderId - The restock order that is delayed.
@@ -87,5 +89,6 @@ export async function delayRestockOrder(db: PrismaClient, restockOrderId: string
   ]);
 
   console.log(`Restock order ${restockOrderId} delayed by ${delay.delayDays} days to ${revisedDate.toISOString()} (${delay.problemDimension}: ${delay.reason})`);
+  notifyRestockOrdersChanged();
   return { outcome: 'DELAYED', order: updated };
 }

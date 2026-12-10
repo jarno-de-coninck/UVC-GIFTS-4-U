@@ -5,9 +5,9 @@
  *
  * @module tests/restock
  */
-import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { describe, it, expect, beforeEach, afterAll, jest } from '@jest/globals';
 import { createTestDatabase } from './helpers/testDatabase.js';
-import { envelope, OCCURRED_AT } from './helpers/events.js';
+import { envelope, exceptionInfo, OCCURRED_AT } from './helpers/events.js';
 
 createTestDatabase('test-restock');
 
@@ -57,6 +57,7 @@ describe('restock.ordered', () => {
       status: 'ORDERED',
       // Hong Kong Novelty Goods has not confirmed it yet
       expectedDeliveryDate: null,
+      delayReason: null,
       lastUpdatedAt: new Date(OCCURRED_AT),
     });
   });
@@ -125,6 +126,7 @@ describe('restock.confirmed', () => {
       quantityOrdered: 500,
       status: 'CONFIRMED',
       expectedDeliveryDate: new Date('2026-12-10T12:00:00Z'),
+      delayReason: null,
       lastUpdatedAt: new Date(CONFIRMED_AT),
     });
   });
@@ -165,5 +167,93 @@ describe('restock.confirmed', () => {
     await expect(handleEvent(restockConfirmed(CONFIRMED_AT, 'next week'))).rejects.toThrow();
 
     expect(await savedRestock()).toMatchObject({ status: 'ORDERED', expectedDeliveryDate: null });
+  });
+});
+
+/** When Hong Kong Novelty Goods delays the test restock order: two days after the confirmation, unless given. */
+const DELAYED_AT = '2026-11-28T10:00:00Z';
+
+/** A restock.delayed event of Hong Kong Novelty Goods with a dispatch delay, complete as in products/api-message-design.md. */
+const restockDelayed = (occurredAt = DELAYED_AT, revisedDate = '2026-12-17T12:00:00Z') => ({
+  ...envelope(
+    'restock.delayed',
+    { restock_order_id: RESTOCK_ORDER_ID, sku: 'MUG-WHT-330ML-001', ...exceptionInfo('DISPATCH_DELAY', 'TIME', revisedDate) },
+    'HK_EXPORT',
+    RESTOCK_ORDER_ID,
+  ),
+  occurred_at: occurredAt,
+});
+
+/** Tests for US-CT-24 AC3: Hong Kong Novelty Goods delays a restock order. */
+describe('restock.delayed', () => {
+  it('AC3: replaces the expected delivery date with the revised date and saves the reason, keeping the status', async () => {
+    await handleEvent(restockOrdered());
+    await handleEvent(restockConfirmed());
+
+    await handleEvent(restockDelayed());
+
+    expect(await savedRestock()).toMatchObject({
+      status: 'CONFIRMED',
+      expectedDeliveryDate: new Date('2026-12-17T12:00:00Z'),
+      delayReason: 'Test: DISPATCH_DELAY',
+      lastUpdatedAt: new Date(DELAYED_AT),
+    });
+  });
+
+  it('AC3: saves the newest date when the restock order is delayed again', async () => {
+    await handleEvent(restockOrdered());
+    await handleEvent(restockConfirmed());
+    await handleEvent(restockDelayed());
+
+    await handleEvent(restockDelayed('2026-12-01T10:00:00Z', '2026-12-24T12:00:00Z'));
+
+    expect(await savedRestock()).toMatchObject({ expectedDeliveryDate: new Date('2026-12-24T12:00:00Z') });
+  });
+
+  it('AC3: keeps the revised date, but still confirms, when the confirmation arrives after the delay', async () => {
+    await handleEvent(restockOrdered());
+    await handleEvent(restockDelayed());
+
+    // Older than the delay, so its first date must not undo the revised one
+    await handleEvent(restockConfirmed());
+
+    expect(await savedRestock()).toMatchObject({
+      status: 'CONFIRMED',
+      expectedDeliveryDate: new Date('2026-12-17T12:00:00Z'),
+      delayReason: 'Test: DISPATCH_DELAY',
+    });
+  });
+
+  it('AC3: changes nothing when the delay is older than the saved state', async () => {
+    await handleEvent(restockOrdered());
+    await handleEvent(restockConfirmed('2026-12-01T10:00:00Z'));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await handleEvent(restockDelayed());
+
+    expect(await savedRestock()).toMatchObject({ expectedDeliveryDate: new Date('2026-12-10T12:00:00Z'), delayReason: null });
+    warn.mockRestore();
+  });
+
+  it('saves nothing and warns for a delay of a restock order that is not saved', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await handleEvent(restockDelayed());
+
+    // restock.delayed has no quantity, so it cannot save the restock order itself
+    expect(await prisma.restockOrder.count()).toBe(0);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(RESTOCK_ORDER_ID));
+    warn.mockRestore();
+  });
+
+  it('changes nothing for a delay without a revised date', async () => {
+    await handleEvent(restockOrdered());
+    await handleEvent(restockConfirmed());
+    // exceptionInfo without a date leaves out revised_date
+    const event = { ...restockDelayed(), data: { restock_order_id: RESTOCK_ORDER_ID, ...exceptionInfo('DISPATCH_DELAY', 'TIME') } };
+
+    await expect(handleEvent(event)).rejects.toThrow();
+
+    expect(await savedRestock()).toMatchObject({ expectedDeliveryDate: new Date('2026-12-10T12:00:00Z'), delayReason: null });
   });
 });

@@ -1,5 +1,5 @@
 /**
- * Tests for {@link RestockOrderConsumer} (US-HK-01 AC1 + AC2 + AC3, US-HK-02 AC1 + AC2, US-HK-11 AC2).
+ * Tests for {@link RestockOrderConsumer} (US-HK-01 AC1 + AC2 + AC3, US-HK-02 AC1 + AC2, US-HK-06 AC2, US-HK-11 AC2).
  *
  * Uses a real, migrated SQLite test database, so the tests prove the order
  * really ends up in the HK database.
@@ -10,8 +10,10 @@ import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll 
 import { createTestDatabase } from '../helpers/testDatabase.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { RestockOrderConsumer } from '../../src/consumers/RestockOrderConsumer.js';
+import { subscribe } from '../../src/lib/live.js';
 import { consume } from '../../src/messaging/consume.js';
 import { RestockConfirmedEvent } from '../../src/messaging/schemas.js';
+import { fakeConnection } from '../helpers/connection.js';
 import { fakeChannel, message } from '../helpers/fakeChannel.js';
 import { restockOrdered as validRestockOrdered } from '../messaging/fixtures.js';
 
@@ -98,6 +100,28 @@ describe('RestockOrderConsumer', () => {
     await expect(consumer.handle(message)).resolves.toBeUndefined();
 
     expect(await prisma.supplierRestockOrder.count()).toBe(1);
+  });
+
+  it('tells every open table that a restock order was saved (US-HK-06 AC2)', async () => {
+    const table = fakeConnection();
+    subscribe(table.res);
+
+    await consumer.handle(restockOrdered('b7d2c1e4-3a5f-4c6d-9e8f-1a2b3c4d5e6f'));
+
+    expect(table.write).toHaveBeenCalledWith('data: restock-orders-changed\n\n');
+    table.close();
+  });
+
+  it('does not tell the tables anything about a duplicate', async () => {
+    const message = restockOrdered('b7d2c1e4-3a5f-4c6d-9e8f-1a2b3c4d5e6f');
+    await consumer.handle(message);
+    const table = fakeConnection();
+    subscribe(table.res);
+
+    await consumer.handle(message);
+
+    expect(table.write).not.toHaveBeenCalled();
+    table.close();
   });
 });
 

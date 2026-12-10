@@ -1,5 +1,5 @@
 /**
- * Tests for {@link delayRestockOrder} (US-HK-07 AC1 and AC2).
+ * Tests for {@link delayRestockOrder} (US-HK-07 AC1 and AC2, US-HK-06 AC2).
  *
  * Uses a real, migrated SQLite test database, so the tests prove what ends
  * up in the restock order, its exceptions and the outbox.
@@ -8,7 +8,9 @@
  */
 import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
 import { createTestDatabase } from '../helpers/testDatabase.js';
+import { fakeConnection } from '../helpers/connection.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { subscribe } from '../../src/lib/live.js';
 import { delayRestockOrder } from '../../src/restock/delayRestockOrder.js';
 import { RestockDelayedEvent } from '../../src/messaging/schemas.js';
 
@@ -116,5 +118,15 @@ describe('delayRestockOrder', () => {
 
     expect(await prisma.dispatchException.count()).toBe(0);
     expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('tells every open table that the expected delivery date changed (US-HK-06 AC2)', async () => {
+    const table = fakeConnection();
+    subscribe(table.res);
+
+    await delayRestockOrder(prisma, RESTOCK_ORDER_ID, DELAY);
+
+    expect(table.write).toHaveBeenCalledWith('data: restock-orders-changed\n\n');
+    table.close();
   });
 });

@@ -183,6 +183,7 @@ describe('restock_overview', () => {
       status: 'ORDERED',
       // Not confirmed yet, so no expected delivery date
       expectedDeliveryDate: null,
+      delayReason: null,
       lastUpdatedAt: new Date('2026-11-26T14:03:02Z'),
     } as const;
 

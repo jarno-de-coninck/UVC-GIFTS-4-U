@@ -49,6 +49,8 @@ export interface TrackedOrder {
 export interface OrderFilters {
   /** Only orders with this current status */
   status?: OrderStatus;
+  /** Only orders with an item of this SKU */
+  sku?: string;
 }
 
 /** The StockItem resource: the last known stock of one SKU. More fields are added per acceptance criterion. */

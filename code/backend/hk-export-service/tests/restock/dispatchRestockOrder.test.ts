@@ -1,5 +1,5 @@
 /**
- * Tests for {@link dispatchRestockOrder} (US-HK-04 and US-HK-05).
+ * Tests for {@link dispatchRestockOrder} (US-HK-04, US-HK-05 and US-HK-06 AC2).
  *
  * Uses a real, migrated SQLite test database, so the tests prove what ends
  * up in the restock order and in the outbox.
@@ -8,7 +8,9 @@
  */
 import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
 import { createTestDatabase } from '../helpers/testDatabase.js';
+import { fakeConnection } from '../helpers/connection.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { subscribe } from '../../src/lib/live.js';
 import { dispatchRestockOrder } from '../../src/restock/dispatchRestockOrder.js';
 import { RestockDispatchedEvent, TransportRequestedEvent } from '../../src/messaging/schemas.js';
 import { parcelFor } from '../../src/restock/skuDimensions.js';
@@ -208,5 +210,27 @@ describe('dispatchRestockOrder', () => {
     const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
     expect(order).toEqual(first);
     expect(await prisma.outboxEvent.findMany()).toEqual(outboxBefore);
+  });
+
+  describe('live updates (US-HK-06 AC2)', () => {
+    it('tells every open table that the status changed', async () => {
+      const table = fakeConnection();
+      subscribe(table.res);
+
+      await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20);
+
+      expect(table.write).toHaveBeenCalledWith('data: restock-orders-changed\n\n');
+      table.close();
+    });
+
+    it('tells the tables nothing when the dispatch is refused', async () => {
+      const table = fakeConnection();
+      subscribe(table.res);
+
+      await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 51);
+
+      expect(table.write).not.toHaveBeenCalled();
+      table.close();
+    });
   });
 });
