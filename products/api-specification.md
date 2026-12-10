@@ -375,7 +375,7 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 | StockItem | `STOCK_SNAPSHOT` | Adds `is_stock_risk` (true when `current_stock` is below `reorder_point`) |
 | RestockOverview | `RESTOCK_OVERVIEW` | |
 | PartnerAction | `PARTNER_ACTION` | |
-| StockTrend | `STOCK_TREND_WEEKLY` | |
+| StockTrend | `ORDER_EVENT` | Counted per week when requested, so it can't drift from the timeline: `week_start_date` (the Monday) and `order_count` (the `order.received` events of that week) |
 | Kpi | | `name` (`ON_TIME_PERCENTAGE`, `OPEN_EXCEPTIONS` or `AVERAGE_LEAD_TIME_DAYS`), `value` (decimal) and `status` (`OK`, `WARNING` for orange or `CRITICAL` for red) |
 
 **TrackedOrder**
