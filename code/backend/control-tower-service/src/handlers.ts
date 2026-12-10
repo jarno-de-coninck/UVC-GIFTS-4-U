@@ -8,7 +8,7 @@ import { handleOrderReceived } from './handleOrderReceived.js';
 import { handleStockLevelChanged } from './handleStockLevelChanged.js';
 import { handleException } from './handleException.js';
 import { handleReturnReceived, handleReturnRequested, handleReturnResolved } from './handleReturn.js';
-import { handleRestockOrdered } from './handleRestock.js';
+import { handleRestockConfirmed, handleRestockOrdered } from './handleRestock.js';
 import { prisma } from './lib/prisma.js';
 import { OrderStatus } from './generated/prisma/enums.js';
 
@@ -83,4 +83,5 @@ export const handlers: Record<string, Handler> = {
   'return.received': handleReturnReceived,
   // Restock events follow a restock order of the Warehouse, not a customer order
   'restock.ordered': handleRestockOrdered,
+  'restock.confirmed': handleRestockConfirmed,
 };

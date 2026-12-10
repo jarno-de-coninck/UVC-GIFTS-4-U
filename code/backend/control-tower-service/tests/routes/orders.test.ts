@@ -222,6 +222,34 @@ describe('GET /orders', () => {
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: { code: 'VALIDATION_FAILED', message: 'page must be a positive whole number.' } });
   });
+
+  it('US-CT-13 AC1: returns only the open orders with the asked status, also in the total', async () => {
+    const reservedOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await receiveOrder(orderReceived(reservedOrderId, 'G4U-2026-000124'));
+    await handleEvent(envelope('stock.reserved', {}, 'WAREHOUSE', reservedOrderId));
+
+    const res = await request(app).get('/orders?status=STOCK_RESERVED');
+
+    expect(res.body).toMatchObject({
+      data: [expect.objectContaining({ order_number: 'G4U-2026-000124', current_status: 'STOCK_RESERVED' })],
+      total: 1,
+    });
+  });
+
+  it('US-CT-13 AC1: returns no orders for status DELIVERED, because delivered orders are not open', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    const res = await request(app).get('/orders?status=DELIVERED');
+
+    expect(res.body).toMatchObject({ data: [], total: 0 });
+  });
+
+  it('US-CT-13 AC1: answers 400 VALIDATION_FAILED for a status that does not exist', async () => {
+    const res = await request(app).get('/orders?status=LOST');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringMatching(/^status must be one of ORDER_RECEIVED, /) });
+  });
 });
 
 /** Tests for US-CT-21: the order detail page gets its order from GET /orders/:orderId. */

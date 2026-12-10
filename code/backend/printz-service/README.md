@@ -2,7 +2,7 @@
 
 The service for PRINTZ Middelburg, the print company that personalises the products. It will receive print orders from the warehouse, print B2B orders first, report every print step and request DHL transport to the customer when a product is ready. See the PRINTZ section of [products/api-specification.md](../../../products/api-specification.md) for the planned endpoints and events.
 
-> For now the service has a health endpoint and a RabbitMQ connection, and declares its exchange and queues. The database, Docker and the print job features are added in later issues.
+> For now the service has a health endpoint and a RabbitMQ connection, declares its exchange and queues, and runs in Docker. The database and the print job features are added in later issues.
 
 ## Quick Start
 
@@ -30,6 +30,16 @@ The service will be available at <http://localhost:4004>. Check it with `GET /he
 npm run build
 npm start
 ```
+
+### Docker
+
+From `code/backend`, start PRINTZ together with only the services it depends on (RabbitMQ):
+
+```bash
+docker compose up --build printz-service
+```
+
+The `Dockerfile` is a multi-stage build on `node:24-bookworm-slim`, the same as the other services; the final image only contains the compiled `dist/` and production `node_modules`. In Docker Compose, `RABBITMQ_URL` points to the `rabbitmq` service name instead of `localhost`, because inside a container `localhost` is the container itself.
 
 ---
 

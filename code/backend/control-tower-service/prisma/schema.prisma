@@ -208,13 +208,15 @@ enum RestockStatus {
 /// More columns are added per acceptance criterion.
 model RestockOrder {
   /// Same id as restock_order_id in the restock events
-  restockOrderId  String        @id @map("restock_order_id")
+  restockOrderId       String        @id @map("restock_order_id")
   /// No relation to STOCK_SNAPSHOT: a restock can arrive before the first stock level of its SKU
-  sku             String
-  quantityOrdered Int           @map("quantity_ordered")
-  status          RestockStatus
+  sku                  String
+  quantityOrdered      Int           @map("quantity_ordered")
+  status               RestockStatus
+  /// From restock.confirmed; empty until Hong Kong Novelty Goods confirms the restock order
+  expectedDeliveryDate DateTime?     @map("expected_delivery_date")
   /// occurred_at of the latest event about this restock order
-  lastUpdatedAt   DateTime      @map("last_updated_at")
+  lastUpdatedAt        DateTime      @map("last_updated_at")
 
   @@map("restock_overview")
 }

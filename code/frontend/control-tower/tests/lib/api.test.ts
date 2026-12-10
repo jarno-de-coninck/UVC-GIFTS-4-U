@@ -4,15 +4,38 @@
  * @module tests/lib/api
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchOrderEvents, requestAction } from '../../src/lib/api.js';
+import { fetchOrderEvents, fetchTrends, requestAction } from '../../src/lib/api.js';
 import { ConflictError } from '../../src/lib/errors.js';
 import { orderEvent } from '../helpers/testData.js';
+// Its own line, so it doesn't touch the import above that other branches also change
+import { fetchOrders } from '../../src/lib/api.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+/** Tests for loading the open orders of the overview. */
+describe('fetchOrders', () => {
+  it('loads all open orders when no status is chosen', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchOrders();
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders$/));
+  });
+
+  it('US-CT-13 AC1: asks the API for the orders of the chosen status', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchOrders('IN_TRANSIT');
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\?status=IN_TRANSIT$/));
+  });
 });
 
 /** Tests for loading the timeline of an order. */
@@ -43,6 +66,24 @@ describe('fetchOrderEvents', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
 
     await expect(fetchOrderEvents('abc')).rejects.toThrow('Could not load the events of the order (404)');
+  });
+});
+
+/** Tests for loading the trends of the Insights page. */
+describe('fetchTrends', () => {
+  it('US-CT-34 AC1: returns the weeks from GET /trends', async () => {
+    const weeks = [{ week_start_date: '2026-11-23', order_count: 5 }];
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: weeks })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await fetchTrends()).toEqual(weeks);
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends$/));
+  });
+
+  it('throws when the API answers with an error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchTrends()).rejects.toThrow('Could not load the trends (500)');
   });
 });
 

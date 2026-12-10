@@ -45,6 +45,12 @@ export interface TrackedOrder {
   open_exceptions: OrderException[];
 }
 
+/** The filters of `GET /orders`; a filter that is left out filters nothing. */
+export interface OrderFilters {
+  /** Only orders with this current status */
+  status?: OrderStatus;
+}
+
 /** The StockItem resource: the last known stock of one SKU. More fields are added per acceptance criterion. */
 export interface StockItem {
   sku: string;
@@ -53,6 +59,8 @@ export interface StockItem {
   current_stock: number;
   /** reorder_point from the latest stock.level_changed: below it, the Warehouse orders new stock */
   reorder_point: number;
+  /** True when current_stock is below reorder_point (products/api-specification.md, StockItem) */
+  is_stock_risk: boolean;
 }
 
 /** The OrderEvent resource: one event in the timeline of an order. More fields are added per acceptance criterion. */
@@ -80,6 +88,22 @@ export interface PartnerAction {
   notes: string;
   /** ISO 8601 timestamp of when the employee started the action */
   triggered_at: string;
+}
+
+/** The StockTrend resource: the numbers of one week. More fields are added per acceptance criterion. */
+export interface StockTrend {
+  /** The Monday the week starts on, as `YYYY-MM-DD` */
+  week_start_date: string;
+  /** Number of orders the webshop received that week */
+  order_count: number;
+}
+
+/** The days the insights are about, as dates in Amsterdam; both days are included. */
+export interface Period {
+  /** The first day, as 00:00 UTC of that date */
+  from: Date;
+  /** The last day, as 00:00 UTC of that date */
+  to: Date;
 }
 
 /** Which page of a list is asked for. */

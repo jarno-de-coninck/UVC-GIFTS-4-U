@@ -8,6 +8,7 @@
 import { Router } from 'express';
 import { eventService, orderService } from '../services/index.js';
 import { parsePagination } from '../lib/pagination.js';
+import { parseOrderFilters } from '../lib/orderFilters.js';
 import { subscribe } from '../lib/live.js';
 
 /** Router mounted at `/orders`. */
@@ -15,15 +16,18 @@ export const ordersRouter = Router();
 
 /**
  * `GET /orders` - one page of the open orders for the overview: every order that is not delivered.
+ * `?status=` shows only the open orders with that status.
  *
  * @example
  * // Request
- * GET /orders?page=1&page_size=25
+ * GET /orders?status=PRINTING&page=1&page_size=25
  * // Response 200
- * { "data": [{ "order_id": "a3b1e6d0-…", "order_number": "G4U-2026-000123" }], "page": 1, "page_size": 25, "total": 1 }
+ * { "data": [{ "order_id": "a3b1e6d0-…", "order_number": "G4U-2026-000123", "current_status": "PRINTING" }], "page": 1, "page_size": 25, "total": 1 }
+ * // Response 400
+ * { "error": { "code": "VALIDATION_FAILED", "message": "status must be one of ORDER_RECEIVED, …" } }
  */
 ordersRouter.get('/', async (req, res) => {
-  res.json(await orderService.listOrders(parsePagination(req.query)));
+  res.json(await orderService.listOrders(parsePagination(req.query), parseOrderFilters(req.query)));
 });
 
 /** `GET /orders/stream` - Server-Sent Events: one message every time an order changed. */
