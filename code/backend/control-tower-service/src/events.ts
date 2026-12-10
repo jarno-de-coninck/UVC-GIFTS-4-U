@@ -82,3 +82,8 @@ export const shipmentSchema = z.object({
 export const returnResolvedSchema = z.object({
   return_id: z.uuid(),
 });
+
+/** The parts of the `return.received` data the Control Tower uses so far. Other fields are allowed and ignored. */
+export const returnReceivedSchema = z.object({
+  return_id: z.uuid(),
+});
