@@ -64,3 +64,8 @@ export const returnRequestedSchema = z.object({
   // The Prisma enum, so the message and the database accept the same return reasons
   reason: z.enum(ReturnReason),
 });
+
+/** The parts of the `return.resolved` data the Control Tower uses so far. Other fields are allowed and ignored. */
+export const returnResolvedSchema = z.object({
+  return_id: z.uuid(),
+});
