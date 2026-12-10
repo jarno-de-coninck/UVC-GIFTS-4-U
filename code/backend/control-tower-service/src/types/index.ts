@@ -19,6 +19,8 @@ export interface OrderItem {
   /** Same id as the order item in the webshop */
   order_item_id: string;
   sku: string;
+  /** How many the customer ordered: the most a reprint can be for */
+  quantity: number;
 }
 
 /** The TrackedOrder resource. More fields are added per acceptance criterion. */

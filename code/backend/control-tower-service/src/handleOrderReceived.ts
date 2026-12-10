@@ -26,7 +26,7 @@ export async function handleOrderReceived(order: OrderReceived, occurredAt: Date
       // A new order waits for the warehouse to reserve its stock. connect finds the partner by name, so no id in the code
       responsiblePartner: { connect: { name: 'WAREHOUSE' } },
       // Nested create: the order and its items are saved together, or not at all
-      items: { create: order.items.map((item) => ({ id: item.order_item_id, sku: item.sku })) },
+      items: { create: order.items.map((item) => ({ id: item.order_item_id, sku: item.sku, quantity: item.quantity })) },
     },
   });
 }

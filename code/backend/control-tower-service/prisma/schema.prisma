@@ -71,10 +71,12 @@ model TrackedOrder {
 /// TRACKED_ORDER_ITEM from the Control Tower ERD: one row per product in an order.
 model TrackedOrderItem {
   /// Same id as the order item in the webshop
-  id      String       @id
-  orderId String       @map("order_id")
-  sku     String
-  order   TrackedOrder @relation(fields: [orderId], references: [orderId])
+  id       String       @id
+  orderId  String       @map("order_id")
+  sku      String
+  /// How many the customer ordered, so a reprint can never be for more
+  quantity Int
+  order    TrackedOrder @relation(fields: [orderId], references: [orderId])
 
   @@map("tracked_order_item")
 }

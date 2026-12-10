@@ -30,7 +30,7 @@ export const orderReceivedSchema = z.object({
   order_id: z.uuid(),
   order_number: z.string().min(1),
   customer_type: z.enum(['B2B', 'B2C']),
-  items: z.array(z.object({ order_item_id: z.uuid(), sku: z.string().min(1) })).min(1),
+  items: z.array(z.object({ order_item_id: z.uuid(), sku: z.string().min(1), quantity: z.int().min(1) })).min(1),
   /** ISO 8601 timestamp, for example `2026-12-02T17:00:00Z` */
   promised_delivery_date: z.iso.datetime(),
 });

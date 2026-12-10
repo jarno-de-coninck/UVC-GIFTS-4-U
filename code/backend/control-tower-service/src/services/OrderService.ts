@@ -9,11 +9,11 @@ import type { Prisma } from '../generated/prisma/client.js';
 import type { Page, Pagination, TrackedOrder } from '../types/index.js';
 
 /**
- * What is loaded with every order: only the id and SKU of each of its items, the name of its responsible partner,
+ * What is loaded with every order: the id, SKU and quantity of each of its items, the name of its responsible partner,
  * and its exceptions that are not resolved, oldest first.
  */
 const include = {
-  items: { select: { id: true, sku: true } },
+  items: { select: { id: true, sku: true, quantity: true } },
   responsiblePartner: { select: { name: true } },
   // The follow-up status, not resolved_at: PATCH /exceptions changes the follow-up status (api-specification.md)
   exceptions: { where: { followUpStatus: { not: 'RESOLVED' } }, orderBy: { createdAt: 'asc' } },
@@ -28,7 +28,7 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
   order_number: order.orderNumber,
   customer_type: order.customerType,
   skus: order.items.map((item) => item.sku),
-  items: order.items.map((item) => ({ order_item_id: item.id, sku: item.sku })),
+  items: order.items.map((item) => ({ order_item_id: item.id, sku: item.sku, quantity: item.quantity })),
   current_status: order.currentStatus,
   promised_delivery_date: order.promisedDeliveryDate.toISOString(),
   last_updated_at: order.lastUpdatedAt.toISOString(),
