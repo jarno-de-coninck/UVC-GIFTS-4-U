@@ -60,6 +60,8 @@ export interface OrderEvent {
   event_type: string;
   /** ISO 8601 timestamp of when it happened at the partner, not when the Control Tower received it */
   occurred_at: string;
+  /** The Partner that reported it, for example `WAREHOUSE` */
+  producer: string;
 }
 
 /** The PartnerAction resource: an action the employee started at a partner. */
