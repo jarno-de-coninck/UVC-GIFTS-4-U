@@ -30,9 +30,10 @@
 
 <h1>Orders</h1>
 <!-- Orders on the left, the stock in a sidebar on the right, as in the prototype.
-     The sidebar has a fixed width, so a wider screen gives all extra room to the table.
+     From xl the sidebar has a fixed width, so a wider screen gives all extra room to the table.
+     On smaller laptops it stays a third, because a fixed sidebar would leave the table too little room.
      items-start: without it the grid stretches the table to the height of the sidebar -->
-<div class="grid items-start gap-6 lg:grid-cols-[1fr_380px]">
+<div class="grid items-start gap-6 lg:grid-cols-[2fr_1fr] xl:grid-cols-[1fr_380px]">
   <OrdersTable {orders} />
   <aside>
     <StockCard {stock} />

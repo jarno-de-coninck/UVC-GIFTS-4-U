@@ -37,7 +37,7 @@
   <h1>{order.order_number}</h1>
   <StatusBadge status={order.current_status} />
   <!-- Same layout as the overview: the timeline, with the Actions card in the sidebar -->
-  <div class="mt-6 grid items-start gap-6 lg:grid-cols-[1fr_380px]">
+  <div class="mt-6 grid items-start gap-6 lg:grid-cols-[2fr_1fr] xl:grid-cols-[1fr_380px]">
     <Timeline {events} />
     <ActionsCard {order} />
   </div>
