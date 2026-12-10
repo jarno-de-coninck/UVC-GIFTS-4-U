@@ -24,11 +24,32 @@ const extraRestockSchema = z.object({
   reason: z.string().trim().min(1),
 });
 
-/** The body of `POST /actions`: `action_type` decides which schema applies. More types are added per acceptance criterion. */
-const actionRequestSchema = z.discriminatedUnion('action_type', [reprintSchema, extraRestockSchema]);
+/** An address as in products/api-message-design.md (Address). */
+const addressSchema = z.object({
+  street: z.string().trim().min(1),
+  postal_code: z.string().trim().min(1),
+  city: z.string().trim().min(1),
+  country: z.string().length(2),
+});
+
+/**
+ * A new delivery attempt of the parcel to the customer.
+ * No tracking number: the Control Tower takes it from the DHL events of the order, which the page doesn't know.
+ */
+const redeliverySchema = z.object({
+  action_type: z.literal('REDELIVERY'),
+  order_id: z.uuid(),
+  /** Only after a `WRONG_ADDRESS` exception: where DHL delivers the parcel instead */
+  new_address: addressSchema.optional(),
+  reason: z.string().trim().min(1),
+});
+
+/** The body of `POST /actions`: `action_type` decides which schema applies. */
+const actionRequestSchema = z.discriminatedUnion('action_type', [reprintSchema, extraRestockSchema, redeliverySchema]);
 export type ActionRequest = z.infer<typeof actionRequestSchema>;
 export type ReprintRequest = z.infer<typeof reprintSchema>;
 export type ExtraRestockRequest = z.infer<typeof extraRestockSchema>;
+export type RedeliveryRequest = z.infer<typeof redeliverySchema>;
 
 /**
  * Reads and checks the body of `POST /actions`.

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { ConflictError } from '#lib/errors.js';
   import { button, field, label } from '#lib/styles.js';
 
   let {
@@ -20,8 +21,8 @@
     onsent: () => void;
     /** Called when the employee cancels */
     onclose: () => void;
-    /** The fields of this action, shown above the reason */
-    children: Snippet;
+    /** The fields of this action, shown above the reason; left out when the reason is all it needs */
+    children?: Snippet;
   } = $props();
 
   /** Unique per dialog, so the dialog is named by its own title */
@@ -33,7 +34,7 @@
   /** True while the request is on its way, so a double click doesn't send it twice */
   let sending = $state(false);
 
-  /** Sends the request; the dialog stays open when it fails, so the employee can try again. */
+  /** Sends the request; the dialog stays open when it fails, with why it failed. */
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     // `required` accepts a reason of only spaces, which the API refuses
@@ -45,8 +46,9 @@
     try {
       await send(reason);
       onsent();
-    } catch {
-      error = 'The request could not be sent. Try again.';
+    } catch (err) {
+      // A conflict won't go away by trying again, so the employee reads why
+      error = err instanceof ConflictError ? err.message : 'The request could not be sent. Try again.';
     } finally {
       sending = false;
     }
@@ -76,7 +78,7 @@
     <form onsubmit={submit} use:focusFirstField>
       <h2 id={titleId} class="mb-2 font-display text-[19px] leading-tight">{title}</h2>
       <p class="mb-3">{description}</p>
-      {@render children()}
+      {@render children?.()}
       <label class={label}>
         Reason
         <textarea class={field} rows="3" required bind:value={reason}></textarea>

@@ -437,8 +437,8 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 | `action_type` | string | yes | `REPRINT`, `REDELIVERY` or `EXTRA_RESTOCK` |
 | `order_id` | uuid | no | Required for `REPRINT` and `REDELIVERY` |
 | `order_item_id` | uuid | no | Required for `REPRINT` |
-| `tracking_number` | string | no | Required for `REDELIVERY` |
-| `new_address` | Address | no | Only for `REDELIVERY` |
+| `tracking_number` | string | no | Not sent: for `REDELIVERY` the Control Tower takes it from the last `shipment.*` event of the order's parcel to the customer |
+| `new_address` | Address | no | Only for `REDELIVERY`, after a `WRONG_ADDRESS` exception. Passed on to DHL in `shipment.redelivery.requested` |
 | `sku` | string | no | Required for `EXTRA_RESTOCK` |
 | `quantity` | int | no | Required for `REPRINT` and `EXTRA_RESTOCK`. For `REPRINT` at most the ordered quantity of the item |
 | `reason` | string | yes | |
@@ -462,4 +462,5 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 |---|---|---|
 | `POST /actions` | 400 | A field that is required for the `action_type` is missing |
 | `POST /actions` | 400 | The `quantity` of a `REPRINT` is higher than the ordered quantity of the item |
-| `POST /actions` | 409 | `REDELIVERY` for a shipment that is already delivered |
+| `POST /actions` | 404 | Unknown order item (`REPRINT`), order (`REDELIVERY`) or SKU (`EXTRA_RESTOCK`) |
+| `POST /actions` | 409 | `REDELIVERY` for an order that is not `IN_TRANSIT`: not picked up yet, or already delivered |
