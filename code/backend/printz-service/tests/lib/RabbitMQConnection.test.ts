@@ -9,13 +9,14 @@
 import { EventEmitter } from 'node:events';
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import type { ChannelModel } from 'amqplib';
-import { RabbitMQConnection, type ConnectFn } from '../../src/lib/RabbitMQConnection.js';
+import { RabbitMQConnection, type ConnectFn, type OnConnect } from '../../src/lib/RabbitMQConnection.js';
 
 const URL = 'amqp://test';
 const RETRY = { initialDelayMs: 1000, maxDelayMs: 4000 };
 
-/** A stand-in for an amqplib connection: only the events are used. */
-const fakeConnection = () => new EventEmitter() as unknown as ChannelModel;
+/** A stand-in for an amqplib connection: only the events and close() are used. */
+const fakeConnection = () =>
+  Object.assign(new EventEmitter(), { close: jest.fn(async () => {}) }) as unknown as ChannelModel;
 
 /** Connect function that fails `failures` times and then returns `connection`. */
 const failingConnect = (failures: number, connection = fakeConnection()) => {
@@ -110,5 +111,57 @@ describe('RabbitMQConnection', () => {
 
     // An EventEmitter throws on 'error' when nobody listens, so this proves there is a listener
     expect(() => amqpConnection.emit('error', new Error('heartbeat timeout'))).not.toThrow();
+  });
+});
+
+describe('RabbitMQConnection onConnect', () => {
+  it('runs onConnect with the new connection before reporting connected', async () => {
+    const amqpConnection = fakeConnection();
+    let connectedDuringSetup: boolean | undefined;
+    const connection: RabbitMQConnection = new RabbitMQConnection(URL, {
+      connectFn: failingConnect(0, amqpConnection),
+      retry: RETRY,
+      onConnect: async () => {
+        connectedDuringSetup = connection.isConnected;
+      },
+    });
+
+    await connection.connect();
+
+    expect(connectedDuringSetup).toBe(false);
+    expect(connection.isConnected).toBe(true);
+  });
+
+  it('runs onConnect again after a reconnect', async () => {
+    const amqpConnection = fakeConnection();
+    const onConnect = jest.fn<OnConnect>(async () => {});
+    const connection = new RabbitMQConnection(URL, { connectFn: failingConnect(0, amqpConnection), retry: RETRY, onConnect });
+    await connection.connect();
+
+    amqpConnection.emit('close');
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(onConnect).toHaveBeenCalledTimes(2);
+    expect(onConnect).toHaveBeenCalledWith(amqpConnection);
+  });
+
+  it('closes the connection and retries when onConnect fails', async () => {
+    const amqpConnection = fakeConnection();
+    const connect = failingConnect(0, amqpConnection);
+    let setups = 0;
+    const onConnect = jest.fn<OnConnect>(async () => {
+      setups++;
+      if (setups === 1) throw new Error('PRECONDITION_FAILED');
+    });
+    const connection = new RabbitMQConnection(URL, { connectFn: connect, retry: RETRY, onConnect });
+
+    void connection.connect();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(amqpConnection.close).toHaveBeenCalledTimes(1);
+    expect(connection.isConnected).toBe(false);
+
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(connection.isConnected).toBe(true);
   });
 });
