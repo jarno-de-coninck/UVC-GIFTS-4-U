@@ -45,6 +45,13 @@ export const stockLevelChangedSchema = z.object({
 });
 export type StockLevelChanged = z.infer<typeof stockLevelChangedSchema>;
 
+/** The parts of the `restock.ordered` data the Control Tower uses: RestockBase and the quantity. Other fields are allowed and ignored. */
+export const restockOrderedSchema = z.object({
+  restock_order_id: z.uuid(),
+  sku: z.string().min(1),
+  quantity_ordered: z.int().min(1),
+});
+
 /** The parts of a problem event the Control Tower uses: its ExceptionInfo (products/api-message-design.md). */
 export const exceptionEventSchema = z.object({
   exception: z.object({
