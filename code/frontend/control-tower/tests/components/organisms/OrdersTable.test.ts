@@ -117,4 +117,31 @@ describe('OrdersTable', () => {
 
     expect(screen.queryByText(/Revised/)).not.toBeInTheDocument();
   });
+
+  it('US-CT-18 AC4: shows the reason of a DHL delay under its revised date', () => {
+    const delay = orderException({ exception_type: 'CUSTOMS_DELAY', revised_delivery_date: '2026-12-14T12:00:00.000Z' });
+
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: [delay] })] } });
+
+    // The reason reads the same as the exception badge, so it is found under the date
+    expect(screen.getByText('Revised: 14 Dec 2026').nextElementSibling).toHaveTextContent('Stuck in customs');
+  });
+
+  it('US-CT-18 AC4: shows the reason of the newest delay, the one that set the revised date', () => {
+    const openExceptions = [
+      orderException({ exception_id: '1', exception_type: 'VEHICLE_SHORTAGE', revised_delivery_date: '2026-12-05T12:00:00.000Z' }),
+      orderException({ exception_id: '2', exception_type: 'STAFF_UNAVAILABLE', revised_delivery_date: '2026-12-07T12:00:00.000Z' })
+    ];
+
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: openExceptions })] } });
+
+    expect(screen.getByText('Revised: 7 Dec 2026').nextElementSibling).toHaveTextContent('Carrier capacity shortage (staff)');
+  });
+
+  it('US-CT-18 AC4: shows no reason for an exception without a revised date', () => {
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: [orderException()] })] } });
+
+    // Only the badge: a lost package has no revised date
+    expect(screen.getAllByText('Lost package')).toHaveLength(1);
+  });
 });

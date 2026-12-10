@@ -5,12 +5,13 @@
   import ExceptionBadge from '../molecules/ExceptionBadge.svelte';
   import { formatDate, formatDateTime } from '#lib/format.js';
   import { PARTNER_NAMES } from '#lib/partners.js';
+  import { EXCEPTION_LABELS } from '#lib/exceptions.js';
   import type { TrackedOrder } from '#lib/types.js';
 
   let { order }: { order: TrackedOrder } = $props();
 
-  // The newest open delay decides the revised date: open exceptions come oldest first
-  const revisedDate = $derived(order.open_exceptions.findLast((exception) => exception.revised_delivery_date)?.revised_delivery_date);
+  // The newest open delay decides the revised date and its reason: open exceptions come oldest first
+  const delay = $derived(order.open_exceptions.findLast((exception) => exception.revised_delivery_date));
 </script>
 
 <tr>
@@ -29,10 +30,14 @@
       {/each}
     </div>
   </td>
-  <!-- A revised date goes under the promised date, which stays visible (US-CT-17) -->
+  <!-- A revised date and its reason go under the promised date, which stays visible (US-CT-17, US-CT-18) -->
   <td class="border-b border-gray-300 p-2 whitespace-nowrap">
     {formatDate(order.promised_delivery_date)}
-    {#if revisedDate}<div class="text-sm font-semibold text-magenta">Revised: {formatDate(revisedDate)}</div>{/if}
+    {#if delay?.revised_delivery_date}
+      <div class="text-sm font-semibold text-magenta">Revised: {formatDate(delay.revised_delivery_date)}</div>
+      <!-- whitespace-normal: a long reason wraps instead of widening the date column -->
+      <div class="text-sm whitespace-normal text-magenta">{EXCEPTION_LABELS[delay.exception_type]}</div>
+    {/if}
   </td>
   <td class="border-b border-gray-300 p-2 whitespace-nowrap">{formatDateTime(order.last_updated_at)}</td>
   <td class="border-b border-gray-300 p-2">{order.responsible_partner ? PARTNER_NAMES[order.responsible_partner] : '–'}</td>
