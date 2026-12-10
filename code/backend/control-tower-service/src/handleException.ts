@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { exceptionEventSchema, type EventEnvelope } from './events.js';
 import { prisma } from './lib/prisma.js';
+import { queueB2bAlert } from './lib/b2bAlerts.js';
 
 /**
  * DHL_TRANSIT_DAYS: whole days DHL needs from PRINTZ to the customer (US-CT-17), 2 when not set.
@@ -38,6 +39,7 @@ function revisedDeliveryDate(event: EventEnvelope, revisedDate?: string): Date |
  * Saves the exception of a problem event on its order, open until someone resolves it.
  * The order status does not change (products/api-message-design.md).
  * A delay also saves its revised delivery date to the customer, see {@link revisedDeliveryDate}.
+ * An issue on a B2B order is also emailed, see {@link queueB2bAlert} (US-CT-26).
  * An event about an order the Control Tower doesn't know only logs a warning, as in setStatus.
  *
  * @param event - The received problem event.
@@ -45,7 +47,8 @@ function revisedDeliveryDate(event: EventEnvelope, revisedDate?: string): Date |
  */
 export async function handleException(event: EventEnvelope): Promise<void> {
   const { exception } = exceptionEventSchema.parse(event.data);
-  if (!(await prisma.trackedOrder.findUnique({ where: { orderId: event.correlation_id } }))) {
+  const order = await prisma.trackedOrder.findUnique({ where: { orderId: event.correlation_id } });
+  if (!order) {
     console.warn(`Unknown order ${event.correlation_id}: ${event.event_type} not registered as an exception`);
     return;
   }
@@ -59,4 +62,6 @@ export async function handleException(event: EventEnvelope): Promise<void> {
       order: { connect: { orderId: event.correlation_id } },
     },
   });
+  // After saving, so no email goes out for an issue that wasn't saved. One problem (type and reason) is one email
+  if (order.customerType === 'B2B') queueB2bAlert(`${exception.exception_type}: ${exception.reason}`, order.orderNumber);
 }
