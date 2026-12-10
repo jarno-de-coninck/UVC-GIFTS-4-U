@@ -80,6 +80,14 @@ export type RedeliveryRequest = {
 /** The body of `POST /actions`: `action_type` decides which other fields it has. */
 export type ActionRequest = ReprintRequest | ExtraRestockRequest | RedeliveryRequest;
 
+/** The StockTrend resource of the Control Tower API: the numbers of one week. */
+export type StockTrend = {
+  /** The Monday the week starts on, for example "2026-11-23" */
+  week_start_date: string;
+  /** Number of orders the webshop received that week */
+  order_count: number;
+};
+
 /** The StockItem resource of the Control Tower API: the last known stock of one SKU. */
 export type StockItem = {
   sku: string;
