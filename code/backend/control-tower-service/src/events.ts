@@ -65,6 +65,12 @@ export const returnRequestedSchema = z.object({
   reason: z.enum(ReturnReason),
 });
 
+/** The parts of the data of every DHL `shipment.*` event (ShipmentBase) that say which parcel it is about. */
+export const shipmentSchema = z.object({
+  leg: z.string(),
+  tracking_number: z.string().min(1),
+});
+
 /** The parts of the `return.resolved` data the Control Tower uses so far. Other fields are allowed and ignored. */
 export const returnResolvedSchema = z.object({
   return_id: z.uuid(),

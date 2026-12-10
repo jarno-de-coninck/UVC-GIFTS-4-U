@@ -31,6 +31,12 @@ export const actionsRouter = Router();
  * { "action_type": "EXTRA_RESTOCK", "sku": "MUG-WHT-330ML-001", "quantity": 300, "reason": "Christmas peak" }
  * // Response 202
  * { "action_id": "4e5f6a7b-…", "order_id": null, "partner": "WAREHOUSE", "action_type": "EXTRA_RESTOCK", "status": "REQUESTED", "notes": "Christmas peak", "triggered_at": "2026-12-10T10:00:00.000Z" }
+ *
+ * // Request for a re-delivery: the Control Tower adds the tracking number from the DHL events of the order
+ * POST /actions
+ * { "action_type": "REDELIVERY", "order_id": "a3b1e6d0-…", "reason": "Customer was not home" }
+ * // Response 409
+ * { "error": { "code": "CONFLICT", "message": "Order G4U-2026-000123 has no parcel to the customer yet." } }
  */
 actionsRouter.post('/', async (req, res) => {
   res.status(202).json(await actionService.startAction(parseActionRequest(req.body)));
