@@ -1,5 +1,5 @@
 /**
- * Integration tests for the `tracked_order`, `partner`, `order_event`, `order_exception` and `stock_snapshot` tables, through the Prisma client in `lib/prisma.ts`.
+ * Integration tests for the `tracked_order`, `partner`, `order_event`, `order_exception`, `stock_snapshot` and `restock_overview` tables, through the Prisma client in `lib/prisma.ts`.
  *
  * Runs against a real SQLite database in `data/test-prisma.sqlite`, created fresh
  * from the migrations, so the tests never touch the development database.
@@ -168,5 +168,24 @@ describe('stock_snapshot', () => {
     await prisma.stockSnapshot.create({ data: snapshot });
 
     expect(await prisma.stockSnapshot.findUnique({ where: { sku: 'MUG-WHT-330ML-001' } })).toEqual(snapshot);
+  });
+});
+
+/** Tests for the restock_overview table. */
+describe('restock_overview', () => {
+  it('saves a restock order with its SKU, quantity and status', async () => {
+    await prisma.restockOrder.deleteMany();
+    const restock = {
+      restockOrderId: '8d3f2b1a-6c4e-4a9b-b7d2-3e5f7a9c1b24',
+      // A SKU without a stock level: restock orders don't depend on stock_snapshot
+      sku: 'CAP-RED-OS-001',
+      quantityOrdered: 500,
+      status: 'ORDERED',
+      lastUpdatedAt: new Date('2026-11-26T14:03:02Z'),
+    } as const;
+
+    await prisma.restockOrder.create({ data: restock });
+
+    expect(await prisma.restockOrder.findUnique({ where: { restockOrderId: restock.restockOrderId } })).toEqual(restock);
   });
 });
