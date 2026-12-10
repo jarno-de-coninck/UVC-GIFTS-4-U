@@ -150,6 +150,8 @@ describe('ActionsCard', () => {
   it('AC2: disables the re-delivery while the order is not on its way to the customer', () => {
     render(ActionsCard, { props: { order: order({ current_status: 'DELIVERED' }) } });
 
-    expect(screen.getByRole('button', { name: 'Request re-delivery' })).toBeDisabled();
+    const button = screen.getByRole('button', { name: 'Request re-delivery' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription('Only possible while the parcel is on its way to the customer.');
   });
 });

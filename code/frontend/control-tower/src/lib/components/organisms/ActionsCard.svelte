@@ -16,6 +16,8 @@
   let orderedQuantity = $derived(order.items.find((item) => item.order_item_id === orderItemId)?.quantity ?? 1);
   /** DHL only has a parcel to deliver again while it is on its way to the customer */
   let canRedeliver = $derived(order.current_status === 'IN_TRANSIT');
+  /** Unique per card, so the disabled button is described by its own hint */
+  const redeliveryHintId = $props.id();
 
   /** Opens the reprint form, empty and with the first item chosen. */
   function openReprint() {
@@ -43,7 +45,18 @@
   <h2 class="mb-2 font-display text-[19px] leading-tight">Actions</h2>
   <!-- An order without items has nothing to reprint -->
   <button class="{button} bg-page" disabled={order.items.length === 0} onclick={openReprint}>Request reprint</button>
-  <button class="{button} mt-3 bg-page" disabled={!canRedeliver} onclick={openRedelivery}>Request re-delivery</button>
+  <button
+    class="{button} mt-3 bg-page"
+    disabled={!canRedeliver}
+    aria-describedby={canRedeliver ? undefined : redeliveryHintId}
+    onclick={openRedelivery}
+  >
+    Request re-delivery
+  </button>
+  {#if !canRedeliver}
+    <!-- Says why the button is disabled, so it doesn't look broken -->
+    <p id={redeliveryHintId} class="mt-1 text-sm">Only possible while the parcel is on its way to the customer.</p>
+  {/if}
   {#if status}
     <p role="status" class="mt-3 font-semibold">{status}</p>
   {/if}
