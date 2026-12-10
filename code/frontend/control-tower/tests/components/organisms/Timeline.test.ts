@@ -51,6 +51,20 @@ describe('Timeline', () => {
     expect(time).toHaveAttribute('datetime', '2026-11-27T09:00:00.000Z');
   });
 
+  it('AC4: shows the readable name of the partner that reported every event', () => {
+    const events = [
+      orderEvent({ event_id: '1', event_type: 'order.received', producer: 'WEBSHOP' }),
+      orderEvent({ event_id: '2', event_type: 'stock.reserved', producer: 'WAREHOUSE' }),
+    ];
+
+    render(Timeline, { props: { events } });
+
+    const items = screen.getAllByRole('listitem');
+    // The readable name, not the code of the Partner enum
+    expect(items[0]).toHaveTextContent('Webshop');
+    expect(items[1]).toHaveTextContent('Warehouse');
+  });
+
   it('shows "No events received yet" for an order without events', () => {
     render(Timeline, { props: { events: [] } });
 
