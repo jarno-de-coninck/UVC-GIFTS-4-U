@@ -1,6 +1,6 @@
 /** Calls to the Control Tower API, through the API gateway. */
 import { ConflictError } from './errors';
-import type { ActionRequest, OrderEvent, StockItem, TrackedOrder } from './types';
+import type { ActionRequest, OrderEvent, StockItem, StockTrend, TrackedOrder } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
 
@@ -60,6 +60,13 @@ export async function requestAction(request: ActionRequest): Promise<void> {
   });
   if (res.status === 409) throw new ConflictError((await res.json()).error.message);
   if (!res.ok) throw new Error(`Could not send the request (${res.status})`);
+}
+
+/** The numbers per week of the last 12 weeks, oldest first, for the Insights page. */
+export async function fetchTrends(): Promise<StockTrend[]> {
+  const res = await fetch(`${API_URL}/trends`);
+  if (!res.ok) throw new Error(`Could not load the trends (${res.status})`);
+  return (await res.json()).data;
 }
 
 /** The last known stock per SKU, for the stock card of the overview. */

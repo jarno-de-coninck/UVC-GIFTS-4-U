@@ -4,7 +4,7 @@
  * @module tests/lib/api
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchOrderEvents, requestAction } from '../../src/lib/api.js';
+import { fetchOrderEvents, fetchTrends, requestAction } from '../../src/lib/api.js';
 import { ConflictError } from '../../src/lib/errors.js';
 import { orderEvent } from '../helpers/testData.js';
 
@@ -43,6 +43,24 @@ describe('fetchOrderEvents', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
 
     await expect(fetchOrderEvents('abc')).rejects.toThrow('Could not load the events of the order (404)');
+  });
+});
+
+/** Tests for loading the trends of the Insights page. */
+describe('fetchTrends', () => {
+  it('US-CT-34 AC1: returns the weeks from GET /trends', async () => {
+    const weeks = [{ week_start_date: '2026-11-23', order_count: 5 }];
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: weeks })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await fetchTrends()).toEqual(weeks);
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends$/));
+  });
+
+  it('throws when the API answers with an error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchTrends()).rejects.toThrow('Could not load the trends (500)');
   });
 });
 
