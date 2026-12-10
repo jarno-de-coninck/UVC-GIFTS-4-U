@@ -6,12 +6,12 @@
 import { describe, it, expect } from 'vitest';
 import { eventKind } from '../../src/lib/events.js';
 
-/** Tests for US-CT-21 AC5: exception and return events are marked in the timeline. */
+/** Tests for US-CT-21 AC5: issue and return events are marked in the timeline. */
 describe('eventKind', () => {
   it.each(['stock.out_of_stock', 'print.delayed', 'print.failed', 'shipment.delayed', 'shipment.failed'])(
-    'AC5: %s is an exception, because it carries an ExceptionInfo',
+    'AC5: %s is an issue, because it carries an ExceptionInfo',
     (eventType) => {
-      expect(eventKind(eventType)).toBe('exception');
+      expect(eventKind(eventType)).toBe('issue');
     }
   );
 
@@ -20,7 +20,7 @@ describe('eventKind', () => {
   });
 
   it.each(['order.received', 'stock.reserved', 'print.started', 'shipment.delivered', 'order.gift_wrapped'])(
-    '%s is a normal event, also with the prefix of an exception or an unknown type',
+    '%s is a normal event, also with the prefix of an issue or an unknown type',
     (eventType) => {
       expect(eventKind(eventType)).toBe('event');
     }

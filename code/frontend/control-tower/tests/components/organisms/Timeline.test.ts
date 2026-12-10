@@ -65,13 +65,13 @@ describe('Timeline', () => {
     expect(items[1]).toHaveTextContent('Warehouse');
   });
 
-  it('AC5: marks an exception event with an "Exception" label and an error icon', () => {
+  it('AC5: marks an issue event with an "Issue" label and an error icon', () => {
     render(Timeline, { props: { events: [orderEvent({ event_type: 'shipment.failed', producer: 'DHL' })] } });
 
     const item = screen.getByRole('listitem');
     expect(item).toHaveTextContent('Shipment failed');
-    // The label in the exception tone, so the mark never relies on the magenta circle alone
-    expect(screen.getByText('Exception').parentElement).toHaveClass('border-magenta');
+    // The label with a magenta border, so the mark never relies on the magenta circle alone
+    expect(screen.getByText('Issue').parentElement).toHaveClass('border-magenta');
     expect(item.querySelector('.bg-magenta')).toHaveTextContent('error');
   });
 
@@ -87,7 +87,7 @@ describe('Timeline', () => {
   it('AC5: shows no mark on a normal event', () => {
     render(Timeline, { props: { events: [orderEvent({ event_type: 'print.started' })] } });
 
-    expect(screen.queryByText('Exception')).not.toBeInTheDocument();
+    expect(screen.queryByText('Issue')).not.toBeInTheDocument();
     expect(screen.queryByText('Return')).not.toBeInTheDocument();
     expect(screen.getByRole('listitem').querySelector('.bg-blue')).toHaveTextContent('check');
   });
