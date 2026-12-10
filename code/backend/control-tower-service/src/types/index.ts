@@ -51,6 +51,8 @@ export interface StockItem {
   product_name: string;
   /** quantity_available from the latest stock.level_changed: what is left to sell */
   current_stock: number;
+  /** reorder_point from the latest stock.level_changed: below it, the Warehouse orders new stock */
+  reorder_point: number;
 }
 
 /** The OrderEvent resource: one event in the timeline of an order. More fields are added per acceptance criterion. */

@@ -12,6 +12,7 @@ const toStockItem = (snapshot: StockSnapshot): StockItem => ({
   sku: snapshot.sku,
   product_name: snapshot.productName,
   current_stock: snapshot.currentStock,
+  reorder_point: snapshot.reorderPoint,
 });
 
 /** Reads the stock snapshots and returns them as API resources. */
