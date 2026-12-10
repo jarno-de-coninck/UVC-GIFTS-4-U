@@ -7,6 +7,7 @@ import { authProxy, AUTH_PATHS } from './routes/auth.js';
 import { warehouseProxy, WAREHOUSE_PATHS } from './routes/warehouse.js';
 import { controlTowerProxy, CONTROL_TOWER_PATHS } from './routes/controlTower.js';
 import { errorHandler } from './middleware/errorHandling.js';
+import { webshopProxy, WEBSHOP_PATHS } from './routes/webshop.js';
 
 const PORT = process.env.PORT || 3000;
 const NODE_ENV = process.env.NODE_ENV || 'development';
@@ -26,6 +27,7 @@ app.get('/health', (_req, res) => {
       authService: process.env.AUTH_SERVICE_URL || 'http://localhost:4001',
       warehouseService: process.env.WAREHOUSE_SERVICE_URL || 'http://localhost:4003',
       controlTowerService: process.env.CONTROL_TOWER_SERVICE_URL || 'http://localhost:4007',
+      webshopService: process.env.WEBSHOP_SERVICE_URL || 'http://localhost:4002',
     },
   });
 });
@@ -34,6 +36,7 @@ app.use(warehouseProxy);
 app.use(controlTowerProxy);
 app.use(authProxy);
 app.use(carsProxy);
+app.use(webshopProxy)
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' });
@@ -46,10 +49,12 @@ app.listen(PORT, () => {
   const authUrl = process.env.AUTH_SERVICE_URL || 'http://localhost:4001';
   const warehouseUrl = process.env.WAREHOUSE_SERVICE_URL || 'http://localhost:4003';
   const controlTowerUrl = process.env.CONTROL_TOWER_SERVICE_URL || 'http://localhost:4007';
+  const webshopUrl = process.env.WEBSHOP_SERVICE_URL || 'http://localhost:4002';
   console.log(`API gateway running at http://localhost:${PORT}`);
   console.log(`Environment: ${NODE_ENV}`);
   AUTH_PATHS.forEach((path) => console.log(`→ ${path.padEnd(18)} → ${authUrl} (public)`));
   CARS_PATHS.forEach((path) => console.log(`→ ${path.padEnd(18)} → ${carServiceUrl} (public)`));
   WAREHOUSE_PATHS.forEach((path) => console.log(`→ ${path.padEnd(18)} → ${warehouseUrl} (public)`));
   CONTROL_TOWER_PATHS.forEach((path) => console.log(`→ ${path.padEnd(18)} → ${controlTowerUrl} (public)`));
+  WEBSHOP_PATHS.forEach((path) => console.log(`→ ${path.padEnd(18)} → ${webshopUrl} (public)`));
 });
