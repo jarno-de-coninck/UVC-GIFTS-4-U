@@ -9,6 +9,8 @@ import { ConflictError } from '../../src/lib/errors.js';
 import { orderEvent } from '../helpers/testData.js';
 // Its own line, so it doesn't touch the import above that other branches also change
 import { fetchOrders } from '../../src/lib/api.js';
+import { fetchAffectedOrders } from '../../src/lib/api.js';
+import { order } from '../helpers/testData.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
@@ -84,6 +86,37 @@ describe('fetchTrends', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
 
     await expect(fetchTrends()).rejects.toThrow('Could not load the trends (500)');
+  });
+});
+
+/** Tests for loading the orders that wait for a short SKU (US-CT-23). */
+describe('fetchAffectedOrders', () => {
+  it('AC1: loads every page of the affected orders of the SKU', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(page([order({ order_id: '1' }), order({ order_id: '2' })], 3))
+      .mockResolvedValueOnce(page([order({ order_id: '3' })], 3));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const orders = await fetchAffectedOrders('MUG-WHT-330ML-001');
+
+    expect(orders.map((affected) => affected.order_id)).toEqual(['1', '2', '3']);
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.stringContaining('/stock/MUG-WHT-330ML-001/affected-orders?page=2'));
+  });
+
+  it('encodes the SKU, so a character like / cannot change the path', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchAffectedOrders('MUG/WHT');
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/stock/MUG%2FWHT/affected-orders'));
+  });
+
+  it('throws when the API answers with an error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchAffectedOrders('MUG-WHT-330ML-001')).rejects.toThrow('Could not load the affected orders (500)');
   });
 });
 
