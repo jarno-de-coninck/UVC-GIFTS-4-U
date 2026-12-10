@@ -6,6 +6,7 @@
  * @module tests/routes/actions
  */
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
 import { envelope, orderReceived, ORDER_ID } from '../helpers/events.js';
@@ -163,5 +164,85 @@ describe('POST /actions with EXTRA_RESTOCK', () => {
     expect(res.body.error).toEqual({ code: 'NOT_FOUND', message: expect.stringContaining('CAP-RED-OS-001') });
     expect(await prisma.partnerAction.count()).toBe(0);
     expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+});
+
+/** Tests for US-CT-30 AC2: a re-delivery of the parcel to the customer. */
+describe('POST /actions with REDELIVERY', () => {
+  const redelivery = { action_type: 'REDELIVERY', order_id: ORDER_ID, reason: 'Customer was not home' };
+
+  /** Sends a DHL shipment event about the test order, as products/api-message-design.md describes it (ShipmentBase). */
+  const shipment = (eventType: string, leg: string, trackingNumber: string, occurredAt: string) =>
+    handleEvent({
+      ...envelope(
+        eventType,
+        {
+          shipment_id: randomUUID(),
+          tracking_number: trackingNumber,
+          request_id: randomUUID(),
+          leg,
+          reference_type: 'ORDER',
+          reference_id: ORDER_ID,
+        },
+        'DHL',
+      ),
+      occurred_at: occurredAt,
+    });
+
+  it('AC2: saves a re-delivery for DHL and answers 202 with the action', async () => {
+    await shipment('shipment.in_transit', 'PRINTZ_TO_CUSTOMER', 'JD014600006281230704', '2026-11-30T09:00:00Z');
+
+    const res = await request(app).post('/actions').send(redelivery);
+
+    expect(res.status).toBe(202);
+    expect(res.body).toMatchObject({ order_id: ORDER_ID, partner: 'DHL', action_type: 'REDELIVERY', notes: 'Customer was not home' });
+  });
+
+  it('AC2: saves a shipment.redelivery.requested command with the tracking number of the newest parcel to the customer', async () => {
+    await shipment('shipment.in_transit', 'PRINTZ_TO_CUSTOMER', 'JD-FIRST-PARCEL', '2026-11-30T09:00:00Z');
+    await shipment('shipment.in_transit', 'PRINTZ_TO_CUSTOMER', 'JD-NEWEST-PARCEL', '2026-12-01T09:00:00Z');
+    // Newer, but the blanks on their way to PRINTZ: not the parcel the customer is waiting for
+    await shipment('shipment.picked_up', 'WAREHOUSE_TO_PRINTZ', 'JD-BLANKS', '2026-12-02T09:00:00Z');
+
+    const res = await request(app).post('/actions').send(redelivery);
+
+    expect(await prisma.outboxEvent.findMany()).toEqual([
+      expect.objectContaining({
+        eventType: 'shipment.redelivery.requested',
+        correlationId: ORDER_ID,
+        payload: {
+          action_id: res.body.action_id,
+          order_id: ORDER_ID,
+          tracking_number: 'JD-NEWEST-PARCEL',
+          reason: 'Customer was not home',
+        },
+      }),
+    ]);
+  });
+
+  it('answers 409 CONFLICT and saves nothing when there is no parcel to the customer yet', async () => {
+    await shipment('shipment.picked_up', 'WAREHOUSE_TO_PRINTZ', 'JD-BLANKS', '2026-11-27T09:00:00Z');
+
+    const res = await request(app).post('/actions').send(redelivery);
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toEqual({ code: 'CONFLICT', message: expect.stringContaining('no parcel to the customer') });
+    expect(await prisma.partnerAction.count()).toBe(0);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('answers 409 CONFLICT for an order that is already delivered', async () => {
+    await shipment('shipment.delivered', 'PRINTZ_TO_CUSTOMER', 'JD014600006281230704', '2026-12-01T09:00:00Z');
+
+    const res = await request(app).post('/actions').send(redelivery);
+
+    expect(res.status).toBe(409);
+    expect(res.body.error.message).toContain('already delivered');
+  });
+
+  it('answers 404 NOT_FOUND for an unknown order', async () => {
+    const res = await request(app).post('/actions').send({ ...redelivery, order_id: '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12' });
+
+    expect(res.status).toBe(404);
   });
 });
