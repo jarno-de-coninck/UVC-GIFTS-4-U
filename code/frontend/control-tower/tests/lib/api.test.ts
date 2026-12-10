@@ -4,7 +4,7 @@
  * @module tests/lib/api
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchOrderEvents, requestAction } from '../../src/lib/api.js';
+import { fetchOrderEvents, fetchOrders, requestAction } from '../../src/lib/api.js';
 import { ConflictError } from '../../src/lib/errors.js';
 import { orderEvent } from '../helpers/testData.js';
 
@@ -43,6 +43,27 @@ describe('fetchOrderEvents', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
 
     await expect(fetchOrderEvents('abc')).rejects.toThrow('Could not load the events of the order (404)');
+  });
+});
+
+/** Tests for loading the open orders of the overview. */
+describe('fetchOrders', () => {
+  it('loads all open orders when no status is chosen', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchOrders();
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders$/));
+  });
+
+  it('US-CT-13 AC1: asks the API for the orders of the chosen status', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchOrders('IN_TRANSIT');
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\?status=IN_TRANSIT$/));
   });
 });
 

@@ -5,7 +5,7 @@
  *
  * @module tests/routes/page
  */
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
 import { fetchOrders, fetchStock } from '../../src/lib/api.js';
@@ -30,6 +30,13 @@ vi.mock('../../src/lib/api.js', async () => {
 
 /** Waits for a status in the orders table; the status filter has the same labels as options. */
 const findStatusInTable = (label: string) => screen.findByText(label, { selector: 'td *' });
+
+/** Selects a status in the status filter, or '' for all statuses. */
+const selectStatus = (value: string) => fireEvent.change(screen.getByLabelText('Status'), { target: { value } });
+
+/** Two open orders with different statuses. */
+const printing = order({ order_id: '1', order_number: 'G4U-1', current_status: 'PRINTING' });
+const inTransit = order({ order_id: '2', order_number: 'G4U-2', current_status: 'IN_TRANSIT' });
 
 /** Tests for the overview page. */
 describe('overview page', () => {
@@ -94,6 +101,34 @@ describe('overview page', () => {
 
     live.sendUpdate();
 
+    expect(await screen.findByText('G4U-2')).toBeInTheDocument();
+  });
+
+  it('US-CT-13 AC1: shows only the orders of the selected status', async () => {
+    vi.mocked(fetchOrders).mockResolvedValueOnce([printing, inTransit]).mockResolvedValueOnce([inTransit]);
+    render(Page);
+    await screen.findByText('G4U-1');
+
+    await selectStatus('IN_TRANSIT');
+
+    expect(await screen.findByText('G4U-2')).toBeInTheDocument();
+    expect(screen.queryByText('G4U-1')).not.toBeInTheDocument();
+    // The API filters, so orders on later pages are found too
+    expect(fetchOrders).toHaveBeenLastCalledWith('IN_TRANSIT');
+  });
+
+  it('US-CT-13 AC1: keeps the selected status after a live update', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce([printing, inTransit])
+      .mockResolvedValueOnce([inTransit])
+      .mockResolvedValueOnce([inTransit]);
+    render(Page);
+    await screen.findByText('G4U-1');
+    await selectStatus('IN_TRANSIT');
+
+    live.sendUpdate();
+
+    expect(fetchOrders).toHaveBeenLastCalledWith('IN_TRANSIT');
     expect(await screen.findByText('G4U-2')).toBeInTheDocument();
   });
 
