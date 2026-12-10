@@ -1,5 +1,5 @@
 /**
- * Dispatches a restock order (US-HK-04 AC1 and AC2).
+ * Dispatches a restock order (US-HK-04 AC1, AC2 and AC3).
  *
  * @module restock/dispatchRestockOrder
  */
@@ -8,6 +8,12 @@ import type { PrismaClient } from '../generated/prisma/client.js';
 import { RoutingKey } from '../messaging/topology.js';
 import type { RestockOrderWithExceptions } from './restockOrderResource.js';
 import { transportRequestedEvent } from './transportRequest.js';
+
+/** What happened to a dispatch, so the caller can answer each case differently. */
+export type DispatchResult =
+  | { outcome: 'NOT_FOUND' }
+  | { outcome: 'ALREADY_DISPATCHED' }
+  | { outcome: 'DISPATCHED'; order: RestockOrderWithExceptions };
 
 /**
  * Marks a restock order as `DISPATCHED` with the dispatched quantity and
@@ -19,19 +25,23 @@ import { transportRequestedEvent } from './transportRequest.js';
  * publishes the events later. This covers a full dispatch; the event always
  * has `is_partial: false`.
  *
+ * An order that is already fully `DISPATCHED` is refused and nothing is
+ * written (US-HK-04 AC3).
+ *
  * @param db - Prisma client of the HK database.
  * @param restockOrderId - The restock order to dispatch.
  * @param quantityDispatched - How many items HK sends.
- * @returns The dispatched order with its exceptions, or `null` when the order does not exist.
+ * @returns `DISPATCHED` with the order and its exceptions, `NOT_FOUND` or `ALREADY_DISPATCHED`.
  * @throws When the SKU of the order is not in the fixed list; nothing is saved then.
  */
 export async function dispatchRestockOrder(
   db: PrismaClient,
   restockOrderId: string,
   quantityDispatched: number,
-): Promise<RestockOrderWithExceptions | null> {
+): Promise<DispatchResult> {
   const order = await db.supplierRestockOrder.findUnique({ where: { restockOrderId } });
-  if (!order) return null;
+  if (!order) return { outcome: 'NOT_FOUND' };
+  if (order.status === 'DISPATCHED') return { outcome: 'ALREADY_DISPATCHED' };
 
   const dispatchedAt = new Date();
   const dispatched = {
@@ -79,5 +89,5 @@ export async function dispatchRestockOrder(
   ]);
 
   console.log(`Restock order ${restockOrderId} dispatched (${quantityDispatched} × ${order.sku})`);
-  return updated;
+  return { outcome: 'DISPATCHED', order: updated };
 }

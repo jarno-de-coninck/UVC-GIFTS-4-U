@@ -1,5 +1,5 @@
 /**
- * Supertest tests for the restock order endpoints (US-HK-06 AC1, backend part, and US-HK-04 AC1).
+ * Supertest tests for the restock order endpoints (US-HK-06 AC1, backend part, and US-HK-04 AC1 and AC3).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API returns from the HK database.
@@ -190,5 +190,19 @@ describe('POST /restock-orders/:restockOrderId/dispatch', () => {
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Restock order ${UNKNOWN_ID} does not exist` } });
     expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('returns 409 CONFLICT for an order that is already fully dispatched and changes nothing', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+    await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 50 });
+    const orderBefore = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: OLDER_ID } });
+
+    const res = await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 50 });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: { code: 'CONFLICT', message: `Restock order ${OLDER_ID} is already fully dispatched` } });
+    expect(await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: OLDER_ID } })).toEqual(orderBefore);
+    // Only the restock.dispatched and transport.requested of the first dispatch
+    expect(await prisma.outboxEvent.count()).toBe(2);
   });
 });

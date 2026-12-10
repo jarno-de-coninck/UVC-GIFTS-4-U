@@ -79,20 +79,25 @@ export function createRestockOrdersRouter(db: PrismaClient): Router {
 
   /**
    * `POST /restock-orders/:restockOrderId/dispatch` with `quantity_dispatched` -
-   * dispatches the order and returns it, or `404` for an unknown order.
+   * dispatches the order and returns it, `404` for an unknown order or `409`
+   * for an order that is already fully dispatched.
    */
   router.post('/restock-orders/:restockOrderId/dispatch', async (req, res, next) => {
     const { restockOrderId } = req.params;
 
     try {
-      const order = await dispatchRestockOrder(db, restockOrderId, req.body.quantity_dispatched);
+      const result = await dispatchRestockOrder(db, restockOrderId, req.body.quantity_dispatched);
 
-      if (!order) {
+      if (result.outcome === 'NOT_FOUND') {
         res.status(404).json({ error: { code: 'NOT_FOUND', message: `Restock order ${restockOrderId} does not exist` } });
         return;
       }
+      if (result.outcome === 'ALREADY_DISPATCHED') {
+        res.status(409).json({ error: { code: 'CONFLICT', message: `Restock order ${restockOrderId} is already fully dispatched` } });
+        return;
+      }
 
-      res.json(toRestockOrderResource(order));
+      res.json(toRestockOrderResource(result.order));
     } catch (error) {
       next(error);
     }
