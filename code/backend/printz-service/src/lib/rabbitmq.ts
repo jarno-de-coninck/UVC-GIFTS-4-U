@@ -8,8 +8,13 @@
  * @module lib/rabbitmq
  */
 import { RabbitMQConnection } from './RabbitMQConnection.js';
+import { declareTopology } from '../messaging/topology.js';
 
-/** Shared connection to the broker in `RABBITMQ_URL`. */
+/**
+ * Shared connection to the broker in `RABBITMQ_URL`. Declares PRINTZ's exchange
+ * and queues on every (re)connect, because RabbitMQ may have restarted without them.
+ */
 export const rabbitMQConnection = new RabbitMQConnection(
   process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672',
+  { onConnect: declareTopology },
 );
