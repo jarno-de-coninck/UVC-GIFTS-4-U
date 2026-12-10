@@ -12,6 +12,14 @@
   /** "Extra restock sent for …" after a request, shown under the button */
   let status = $state('');
 
+  /**
+   * How full the stock bar is, in percent, as in the prototype: the reorder point is the middle,
+   * so the bar is full at twice the reorder point. A reorder point of 0 never runs low, so its bar is full.
+   */
+  function barWidth({ current_stock, reorder_point }: StockItem): number {
+    return reorder_point === 0 ? 100 : Math.min(100, (current_stock / (reorder_point * 2)) * 100);
+  }
+
   /** Opens the restock form, with the first SKU chosen and a quantity of 1. */
   function openForm() {
     sku = stock[0].sku;
@@ -25,14 +33,19 @@
 <section class="border-2 border-ink bg-white p-4 shadow-[4px_4px_0_var(--color-ink)]">
   <h2 class="mb-2 font-display text-[19px] leading-tight">Warehouse stock</h2>
   {#each stock as item (item.sku)}
-    <div class="mb-2.5 flex items-start justify-between gap-3">
-      <div>
-        <div>{item.product_name}</div>
-        <div class="text-sm opacity-70">{item.sku}</div>
+    <div class="mb-2.5">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <div>{item.product_name}</div>
+          <div class="text-sm opacity-70">{item.sku}</div>
+        </div>
+        <span class="text-sm opacity-70">{item.current_stock} / {item.reorder_point}</span>
       </div>
-      <div class="text-right text-sm">
-        <div>{item.current_stock}</div>
-        <div class="opacity-70">Reorder at {item.reorder_point}</div>
+      <!-- Hidden from screen readers: the numbers above say the same -->
+      <div class="relative mt-1 h-3.5 border-2 border-ink bg-page" aria-hidden="true">
+        <div class="h-full bg-blue" style:width="{barWidth(item)}%"></div>
+        <!-- The reorder point, in the middle of the bar -->
+        <div class="absolute -top-1 -bottom-1 left-1/2 w-[3px] bg-ink"></div>
       </div>
     </div>
   {:else}
