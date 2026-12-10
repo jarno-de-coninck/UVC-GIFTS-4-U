@@ -210,7 +210,7 @@ describe('restock.delayed', () => {
     expect(await savedRestock()).toMatchObject({ expectedDeliveryDate: new Date('2026-12-24T12:00:00Z') });
   });
 
-  it('AC3: keeps the revised date when the confirmation arrives after the delay', async () => {
+  it('AC3: keeps the revised date, but still confirms, when the confirmation arrives after the delay', async () => {
     await handleEvent(restockOrdered());
     await handleEvent(restockDelayed());
 
@@ -218,6 +218,7 @@ describe('restock.delayed', () => {
     await handleEvent(restockConfirmed());
 
     expect(await savedRestock()).toMatchObject({
+      status: 'CONFIRMED',
       expectedDeliveryDate: new Date('2026-12-17T12:00:00Z'),
       delayReason: 'Test: DISPATCH_DELAY',
     });

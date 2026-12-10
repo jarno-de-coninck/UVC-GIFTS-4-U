@@ -33,7 +33,8 @@ export async function handleRestockOrdered(event: EventEnvelope): Promise<void> 
 /**
  * Saves that Hong Kong Novelty Goods confirmed a restock order: status CONFIRMED and the expected delivery date.
  *
- * - A confirmation older than the saved state changes nothing, so a late one never moves a restock in transit back.
+ * - A confirmation older than the saved state keeps the saved date, so a late one never undoes a delay or moves a restock in transit back.
+ *   A restock order that is still ORDERED does become CONFIRMED.
  * - A confirmation that arrives before restock.ordered saves the restock order itself: it has every field for it.
  *
  * @param event - The received restock.confirmed event.
@@ -52,6 +53,14 @@ export async function handleRestockConfirmed(event: EventEnvelope): Promise<void
       data: confirmation,
     });
     if (count > 0) return;
+
+    // A newer delay was handled first: its date stays, but the restock order is still confirmed.
+    // Only from ORDERED, so a late confirmation never moves a restock in transit back
+    const { count: confirmedLate } = await tx.restockOrder.updateMany({
+      where: { restockOrderId: restock_order_id, status: 'ORDERED' },
+      data: { status: 'CONFIRMED' },
+    });
+    if (confirmedLate > 0) return;
 
     // Not updated: the restock order has a newer state (kept by the empty update), or restock.ordered has not arrived yet
     await tx.restockOrder.upsert({
