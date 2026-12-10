@@ -1,5 +1,5 @@
 /**
- * Tests for {@link RestockOrderConsumer} (US-HK-01 AC1 + AC2 + AC3, US-HK-02 AC1 + AC2, US-HK-06 AC2).
+ * Tests for {@link RestockOrderConsumer} (US-HK-01 AC1 + AC2 + AC3, US-HK-02 AC1 + AC2, US-HK-06 AC2, US-HK-11 AC2).
  *
  * Uses a real, migrated SQLite test database, so the tests prove the order
  * really ends up in the HK database.
@@ -11,8 +11,10 @@ import { createTestDatabase } from '../helpers/testDatabase.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { RestockOrderConsumer } from '../../src/consumers/RestockOrderConsumer.js';
 import { subscribe } from '../../src/lib/live.js';
+import { consume } from '../../src/messaging/consume.js';
 import { RestockConfirmedEvent } from '../../src/messaging/schemas.js';
 import { fakeConnection } from '../helpers/connection.js';
+import { fakeChannel, message } from '../helpers/fakeChannel.js';
 import { restockOrdered as validRestockOrdered } from '../messaging/fixtures.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -217,5 +219,56 @@ describe('RestockOrderConsumer with an invalid restock order', () => {
     await expect(consumer.handle('hello')).resolves.toBeUndefined();
 
     expect(String(errorLog.mock.calls[0]?.[0])).toContain('event_id unknown, restock_order_id unknown');
+  });
+});
+
+describe('RestockOrderConsumer behind the queue (US-HK-11 AC2)', () => {
+  const ORDER_ID = 'b7d2c1e4-3a5f-4c6d-9e8f-1a2b3c4d5e6f';
+  const body = () => JSON.stringify(restockOrdered(ORDER_ID));
+  let fake: ReturnType<typeof fakeChannel>;
+
+  beforeEach(async () => {
+    fake = fakeChannel();
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    // No wait before a requeue: the test delivers the redelivery itself
+    await consume(fake.connection, 'hk-export.restock-orders', (message) => consumer.handle(message), 0);
+  });
+
+  it('saves the order and its confirmation exactly once when saving fails once and the redelivery succeeds', async () => {
+    // The database is briefly unavailable before the commit
+    jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(new Error('database is locked'));
+
+    const first = message(body());
+    await fake.deliver(first);
+    const redelivery = message(body(), true);
+    await fake.deliver(redelivery);
+
+    expect(fake.channel.nack).toHaveBeenCalledWith(first, false, true);
+    expect(fake.channel.ack).toHaveBeenCalledWith(redelivery);
+    expect(await prisma.supplierRestockOrder.count()).toBe(1);
+    expect(await prisma.outboxEvent.count()).toBe(1);
+  });
+
+  it('ignores a redelivered order that was already saved before a crash', async () => {
+    await fake.deliver(message(body()));
+
+    // HK crashed after the commit but before the ack, so RabbitMQ delivers it again
+    const redelivery = message(body(), true);
+    await fake.deliver(redelivery);
+
+    expect(fake.channel.ack).toHaveBeenCalledWith(redelivery);
+    expect(await prisma.supplierRestockOrder.count()).toBe(1);
+    expect(await prisma.outboxEvent.count()).toBe(1);
+  });
+
+  it('still acks and drops an invalid order instead of requeueing it', async () => {
+    const event = restockOrdered(ORDER_ID);
+    const invalid = message(JSON.stringify({ ...event, data: { ...event.data, quantity_ordered: 0 } }));
+
+    await fake.deliver(invalid);
+
+    expect(fake.channel.ack).toHaveBeenCalledWith(invalid);
+    expect(fake.channel.nack).not.toHaveBeenCalled();
+    expect(await prisma.supplierRestockOrder.count()).toBe(0);
   });
 });
