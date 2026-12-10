@@ -76,4 +76,6 @@ export type StockItem = {
   product_name: string;
   /** What is left to sell */
   current_stock: number;
+  /** Below it, the Warehouse orders new stock */
+  reorder_point: number;
 };

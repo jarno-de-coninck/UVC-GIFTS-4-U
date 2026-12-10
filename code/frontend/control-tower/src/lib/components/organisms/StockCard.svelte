@@ -30,7 +30,10 @@
         <div>{item.product_name}</div>
         <div class="text-sm opacity-70">{item.sku}</div>
       </div>
-      <span class="text-sm opacity-70">{item.current_stock}</span>
+      <div class="text-right text-sm">
+        <div>{item.current_stock}</div>
+        <div class="opacity-70">Reorder at {item.reorder_point}</div>
+      </div>
     </div>
   {:else}
     <p class="text-sm opacity-70">No stock levels received yet</p>
