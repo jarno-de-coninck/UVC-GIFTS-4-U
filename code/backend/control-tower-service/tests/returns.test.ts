@@ -27,6 +27,15 @@ const returnRequested = {
   reason: 'WRONG_PRINT',
 };
 
+/** The data of a return.resolved event as described in products/api-message-design.md: the webshop assessed the return above. */
+const returnResolved = {
+  return_id: RETURN_ID,
+  order_id: ORDER_ID,
+  order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e',
+  resolution: 'REPRINT',
+  requires_physical_return: false,
+};
+
 beforeEach(async () => {
   await clearOrders(prisma);
   await handleEvent(envelope('order.received', orderReceived));
@@ -70,6 +79,35 @@ describe('US-CT-11 register return events', () => {
     expect(await prisma.orderReturn.findMany()).toEqual([
       expect.objectContaining({ returnId: RETURN_ID, step: 'ASSESSED', reason: 'WRONG_PRINT' }),
     ]);
+  });
+
+  it('AC2: return.resolved changes the step of the return to ASSESSED', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'ASSESSED', reason: 'WRONG_PRINT' });
+  });
+
+  it('a late return.resolved does not move a received return back', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+    // AC3 moves the step to RECEIVED; until then the test sets it directly
+    await prisma.orderReturn.update({ where: { returnId: RETURN_ID }, data: { step: 'RECEIVED' } });
+
+    await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'RECEIVED' });
+  });
+
+  it('a return.resolved for an unknown return saves nothing, logs a warning and still logs the event', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
+
+    expect(await prisma.orderReturn.count()).toBe(0);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(RETURN_ID));
+    expect(await prisma.orderEvent.count({ where: { eventType: 'return.resolved' } })).toBe(1);
+    warn.mockRestore();
   });
 
   it('a return for an unknown order saves no return, logs a warning and still logs the event', async () => {
