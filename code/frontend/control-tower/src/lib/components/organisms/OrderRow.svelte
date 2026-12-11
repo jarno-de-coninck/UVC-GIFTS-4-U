@@ -12,8 +12,12 @@
 
   // The newest open delay decides the revised date and its reason: open exceptions come oldest first
   const delay = $derived(order.open_exceptions.findLast((exception) => exception.revised_delivery_date));
-  // An order that waits for stock can't make the standard delivery time of 6 days (US-CT-19)
-  const outOfStock = $derived(order.open_exceptions.some((exception) => exception.exception_type === 'OUT_OF_STOCK'));
+  // An order that waits for stock can't make the standard delivery time of 6 days (US-CT-19).
+  // Once its stock is reserved it no longer waits, even while the issue is still open
+  const outOfStock = $derived(
+    order.current_status === 'ORDER_RECEIVED' &&
+      order.open_exceptions.some((exception) => exception.exception_type === 'OUT_OF_STOCK')
+  );
 </script>
 
 <tr>
