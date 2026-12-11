@@ -21,11 +21,13 @@
       <h2 class="text-lg">{product.name}</h2>
       <span class="font-semibold tabular-nums">{formatPrice(product.unit_price)}</span>
     </div>
-    <a
-      href={resolve('/products/[sku]', { sku: product.sku })}
-      class="mt-auto inline-block border-2 border-ink bg-yellow px-4 py-2 text-center font-semibold shadow-[3px_3px_0_var(--color-ink)]"
-    >
-      View<span class="sr-only"> {product.name}</span>
-    </a>
+      <a
+    href={resolve('/products/[sku]', { sku: product.sku })}
+    class="mt-auto inline-block border-2 border-ink bg-yellow px-4 py-2 text-center font-semibold shadow-[3px_3px_0_var(--color-ink)]"
+   aria-label={`View ${product.name}`}
+  >
+   View<span class="sr-only"> {product.name}</span>
+   View
+  </a>
   </div>
 </article>
