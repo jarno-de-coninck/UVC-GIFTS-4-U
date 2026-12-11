@@ -16,8 +16,13 @@
    * localStorage is there, because the page only runs in the browser (ssr = false).
    */
   function savedStatus(): OrderStatus | '' {
-    const saved = localStorage.getItem(FILTER_KEY) ?? '';
-    return Object.hasOwn(STATUS, saved) && saved !== 'DELIVERED' ? (saved as OrderStatus) : '';
+    try {
+      const saved = localStorage.getItem(FILTER_KEY) ?? '';
+      return Object.hasOwn(STATUS, saved) && saved !== 'DELIVERED' ? (saved as OrderStatus) : '';
+    } catch {
+      // The browser blocks storage (e.g. "Block all cookies"): start with all statuses instead of breaking the page
+      return '';
+    }
   }
 
   let orders: TrackedOrder[] = $state([]);
@@ -41,7 +46,11 @@
   /** Shows the orders of another status: the API filters, so every page of orders is searched. */
   function selectStatus(value: OrderStatus | '') {
     status = value;
-    localStorage.setItem(FILTER_KEY, value);
+    try {
+      localStorage.setItem(FILTER_KEY, value);
+    } catch {
+      // The browser blocks storage: the filter still works, it just isn't remembered after a reload
+    }
     // The orders of the old status don't match the new filter, so a failed load must not leave them on screen
     orders = [];
     load();

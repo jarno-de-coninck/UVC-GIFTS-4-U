@@ -6,7 +6,7 @@
  * @module tests/routes/page
  */
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
 import { fetchOrders, fetchStock } from '../../src/lib/api.js';
 import { order, stockItem } from '../helpers/testData.js';
@@ -217,6 +217,27 @@ describe('overview page', () => {
 
     await selectStatus('');
     expect(localStorage.getItem(FILTER_KEY)).toBe('');
+  });
+
+  it('still shows and filters the orders when the browser blocks storage', async () => {
+    const blocked = () => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    };
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+    // Also when the test fails, so the tests after it get a working localStorage
+    onTestFinished(() => {
+      getItem.mockRestore();
+      setItem.mockRestore();
+    });
+    vi.mocked(fetchOrders).mockResolvedValueOnce([printing, inTransit]).mockResolvedValueOnce([inTransit]);
+    render(Page);
+    await screen.findByText('G4U-1');
+
+    await selectStatus('IN_TRANSIT');
+
+    expect(await screen.findByText('G4U-2')).toBeInTheDocument();
+    expect(screen.queryByText('G4U-1')).not.toBeInTheDocument();
   });
 
   it('opens with all statuses when the saved filter is no status of the overview', async () => {
