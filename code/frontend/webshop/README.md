@@ -2,7 +2,7 @@
 
 The webshop frontend for GIFTS-4-U, where customers browse the six products. It is a SvelteKit (Svelte 5, TypeScript) single-page app that follows the prototype style, styled with Tailwind CSS v4 like the other frontends. It only talks to `webshop-service` through the API gateway (`/api/webshop`); the gateway route is added with US-WS-04, until then set `VITE_WEBSHOP_API_URL=http://localhost:4002` to reach the service directly.
 
-For now it has the product overview. Stock and delivery times follow with US-WS-02. The cart, checkout and personalisation follow in other epics. The image of a product is a Material icon on a coloured tile until there are product photos.
+For now it has the product overview, with a category filter. Stock and delivery times follow with US-WS-02. The cart, checkout and personalisation follow in other epics. The image of a product is a Material icon on a coloured tile until there are product photos.
 
 ## Quick Start
 
@@ -32,7 +32,7 @@ cp .env.example .env
 
 | Route | What |
 | --- | --- |
-| `/` | All gifts: a card per product with its image, name and price (US-WS-01) |
+| `/` | All gifts: a card per product with its image, name and price, and a category filter (US-WS-01) |
 
 ## Structure (Atomic Design)
 
@@ -44,10 +44,12 @@ src/
 │   ├── api/webshopApi.ts   # fetchProducts() and getWebshopApiBase(): the webshop API through the gateway
 │   ├── assets/favicon.svg
 │   ├── components/
+│   │   ├── molecules/CategoryFilter.svelte   # The buttons to filter the products by category
 │   │   ├── molecules/PageHeader.svelte       # Page title with an optional subtitle
 │   │   ├── molecules/ProductCard.svelte      # One product in the overview
 │   │   ├── organisms/AppHeader.svelte        # GIFTS 4 U logo and the navigation
 │   │   └── organisms/ProductGrid.svelte      # The cards of all products
+│   ├── productCategories.ts # The category of each SKU and the filter on it (US-WS-01 AC2)
 │   ├── productVisuals.ts   # The icon and colour tile of each SKU, until there are product photos
 │   ├── types/product.ts    # The Product type of the API and the formatting of the price
 │   └── index.ts            # Exports of src/lib, imported as #lib

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, fireEvent } from '@testing-library/svelte';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
 import { catalogue, jsonResponse } from '../fixtures.js';
@@ -22,6 +22,22 @@ describe('products page', () => {
     expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/api/webshop/products', {
       headers: { Accept: 'application/json' }
     });
+  });
+
+  it('shows only the products of the category that is chosen, and all of them again for All (WS-FR001)', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(listOf(catalogue));
+    render(Page);
+    await screen.findByRole('heading', { name: 'Photo mug' });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Home & living' }));
+
+    expect(screen.getAllByRole('article')).toHaveLength(3);
+    expect(screen.getByRole('heading', { name: 'Cushion' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Photo mug' })).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'All' }));
+
+    expect(screen.getAllByRole('article')).toHaveLength(6);
   });
 
   it('shows a loading message until the products are there', () => {
