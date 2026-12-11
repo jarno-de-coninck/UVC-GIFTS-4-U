@@ -99,3 +99,16 @@ export type StockItem = {
   /** True when current_stock is below reorder_point */
   is_stock_risk: boolean;
 };
+
+/** The RestockOverview resource of the Control Tower API: a restock order of the Warehouse at Hong Kong Novelty Goods. */
+export type RestockOverview = {
+  restock_order_id: string;
+  sku: string;
+  quantity_ordered: number;
+  status: 'ORDERED' | 'CONFIRMED' | 'IN_TRANSIT' | 'DELIVERED';
+  /** The revised date after a delay; null until Hong Kong Novelty Goods confirms */
+  expected_delivery_date: string | null;
+  /** Why the expected delivery date moved; null while the restock order has no delay */
+  delay_reason: string | null;
+  last_updated_at: string;
+};

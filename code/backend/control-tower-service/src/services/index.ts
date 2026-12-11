@@ -8,6 +8,7 @@ import { StockService } from './StockService.js';
 import { EventService } from './EventService.js';
 import { ActionService } from './ActionService.js';
 import { TrendService } from './TrendService.js';
+import { RestockService } from './RestockService.js';
 
 /** Shared order service. */
 export const orderService = new OrderService();
@@ -23,3 +24,6 @@ export const actionService = new ActionService();
 
 /** Shared trends service. */
 export const trendService = new TrendService();
+
+/** Shared restock order service. */
+export const restockService = new RestockService();

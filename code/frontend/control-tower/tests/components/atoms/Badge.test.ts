@@ -38,4 +38,18 @@ describe('Badge', () => {
 
     expect(screen.getByText('B2B').parentElement).not.toHaveClass('bg-yellow');
   });
+
+  it('stays on one line by default, so a status in a table cell never breaks', () => {
+    render(Badge, { props: { label: 'In transit' } });
+
+    expect(screen.getByText('In transit').parentElement).toHaveClass('whitespace-nowrap');
+  });
+
+  it('may wrap with wrap, so a long reason of a partner stays inside a narrow card', () => {
+    render(Badge, { props: { label: 'Container held for inspection at Port of Rotterdam', wrap: true } });
+
+    const badge = screen.getByText('Container held for inspection at Port of Rotterdam').parentElement;
+    expect(badge).toHaveClass('whitespace-normal');
+    expect(badge).not.toHaveClass('whitespace-nowrap');
+  });
 });
