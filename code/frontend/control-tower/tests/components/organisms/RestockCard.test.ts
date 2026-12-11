@@ -34,7 +34,7 @@ describe('RestockCard', () => {
     }
   });
 
-  it('AC3: shows the reason of a delay instead of the status, with the new expected delivery date', () => {
+  it('AC3: shows the reason of a delay next to the status, with the new expected delivery date', () => {
     const restocks = [
       restockOverview({ status: 'IN_TRANSIT', delay_reason: 'Stuck in customs', expected_delivery_date: '2026-12-17T12:00:00.000Z' })
     ];
@@ -43,7 +43,16 @@ describe('RestockCard', () => {
 
     expect(screen.getByText('Stuck in customs')).toBeInTheDocument();
     expect(screen.getByText('New expected delivery 17 Dec')).toBeInTheDocument();
-    expect(screen.queryByText('In transit')).not.toBeInTheDocument();
+    // The delay is never cleared, so the status must stay visible to show the restock order is on its way
+    expect(screen.getByText('In transit')).toBeInTheDocument();
+  });
+
+  it('lets a long delay reason wrap, so it stays inside the card', () => {
+    const reason = 'Container held for inspection at Port of Rotterdam';
+
+    render(RestockCard, { props: { restocks: [restockOverview({ delay_reason: reason })], stock: [] } });
+
+    expect(screen.getByText(reason).parentElement).toHaveClass('whitespace-normal');
   });
 
   it('says there is no expected delivery yet for a restock order Hong Kong has not confirmed', () => {

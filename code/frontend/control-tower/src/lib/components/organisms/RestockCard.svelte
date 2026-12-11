@@ -31,12 +31,14 @@
     <div class="mb-3">
       <div>{productName(restock.sku)} ×{restock.quantity_ordered}</div>
       <div class="text-sm opacity-70">{restock.sku}</div>
-      <!-- A delay is the problem to see, so it replaces the status, as in the prototype -->
-      {#if restock.delay_reason}
-        <Badge label={restock.delay_reason} icon="assignment_late" tone="exception" />
-      {:else}
+      <!-- The status always, so a delayed restock order still shows when it is on its way; the delay next to it.
+           A delay reason is free text of the partner, so it may wrap instead of running out of the sidebar -->
+      <div class="flex flex-wrap gap-1">
         <Badge label={STATUS[restock.status].label} icon={STATUS[restock.status].icon} />
-      {/if}
+        {#if restock.delay_reason}
+          <Badge label={restock.delay_reason} icon="assignment_late" tone="exception" wrap />
+        {/if}
+      </div>
       <div class="text-sm opacity-70">{expectedDelivery(restock)}</div>
     </div>
   {:else}
