@@ -4,6 +4,7 @@
  * @module services/ProductService
  */
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { NotFoundError } from '../lib/errors.js';
 import type { PaginationParams } from '../lib/pagination.js';
 import type { Product, ProductList } from '../types/index.js';
 
@@ -45,5 +46,18 @@ export class ProductService {
     ]);
 
     return { data: rows.map(toProduct), page, page_size: pageSize, total };
+  }
+
+  /**
+   * One product.
+   *
+   * @param sku - The SKU of the product, for example `MUG-001`.
+   * @throws {NotFoundError} When the catalogue has no product with this SKU.
+   */
+  async getProduct(sku: string): Promise<Product> {
+    const row = await this.db.product.findUnique({ where: { sku } });
+    if (!row) throw new NotFoundError(`Product '${sku}' not found.`);
+
+    return toProduct(row);
   }
 }

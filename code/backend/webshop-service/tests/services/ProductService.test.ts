@@ -39,4 +39,24 @@ describe('ProductService', () => {
       expect(result).toMatchObject({ page: 2, page_size: 4, total: 6 });
     });
   });
+
+  describe('getProduct', () => {
+    it('returns one product', async () => {
+      const product = await service.getProduct('TSH-001');
+
+      expect(product).toEqual({
+        sku: 'TSH-001',
+        name: 'Custom T-shirt',
+        description: expect.any(String),
+        unit_price: 24.95,
+      });
+    });
+
+    it('throws NotFoundError for a SKU that is not in the catalogue', async () => {
+      await expect(service.getProduct('NOPE-999')).rejects.toMatchObject({
+        name: 'NotFoundError',
+        message: "Product 'NOPE-999' not found.",
+      });
+    });
+  });
 });
