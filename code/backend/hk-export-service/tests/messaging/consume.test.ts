@@ -1,46 +1,34 @@
 /**
- * Unit tests for {@link consume}.
+ * Unit tests for {@link consume} (US-HK-11 AC2).
  *
- * A mocked channel captures the consume callback, so the tests can deliver
+ * A fake channel captures the consume callback, so the tests can deliver
  * messages themselves without RabbitMQ.
  *
  * @module tests/messaging/consume
  */
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
-import type { ChannelModel, ConsumeMessage } from 'amqplib';
 import { consume, type MessageHandler } from '../../src/messaging/consume.js';
+import { fakeChannel, message } from '../helpers/fakeChannel.js';
 
-type OnMessage = (msg: ConsumeMessage | null) => Promise<void>;
+let fake: ReturnType<typeof fakeChannel>;
 
-let channel: {
-  prefetch: jest.Mock<() => Promise<void>>;
-  consume: jest.Mock<(queue: string, onMessage: OnMessage) => Promise<void>>;
-  ack: jest.Mock<(msg: ConsumeMessage) => void>;
-  nack: jest.Mock<(msg: ConsumeMessage, allUpTo?: boolean, requeue?: boolean) => void>;
-};
-let deliver: OnMessage;
+/** Starts consuming on the fake channel, without the wait before a requeue unless a test asks for it. */
+const startConsuming = (handler: MessageHandler, retryDelayMs = 0) =>
+  consume(fake.connection, 'hk-export.restock-orders', handler, retryDelayMs);
 
-const message = (body: string) => ({ content: Buffer.from(body) }) as ConsumeMessage;
-
-/** Starts consuming on the mocked channel and keeps the callback in `deliver`. */
-const startConsuming = async (handler: MessageHandler) => {
-  const connection = { createChannel: async () => channel } as unknown as ChannelModel;
-  await consume(connection, 'hk-export.restock-orders', handler);
-  deliver = channel.consume.mock.calls[0]![1];
+/** A handler that fails like a database that is briefly unavailable. */
+const failingHandler: MessageHandler = async () => {
+  throw new Error('database error');
 };
 
 beforeEach(() => {
-  channel = {
-    prefetch: jest.fn(async () => {}),
-    consume: jest.fn(async () => {}),
-    ack: jest.fn(),
-    nack: jest.fn(),
-  };
+  fake = fakeChannel();
   jest.spyOn(console, 'log').mockImplementation(() => {});
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 afterEach(() => {
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
@@ -48,15 +36,15 @@ describe('consume', () => {
   it('consumes the given queue one message at a time', async () => {
     await startConsuming(async () => {});
 
-    expect(channel.consume).toHaveBeenCalledWith('hk-export.restock-orders', expect.any(Function));
-    expect(channel.prefetch).toHaveBeenCalledWith(1);
+    expect(fake.channel.consume).toHaveBeenCalledWith('hk-export.restock-orders', expect.any(Function));
+    expect(fake.channel.prefetch).toHaveBeenCalledWith(1);
   });
 
   it('passes the parsed JSON body to the handler', async () => {
     const handler = jest.fn<MessageHandler>(async () => {});
     await startConsuming(handler);
 
-    await deliver(message('{"event_type":"restock.ordered"}'));
+    await fake.deliver(message('{"event_type":"restock.ordered"}'));
 
     expect(handler).toHaveBeenCalledWith({ event_type: 'restock.ordered' });
   });
@@ -66,44 +54,84 @@ describe('consume', () => {
     await startConsuming(() => new Promise<void>((resolve) => (finishHandler = resolve)));
     const msg = message('{}');
 
-    const delivery = deliver(msg);
-    expect(channel.ack).not.toHaveBeenCalled();
+    const delivery = fake.deliver(msg);
+    expect(fake.channel.ack).not.toHaveBeenCalled();
 
     finishHandler();
     await delivery;
-    expect(channel.ack).toHaveBeenCalledWith(msg);
+    expect(fake.channel.ack).toHaveBeenCalledWith(msg);
   });
 
-  it('drops a message without requeueing when the handler fails', async () => {
-    await startConsuming(async () => {
-      throw new Error('database error');
-    });
+  it('requeues a message once when the handler fails', async () => {
+    await startConsuming(failingHandler);
     const msg = message('{}');
 
-    await deliver(msg);
+    await fake.deliver(msg);
 
-    expect(channel.ack).not.toHaveBeenCalled();
-    expect(channel.nack).toHaveBeenCalledWith(msg, false, false);
+    expect(fake.channel.ack).not.toHaveBeenCalled();
+    expect(fake.channel.nack).toHaveBeenCalledWith(msg, false, true);
   });
 
-  it('drops a message that is not JSON without calling the handler', async () => {
+  it('waits 2 seconds by default before requeueing, so a short problem has time to pass', async () => {
+    jest.useFakeTimers();
+    await consume(fake.connection, 'hk-export.restock-orders', failingHandler);
+    const msg = message('{}');
+
+    const delivery = fake.deliver(msg);
+    await jest.advanceTimersByTimeAsync(1999);
+    expect(fake.channel.nack).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(1);
+    await delivery;
+    expect(fake.channel.nack).toHaveBeenCalledWith(msg, false, true);
+  });
+
+  it('does not crash when the channel closed while the message waited', async () => {
+    fake.channel.nack.mockImplementation(() => {
+      throw new Error('Channel closed');
+    });
+    await startConsuming(failingHandler);
+
+    await expect(fake.deliver(message('{}'))).resolves.toBeUndefined();
+  });
+
+  it('drops a message without requeueing when the handler fails again on its redelivery', async () => {
+    await startConsuming(failingHandler);
+    const msg = message('{}', true);
+
+    await fake.deliver(msg);
+
+    expect(fake.channel.ack).not.toHaveBeenCalled();
+    expect(fake.channel.nack).toHaveBeenCalledWith(msg, false, false);
+  });
+
+  it('acks a redelivered message that the handler handles', async () => {
+    await startConsuming(async () => {});
+    const msg = message('{}', true);
+
+    await fake.deliver(msg);
+
+    expect(fake.channel.ack).toHaveBeenCalledWith(msg);
+  });
+
+  it('drops a message that is not JSON without calling the handler or requeueing it', async () => {
     const handler = jest.fn<MessageHandler>(async () => {});
     await startConsuming(handler);
     const msg = message('not json');
 
-    await deliver(msg);
+    await fake.deliver(msg);
 
     expect(handler).not.toHaveBeenCalled();
-    expect(channel.nack).toHaveBeenCalledWith(msg, false, false);
+    expect(fake.channel.nack).toHaveBeenCalledWith(msg, false, false);
   });
 
   it('ignores the null message RabbitMQ sends when the consumer is cancelled', async () => {
     const handler = jest.fn<MessageHandler>(async () => {});
     await startConsuming(handler);
 
-    await deliver(null);
+    await fake.deliver(null);
 
     expect(handler).not.toHaveBeenCalled();
-    expect(channel.ack).not.toHaveBeenCalled();
+    expect(fake.channel.ack).not.toHaveBeenCalled();
   });
 });

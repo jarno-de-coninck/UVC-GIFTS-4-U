@@ -1,5 +1,5 @@
 /**
- * Tests for {@link dispatchRestockOrder} (US-HK-04 and US-HK-05).
+ * Tests for {@link dispatchRestockOrder} (US-HK-04, US-HK-05 and US-HK-06 AC2).
  *
  * Uses a real, migrated SQLite test database, so the tests prove what ends
  * up in the restock order and in the outbox.
@@ -8,7 +8,9 @@
  */
 import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
 import { createTestDatabase } from '../helpers/testDatabase.js';
+import { fakeConnection } from '../helpers/connection.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { subscribe } from '../../src/lib/live.js';
 import { dispatchRestockOrder } from '../../src/restock/dispatchRestockOrder.js';
 import { RestockDispatchedEvent, TransportRequestedEvent } from '../../src/messaging/schemas.js';
 import { parcelFor } from '../../src/restock/skuDimensions.js';
@@ -178,6 +180,27 @@ describe('dispatchRestockOrder', () => {
     });
   });
 
+  describe('more than is still open (US-HK-05 AC4)', () => {
+    it('refuses more than ordered and writes nothing', async () => {
+      await expect(dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 51)).resolves.toEqual({ outcome: 'TOO_MANY', open: 50 });
+
+      const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
+      expect(order).toMatchObject({ status: 'CONFIRMED', quantityDispatched: 0, dispatchedAt: null });
+      expect(await prisma.outboxEvent.count()).toBe(0);
+    });
+
+    it('refuses more than the rest after a partial delivery and leaves the order and outbox unchanged', async () => {
+      await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20);
+      const orderBefore = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
+      const outboxBefore = await prisma.outboxEvent.findMany();
+
+      await expect(dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 31)).resolves.toEqual({ outcome: 'TOO_MANY', open: 30 });
+
+      expect(await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } })).toEqual(orderBefore);
+      expect(await prisma.outboxEvent.findMany()).toEqual(outboxBefore);
+    });
+  });
+
   it('refuses an order that is already fully dispatched and leaves the order and outbox unchanged (US-HK-04 AC3)', async () => {
     const first = await dispatchAndRead();
     const outboxBefore = await prisma.outboxEvent.findMany();
@@ -187,5 +210,27 @@ describe('dispatchRestockOrder', () => {
     const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
     expect(order).toEqual(first);
     expect(await prisma.outboxEvent.findMany()).toEqual(outboxBefore);
+  });
+
+  describe('live updates (US-HK-06 AC2)', () => {
+    it('tells every open table that the status changed', async () => {
+      const table = fakeConnection();
+      subscribe(table.res);
+
+      await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20);
+
+      expect(table.write).toHaveBeenCalledWith('data: restock-orders-changed\n\n');
+      table.close();
+    });
+
+    it('tells the tables nothing when the dispatch is refused', async () => {
+      const table = fakeConnection();
+      subscribe(table.res);
+
+      await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 51);
+
+      expect(table.write).not.toHaveBeenCalled();
+      table.close();
+    });
   });
 });

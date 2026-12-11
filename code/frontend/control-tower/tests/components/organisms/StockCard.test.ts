@@ -8,10 +8,10 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import StockCard from '../../../src/lib/components/organisms/StockCard.svelte';
-import { requestAction } from '../../../src/lib/api.js';
-import { stockItem } from '../../helpers/testData.js';
+import { fetchAffectedOrders, requestAction } from '../../../src/lib/api.js';
+import { order, stockItem } from '../../helpers/testData.js';
 
-vi.mock('../../../src/lib/api.js', () => ({ requestAction: vi.fn() }));
+vi.mock('../../../src/lib/api.js', () => ({ requestAction: vi.fn(), fetchAffectedOrders: vi.fn() }));
 
 /** Tests for US-CT-22: the overview shows the stock per SKU. */
 describe('StockCard', () => {
@@ -47,6 +47,115 @@ describe('StockCard', () => {
     render(StockCard, { props: { stock: [] } });
 
     expect(screen.getByText('No stock levels received yet')).toBeInTheDocument();
+  });
+});
+
+/** The row of an SKU on the stock card, and the coloured part of its stock bar. */
+const rowOf = (sku: string) => {
+  const row = screen.getByText(sku).closest('.mb-2\\.5') as HTMLElement;
+  return { row, bar: row.querySelector('[aria-hidden="true"] > div') as HTMLElement };
+};
+
+/** Tests for US-CT-22 AC3: SKUs below their reorder point are marked as stock risk. */
+describe('StockCard stock risk', () => {
+  it('AC3: marks a stock risk with a "Stock risk" label, a warning icon and a magenta bar', () => {
+    render(StockCard, { props: { stock: [stockItem({ current_stock: 12, reorder_point: 20, is_stock_risk: true })] } });
+
+    const badge = screen.getByText('Stock risk').parentElement as HTMLElement;
+    expect(badge).toHaveTextContent('warning');
+    expect(badge).toHaveClass('bg-yellow');
+    expect(rowOf('MUG-WHT-330ML-001').bar).toHaveClass('bg-magenta');
+  });
+
+  it('AC3: shows no stock risk for an SKU at or above its reorder point', () => {
+    render(StockCard, { props: { stock: [stockItem({ current_stock: 20, reorder_point: 20, is_stock_risk: false })] } });
+
+    expect(screen.queryByText('Stock risk')).not.toBeInTheDocument();
+    expect(rowOf('MUG-WHT-330ML-001').bar).toHaveClass('bg-blue');
+  });
+
+  it('AC3: shows "Out of stock" as a problem, with an empty bar, instead of "Stock risk" at 0', () => {
+    render(StockCard, { props: { stock: [stockItem({ current_stock: 0, reorder_point: 30, is_stock_risk: true })] } });
+
+    expect(screen.queryByText('Stock risk')).not.toBeInTheDocument();
+    expect(screen.getByText('Out of stock').parentElement).toHaveClass('border-magenta');
+    const { row, bar } = rowOf('MUG-WHT-330ML-001');
+    expect(bar.style.width).toBe('0%');
+    expect(row).not.toHaveClass('opacity-50');
+  });
+
+  it('AC3: shows a negative stock level as "Out of stock" with an empty bar, not a full one', () => {
+    render(StockCard, { props: { stock: [stockItem({ current_stock: -3, reorder_point: 20, is_stock_risk: true })] } });
+
+    expect(screen.getByText('Out of stock')).toBeInTheDocument();
+    expect(screen.queryByText('Stock risk')).not.toBeInTheDocument();
+    expect(rowOf('MUG-WHT-330ML-001').bar.style.width).toBe('0%');
+  });
+
+  it('greys out an SKU without stock that the Warehouse does not restock (reorder point 0)', () => {
+    render(StockCard, { props: { stock: [stockItem({ current_stock: 0, reorder_point: 0, is_stock_risk: false })] } });
+
+    const { row, bar } = rowOf('MUG-WHT-330ML-001');
+    expect(row).toHaveClass('opacity-50');
+    // Still labelled, so the grey never relies on colour alone, but not as a problem
+    expect(screen.getByText('Out of stock').parentElement).not.toHaveClass('border-magenta');
+    expect(bar.style.width).toBe('0%');
+  });
+
+  it('does not grey out an SKU with a reorder point of 0 that still has stock', () => {
+    render(StockCard, { props: { stock: [stockItem({ current_stock: 5, reorder_point: 0, is_stock_risk: false })] } });
+
+    expect(rowOf('MUG-WHT-330ML-001').row).not.toHaveClass('opacity-50');
+    expect(screen.queryByText('Out of stock')).not.toBeInTheDocument();
+  });
+});
+
+/** Tests for US-CT-23 AC1: a short SKU on the stock card opens the orders that wait for it. */
+describe('StockCard affected orders', () => {
+  it('AC1: makes the SKU of a stock risk and of an out of stock SKU clickable, and not of a SKU with enough stock', () => {
+    const stock = [
+      stockItem({ sku: 'MUG-WHT-330ML-001', current_stock: 12, reorder_point: 20, is_stock_risk: true }),
+      stockItem({ sku: 'CAP-RED-OS-001', current_stock: 0, reorder_point: 0, is_stock_risk: false }),
+      stockItem({ sku: 'TSH-WHT-M-001', current_stock: 540, reorder_point: 150, is_stock_risk: false })
+    ];
+
+    render(StockCard, { props: { stock } });
+
+    expect(screen.getByRole('button', { name: 'MUG-WHT-330ML-001' })).toBeInTheDocument();
+    // Out of stock without restock: orders can still wait for it
+    expect(screen.getByRole('button', { name: 'CAP-RED-OS-001' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'TSH-WHT-M-001' })).not.toBeInTheDocument();
+  });
+
+  it('AC1: opens the affected orders of the clicked SKU, and closes them again', async () => {
+    vi.mocked(fetchAffectedOrders).mockResolvedValueOnce([order({ order_number: 'G4U-2026-000123' })]);
+    render(StockCard, { props: { stock: [stockItem({ current_stock: 12, reorder_point: 20, is_stock_risk: true })] } });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'MUG-WHT-330ML-001' }));
+
+    expect(fetchAffectedOrders).toHaveBeenCalledWith('MUG-WHT-330ML-001');
+    expect(await screen.findByText('G4U-2026-000123')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('gives the focus back to the SKU after the dialog closes, so a keyboard user continues there', async () => {
+    vi.mocked(fetchAffectedOrders).mockResolvedValueOnce([]);
+    render(StockCard, { props: { stock: [stockItem({ current_stock: 12, reorder_point: 20, is_stock_risk: true })] } });
+    const sku = screen.getByRole('button', { name: 'MUG-WHT-330ML-001' });
+
+    // fireEvent.click doesn't focus, as a real click or Enter does
+    sku.focus();
+    await fireEvent.click(sku);
+    await fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(sku).toHaveFocus();
+  });
+
+  it('tells a screen reader that the SKU opens a dialog', () => {
+    render(StockCard, { props: { stock: [stockItem({ current_stock: 12, reorder_point: 20, is_stock_risk: true })] } });
+
+    expect(screen.getByRole('button', { name: 'MUG-WHT-330ML-001' })).toHaveAttribute('aria-haspopup', 'dialog');
   });
 });
 

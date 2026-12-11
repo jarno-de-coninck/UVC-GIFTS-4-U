@@ -304,11 +304,20 @@ The stock itself can't be changed through the API. It only changes through messa
 | Method | Path | Description | Success | Priority |
 |---|---|---|---|---|
 | GET | `/restock-orders` | Incoming restock orders | 200 SupplierRestockOrder[] | Must Have |
+| GET | `/restock-orders/stream` | Live updates of the restock order table (Server-Sent Events) | 200 `text/event-stream` | Must Have |
 | GET | `/restock-orders/{restock_order_id}` | One restock order with its exceptions | 200 SupplierRestockOrder | Must Have |
 | POST | `/restock-orders/{restock_order_id}/dispatch` | Dispatch the order | 200 SupplierRestockOrder | Must Have |
 | POST | `/restock-orders/{restock_order_id}/scenarios/delay` | Simulate a delay | 202 SupplierRestockOrder | Must Have |
 
 New restock orders are confirmed automatically when they arrive, so there is no endpoint for that.
+
+`GET /restock-orders/stream` keeps the connection open and is not JSON. Every time a restock order is saved, dispatched or delayed, it sends one message that only says something changed:
+
+```text
+data: restock-orders-changed
+```
+
+The frontend then reloads `GET /restock-orders`. The message has no data, so a dropped connection loses nothing: the browser reconnects by itself (US-HK-06 AC2).
 
 ### Resources
 
@@ -360,7 +369,7 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 | GET | `/restock-orders` | Restock orders with delays | 200 RestockOverview[] | Must Have |
 | POST | `/actions` | Start an action at a partner | 202 PartnerAction | Must Have |
 | GET | `/actions` | Actions and their status | 200 PartnerAction[] | Must Have |
-| GET | `/trends` | Orders and stock per SKU per week | 200 StockTrend[] | Should Have |
+| GET | `/trends` | Orders and stock per SKU per week, from `from` to `to` (`YYYY-MM-DD`). By default the last 12 weeks, at most 104 weeks. Weeks start on Monday 00:00 Amsterdam time. Not paginated: returns `{ "data": [...] }` with every week of the period | 200 StockTrend[] | Should Have |
 | GET | `/kpis` | KPI overview | 200 Kpi[] | Could Have |
 | POST | `/customer-updates` | Send an update to the customers of several orders | 202 | Could Have |
 
@@ -375,7 +384,7 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 | StockItem | `STOCK_SNAPSHOT` | Adds `is_stock_risk` (true when `current_stock` is below `reorder_point`) |
 | RestockOverview | `RESTOCK_OVERVIEW` | |
 | PartnerAction | `PARTNER_ACTION` | |
-| StockTrend | `STOCK_TREND_WEEKLY` | |
+| StockTrend | `ORDER_EVENT` | Counted per week when requested, so it can't drift from the timeline: `week_start_date` (the Monday) and `order_count` (the `order.received` events of that week) |
 | Kpi | | `name` (`ON_TIME_PERCENTAGE`, `OPEN_EXCEPTIONS` or `AVERAGE_LEAD_TIME_DAYS`), `value` (decimal) and `status` (`OK`, `WARNING` for orange or `CRITICAL` for red) |
 
 **TrackedOrder**
@@ -464,3 +473,5 @@ New restock orders are confirmed automatically when they arrive, so there is no 
 | `POST /actions` | 400 | The `quantity` of a `REPRINT` is higher than the ordered quantity of the item |
 | `POST /actions` | 404 | Unknown order item (`REPRINT`), order (`REDELIVERY`) or SKU (`EXTRA_RESTOCK`) |
 | `POST /actions` | 409 | `REDELIVERY` for an order that is not `IN_TRANSIT`: not picked up yet, or already delivered |
+| `GET /trends` | 400 | `from` or `to` is not a date as `YYYY-MM-DD`, or `from` is after `to` (today when not given) |
+| `GET /trends` | 400 | The period is longer than 104 weeks |

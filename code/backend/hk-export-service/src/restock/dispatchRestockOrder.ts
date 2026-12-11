@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { notifyRestockOrdersChanged } from '../lib/live.js';
 import { RoutingKey } from '../messaging/topology.js';
 import type { RestockOrderWithExceptions } from './restockOrderResource.js';
 import { transportRequestedEvent } from './transportRequest.js';
@@ -13,6 +14,8 @@ import { transportRequestedEvent } from './transportRequest.js';
 export type DispatchResult =
   | { outcome: 'NOT_FOUND' }
   | { outcome: 'ALREADY_DISPATCHED' }
+  /** More than is still open; `open` is how many items may still be sent. */
+  | { outcome: 'TOO_MANY'; open: number }
   | { outcome: 'DISPATCHED'; order: RestockOrderWithExceptions };
 
 /**
@@ -30,13 +33,15 @@ export type DispatchResult =
  * `DISPATCHED`. The order keeps the total dispatched so far, while both
  * messages describe only this shipment.
  *
- * An order that is already fully `DISPATCHED` is refused and nothing is
- * written (US-HK-04 AC3).
+ * An order that is already fully `DISPATCHED` is refused, and so is a
+ * quantity higher than what is still open, so in total never more than
+ * ordered is sent (US-HK-04 AC3, US-HK-05 AC4). Nothing is written then.
+ * After a dispatch, every open table hears that the status changed (US-HK-06 AC2).
  *
  * @param db - Prisma client of the HK database.
  * @param restockOrderId - The restock order to dispatch.
- * @param quantityDispatched - How many items HK sends in this shipment.
- * @returns `DISPATCHED` with the order and its exceptions, `NOT_FOUND` or `ALREADY_DISPATCHED`.
+ * @param quantityDispatched - How many items HK sends in this shipment: a whole number of at least 1, checked by the caller.
+ * @returns `DISPATCHED` with the order and its exceptions, `NOT_FOUND`, `ALREADY_DISPATCHED` or `TOO_MANY`.
  * @throws When the SKU of the order is not in the fixed list; nothing is saved then.
  */
 export async function dispatchRestockOrder(
@@ -47,6 +52,9 @@ export async function dispatchRestockOrder(
   const order = await db.supplierRestockOrder.findUnique({ where: { restockOrderId } });
   if (!order) return { outcome: 'NOT_FOUND' };
   if (order.status === 'DISPATCHED') return { outcome: 'ALREADY_DISPATCHED' };
+
+  const open = order.quantityOrdered - order.quantityDispatched;
+  if (quantityDispatched > open) return { outcome: 'TOO_MANY', open };
 
   const totalDispatched = order.quantityDispatched + quantityDispatched;
   const isPartial = totalDispatched < order.quantityOrdered;
@@ -102,5 +110,6 @@ export async function dispatchRestockOrder(
   console.log(
     `Restock order ${restockOrderId} ${isPartial ? 'partially dispatched' : 'dispatched'} (${quantityDispatched} × ${order.sku}, ${totalDispatched} of ${order.quantityOrdered} in total)`,
   );
+  notifyRestockOrdersChanged();
   return { outcome: 'DISPATCHED', order: updated };
 }

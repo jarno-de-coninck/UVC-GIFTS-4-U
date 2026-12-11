@@ -13,6 +13,8 @@ const toStockItem = (snapshot: StockSnapshot): StockItem => ({
   product_name: snapshot.productName,
   current_stock: snapshot.currentStock,
   reorder_point: snapshot.reorderPoint,
+  // Worked out on every request, so the mark disappears as soon as the stock rises again
+  is_stock_risk: snapshot.currentStock < snapshot.reorderPoint,
 });
 
 /** Reads the stock snapshots and returns them as API resources. */

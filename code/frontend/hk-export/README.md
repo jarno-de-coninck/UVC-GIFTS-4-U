@@ -4,6 +4,8 @@ The HK Export frontend for GIFTS-4-U, for Hong Kong Novelty Goods, the supplier 
 
 The "Restock orders" page loads the restock orders from `GET /restock-orders` and shows them in a table with the restock order ID, SKU, quantity, status and expected delivery date, newest first (US-HK-06 AC1). It shows only the first page of 25 orders. Without orders it shows an empty state, and when the API cannot be reached it shows an error message.
 
+The table updates itself (US-HK-06 AC2): the page listens to `GET /restock-orders/stream` and reloads the list every time a restock order was saved, dispatched or delayed, like the Control Tower overview. When several reloads overlap, only the newest one is shown. When a reload fails, the table keeps the last list. The stream is closed when the page is left, and the browser reconnects by itself when the connection drops.
+
 ## Quick Start
 
 Needs Node.js 24.15 or newer (required by `jsdom`; `.npmrc` sets `engine-strict`, so `npm install` refuses older versions).
@@ -40,7 +42,7 @@ docker compose up --build -d --no-deps api-gateway-service
 npm run dev
 ```
 
-Publish a `restock.ordered` as described in the `hk-export-service` README ("Receiving restock orders") and reload the page to see it in the table.
+Publish a `restock.ordered` as described in the `hk-export-service` README ("Receiving restock orders") and it appears in the table without reloading the page.
 
 ## Structure (Atomic Design)
 
@@ -49,7 +51,7 @@ src/
 ├── app.html                # HTML shell with the fonts
 ├── app.css                 # Tailwind import, the prototype colours and fonts (@theme) and base styles
 ├── lib/
-│   ├── api/hkApi.ts        # getHkApiBase() and fetchRestockOrders(): calls to the HK Export API
+│   ├── api/hkApi.ts        # getHkApiBase(), fetchRestockOrders() and subscribeToRestockOrders(): calls to the HK Export API
 │   ├── assets/favicon.svg
 │   ├── components/
 │   │   ├── atoms/StatusBadge.svelte      # A restock order status as a readable label
@@ -64,7 +66,7 @@ src/
 └── routes/
     ├── +layout.svelte      # AppHeader around every page
     ├── +layout.ts          # Browser only, no server-side rendering
-    └── +page.svelte        # The Restock orders page: table, empty state or error message
+    └── +page.svelte        # The Restock orders page: table, empty state or error message, reloaded on every live update
 tests/
 ├── helpers/testData.ts     # A RestockOrder as the API returns it
 ├── components/
@@ -72,8 +74,8 @@ tests/
 │   └── organisms/
 │       ├── AppHeader.test.ts                 # Brand and the current page in the navigation
 │       └── RestockOrderTable.test.ts         # Columns, the values of an order, one row per order
-├── lib/hkApi.test.ts       # Base URL, GET /restock-orders and an error status
-└── routes/page.test.ts     # Heading, the table, the empty state and the error message
+├── lib/hkApi.test.ts       # Base URL, GET /restock-orders, an error status and the live stream
+└── routes/page.test.ts     # Heading, the table, the empty state, the error message and live updates
 ```
 
 Style components with Tailwind classes, not `<style>` blocks. The prototype colours and fonts from `@theme` in `app.css` are available as classes such as `bg-page`, `text-ink`, `text-muted`, `bg-yellow` and `font-display`.

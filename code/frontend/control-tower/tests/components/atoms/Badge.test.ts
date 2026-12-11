@@ -26,4 +26,16 @@ describe('Badge', () => {
 
     expect(container.querySelector('.material-icons')).toHaveAttribute('aria-hidden', 'true');
   });
+
+  it('US-CT-22 AC3: has the yellow background of a risk with tone "warning"', () => {
+    render(Badge, { props: { label: 'Stock risk', icon: 'warning', tone: 'warning' } });
+
+    expect(screen.getByText('Stock risk').parentElement).toHaveClass('bg-yellow', 'border-ink');
+  });
+
+  it('has no yellow background with the default tone', () => {
+    render(Badge, { props: { label: 'B2B' } });
+
+    expect(screen.getByText('B2B').parentElement).not.toHaveClass('bg-yellow');
+  });
 });

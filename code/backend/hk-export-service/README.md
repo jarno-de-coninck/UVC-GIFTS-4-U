@@ -57,22 +57,24 @@ src/
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
 │   ├── rabbitmq.ts             # The shared connection and sender; on connect declares the topology, opens the sender and starts consuming
+│   ├── live.ts                 # Live updates: the open restock order streams and the message after every saved change
 │   └── prisma.ts               # The shared Prisma client for the HK database
 ├── messaging/
 │   ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
-│   ├── consume.ts          # Reads a queue and acks each message only after it is handled
+│   ├── consume.ts          # Reads a queue, acks each message only after it is handled and requeues a failed one once after 2 seconds
 │   ├── schemas.ts          # zod schemas of the events HK receives and publishes (the shared event contract)
 │   ├── EventPublisher.ts   # Validates every event against the schemas before sending it
 │   ├── ChannelSender.ts    # Sends events over a RabbitMQ confirm channel and waits for the broker's confirm
-│   └── OutboxRelay.ts      # Background job that publishes unpublished outbox events in batches, every second by default
+│   └── OutboxRelay.ts      # Background job that publishes unpublished outbox events in batches, every half second by default
 ├── restock/
-│   ├── deliveryDate.ts     # Expected delivery date: order date + 14 days
+│   ├── deliveryDate.ts     # Expected delivery date (order date + 14 days) and the revised date after a delay
+│   ├── delayRestockOrder.ts    # Saves a dispatch delay, moves the expected delivery date and writes restock.delayed to the outbox
 │   ├── dispatchRestockOrder.ts # Dispatches (part of) an order and writes restock.dispatched and transport.requested to the outbox
 │   ├── restockOrderResource.ts # Turns a database row into the SupplierRestockOrder of the API
 │   ├── skuDimensions.ts    # Weight and volume of one item per SKU, and the parcel for a quantity
 │   └── transportRequest.ts # The HK and warehouse addresses and the transport.requested for DHL
 └── routes/
-    └── restockOrders.ts    # GET /restock-orders, GET /restock-orders/:restockOrderId and POST .../dispatch
+    └── restockOrders.ts    # GET /restock-orders, GET .../stream, GET /restock-orders/:restockOrderId, POST .../dispatch and POST .../scenarios/delay
 prisma/
 ├── schema.prisma           # Database models, see "Database" below
 └── migrations/             # SQL migrations, applied with prisma migrate
@@ -80,26 +82,30 @@ tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── noHttpClients.test.ts   # Fails when an HTTP client is added to package.json (HK-TR004)
 ├── helpers/
+│   ├── connection.ts       # A fake open stream that records what is written to it
+│   ├── fakeChannel.ts      # A fake RabbitMQ channel: the test delivers messages and checks the acks and nacks
 │   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
 ├── consumers/
-│   └── RestockOrderConsumer.test.ts  # Valid orders saved as CONFIRMED with one restock.confirmed in the outbox, invalid ones and duplicates not saved
+│   └── RestockOrderConsumer.test.ts  # Valid orders saved as CONFIRMED with one restock.confirmed in the outbox and a live update, invalid ones and duplicates not saved, exactly once after a failed save or a redelivery
 ├── lib/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
+│   ├── live.test.ts        # Opens an event stream, messages every open stream, none after closing
 │   └── prisma.test.ts      # Tests that the migrations create the tables from the HK ERD
 ├── messaging/
 │   ├── fixtures.ts         # A valid example of every event HK receives and publishes
 │   ├── topology.test.ts    # Declare tests with a mocked channel
-│   ├── consume.test.ts     # Ack after handling, drop failed or non-JSON messages
+│   ├── consume.test.ts     # Ack after handling, requeue a failed message once after 2 seconds, drop it after a retry, drop non-JSON messages
 │   ├── schemas.test.ts     # Valid events pass, missing or wrong fields fail
 │   ├── EventPublisher.test.ts  # Invalid events are logged and not sent
 │   ├── ChannelSender.test.ts   # Publishes persistent JSON, resolves on the confirm, rejects on a nack, a close or no channel
-│   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down, confirms 1 and 50 orders within 5 seconds
+│   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down, confirms 1 and 50 orders within 5 seconds, publishes a delay within 2 seconds
 ├── restock/
-│   ├── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year
-│   ├── dispatchRestockOrder.test.ts  # DISPATCHED with quantity and time, one valid restock.dispatched and transport.requested in the outbox, parcel from the dispatched quantity, partial delivery and its rest, unknown SKU or order, already dispatched order refused
+│   ├── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year, and + delay days
+│   ├── delayRestockOrder.test.ts   # Saved exception, moved date, one valid restock.delayed in the outbox, a second delay, unknown order, live update
+│   ├── dispatchRestockOrder.test.ts  # DISPATCHED with quantity and time, one valid restock.dispatched and transport.requested in the outbox, parcel from the dispatched quantity, partial delivery and its rest, unknown SKU or order, already dispatched order and more than is open refused, live update only after a dispatch
 │   └── skuDimensions.test.ts   # All 24 SKUs, parcel = unit × quantity rounded to grams, unknown SKU
 └── routes/
-    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404, dispatch 200 with both messages in the outbox, partial 200, 404 and 409
+    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404, stream answers as an event stream, dispatch 200 with both messages in the outbox, partial 200, 400 for invalid quantities, 404, 409 and 422, delay 202 with restock.delayed in the outbox and 404
 
 data/                       # Local SQLite databases (git-ignored)
 entrypoint.sh               # Docker start: runs the migrations, then the server
@@ -169,7 +175,21 @@ Rejected restock order (event_id 5f0c3a52-..., restock_order_id aaaaaaaa-...): i
   → at data.quantity_ordered
 ```
 
-The message is acknowledged only after it is saved, so it is not lost when HK stops halfway; RabbitMQ then delivers it again. An invalid message is acknowledged too, and a message that can't be handled (not JSON, or saving fails) is logged and dropped instead of requeued, because both would fail again on every retry. A restock order that arrives twice is ignored: `restock_order_id` is the primary key.
+The message is acknowledged only after it is saved, so it is not lost when HK stops halfway; RabbitMQ then delivers it again. A restock order that arrives twice is ignored: `restock_order_id` is the primary key. Together this processes every restock order exactly once (US-HK-11):
+
+| What happens | What HK does with the message |
+| --- | --- |
+| Saved | Acknowledged |
+| Invalid (breaks the contract) | Logged and acknowledged: it would fail the same way every time |
+| Not JSON | Logged and dropped without requeueing, for the same reason |
+| Saving fails, e.g. the database is briefly unavailable | Requeued once after 2 seconds, so the problem has time to pass before RabbitMQ delivers it again |
+| Saving fails again on that redelivery | Logged and dropped, so it can never loop |
+| HK crashes before the commit | Not acknowledged, so RabbitMQ delivers it again after the restart and HK saves it then |
+| HK crashes after the commit but before the ack | Delivered again after the restart and ignored as a duplicate: still one order and one `restock.confirmed` |
+
+RabbitMQ marks a message that was delivered before as `redelivered`; `consume.ts` uses that flag to retry only once. A message that is redelivered after a crash therefore has no retry left: when saving it fails too, it is dropped.
+
+RabbitMQ delivers a requeued message again right away, so `consume.ts` waits `DEFAULT_RETRY_DELAY_MS` (2 seconds) before it requeues. Without that wait the retry would only help when the problem is already gone. The queue waits meanwhile, because HK handles one message at a time; for a short problem that is fine.
 
 **Try it yourself.** The warehouse does not publish `restock.ordered` on `gifts4u.events` yet, so publish one by hand. Start HK and RabbitMQ (`docker compose up --build hk-export-service` in `code/backend`), then:
 
@@ -186,8 +206,8 @@ The log shows `Restock order aaaaaaaa-... saved as CONFIRMED (AUTOMATIC, 50 × M
 HK never publishes straight to RabbitMQ from where something happens. It uses the outbox pattern from the API Message Design ([Reliability](../../../products/api-message-design.md#reliability)), so no event is lost when RabbitMQ is down:
 
 1. The event is saved in the `outbox_event` table in the same transaction as the data it is about. For a new restock order, `RestockOrderConsumer` saves the order and its `restock.confirmed` together (US-HK-02 AC2), so there is never a confirmed order without its event. A duplicate order rolls back both.
-2. `OutboxRelay` runs every `OUTBOX_RELAY_INTERVAL_MS` (1 second by default). It reads up to `OUTBOX_RELAY_BATCH_SIZE` rows without `published_at` (100 by default), oldest first, sends each through `EventPublisher` (so it is checked against the [event contract](#event-contract)) and sets `published_at` only after RabbitMQ has confirmed it.
-3. `ChannelSender` publishes on a confirm channel. It fails when RabbitMQ is not connected, when it nacks the event, or when the connection drops before the confirm arrives. The relay then stops that round and the events stay in the outbox until a later round. It logs this once, not every second.
+2. `OutboxRelay` runs every `OUTBOX_RELAY_INTERVAL_MS` (500 ms by default). It reads up to `OUTBOX_RELAY_BATCH_SIZE` rows without `published_at` (100 by default), oldest first, sends each through `EventPublisher` (so it is checked against the [event contract](#event-contract)) and sets `published_at` only after RabbitMQ has confirmed it.
+3. `ChannelSender` publishes on a confirm channel. It fails when RabbitMQ is not connected, when it nacks the event, or when the connection drops before the confirm arrives. The relay then stops that round and the events stay in the outbox until a later round. It logs this once, not every round.
 
 An event can arrive twice: when the connection drops after RabbitMQ received it but before the confirm reached HK, the relay sends it again. Consumers skip duplicates by `event_id` (API Message Design, Reliability).
 
@@ -209,7 +229,7 @@ The payload is the `restock.confirmed` for your order.
 
 ### Confirming within 5 seconds
 
-A restock order is confirmed within 5 seconds, also when 50 arrive at once (US-HK-03). With the defaults, a confirmation waits at most one relay round of 1 second, and 50 confirmations fit in one round of 100. A larger interval or a smaller batch size makes HK slower, so keep `OUTBOX_RELAY_INTERVAL_MS` well below 5000 and `OUTBOX_RELAY_BATCH_SIZE` at 50 or more.
+A restock order is confirmed within 5 seconds, also when 50 arrive at once (US-HK-03). With the defaults, a confirmation waits about one relay round of 500 ms, and 50 confirmations fit in one round of 100. A larger interval or a smaller batch size makes HK slower, so keep `OUTBOX_RELAY_INTERVAL_MS` well below 5000 (and at 500 or less for scenarios, see below) and `OUTBOX_RELAY_BATCH_SIZE` at 50 or more.
 
 **Try it yourself.** The tests receive 1 and 50 restock orders with the default settings and check that every `restock.confirmed` is published within 5 seconds:
 
@@ -217,7 +237,21 @@ A restock order is confirmed within 5 seconds, also when 50 arrive at once (US-H
 npm test -- tests/messaging/OutboxRelay.test.ts
 ```
 
-Measured in Docker, from publishing `restock.ordered` until `restock.confirmed` arrived: 1 order took 55 to 624 ms, 50 orders at once took at most 1314 ms.
+Measured in Docker, from publishing `restock.ordered` until `restock.confirmed` arrived: 1 order took 55 to 624 ms, 50 orders at once took at most 1314 ms. These numbers were measured with the earlier interval of 1 second.
+
+### Publishing a scenario within 2 seconds
+
+A scenario, such as a delay through `POST /restock-orders/:restockOrderId/scenarios/delay`, is published within 2 seconds after the button is clicked (US-HK-09). The event is saved in the outbox right away, so the time is the wait for the next relay round.
+
+That wait is usually less than one interval, but it can be almost two: a round is skipped while the previous one is still busy, so that no event is sent twice. With the earlier interval of 1 second, one of 10 delays measured in Docker took 1813 ms, too close to the limit. That is why the default is 500 ms: even after a skipped round, an event waits about 1 second. Keep `OUTBOX_RELAY_INTERVAL_MS` at 500 or less.
+
+Measured in Docker with 500 ms, from saving the delay until RabbitMQ confirmed `restock.delayed` (`published_at` - `created_at` of the outbox row): 20 delays took 30 to 481 ms, 259 ms on average.
+
+**Try it yourself.** One test posts a delay with the default settings and checks that `restock.delayed` is published within 2 seconds; another fails when the default interval is raised above 500 ms:
+
+```bash
+npm test -- tests/messaging/OutboxRelay.test.ts
+```
 
 ---
 
@@ -257,8 +291,10 @@ After changing `prisma/schema.prisma`, create a new migration with `npm run pris
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "hk-export-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while HK is (re)connecting to RabbitMQ |
 | `GET` | `/restock-orders` | All restock orders, newest first, as `{ "data": [...], "page": 1, "page_size": 25, "total": 2 }`. Optional `page` and `page_size` (whole numbers of at least 1; defaults 1 and 25). An invalid value gives `400` `VALIDATION_FAILED` |
+| `GET` | `/restock-orders/stream` | Server-Sent Events: `data: restock-orders-changed` every time a restock order was saved, dispatched or delayed. See [Live updates](#live-updates) |
 | `GET` | `/restock-orders/:restockOrderId` | One restock order with its `exceptions`. `404` `NOT_FOUND` for an unknown id |
-| `POST` | `/restock-orders/:restockOrderId/dispatch` | Body `{ "quantity_dispatched": 50 }`. Adds `quantity_dispatched` to the order and sets `dispatched_at`; the order becomes `PARTIALLY_DISPATCHED` while part of it is still open and `DISPATCHED` when all is sent. Writes a `restock.dispatched` and a `transport.requested` to the outbox and returns the order. `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for an order that is already fully dispatched |
+| `POST` | `/restock-orders/:restockOrderId/dispatch` | Body `{ "quantity_dispatched": 50 }`. Adds `quantity_dispatched` to the order and sets `dispatched_at`; the order becomes `PARTIALLY_DISPATCHED` while part of it is still open and `DISPATCHED` when all is sent. Writes a `restock.dispatched` and a `transport.requested` to the outbox and returns the order. `400` `VALIDATION_FAILED` for a missing or invalid quantity, `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for an order that is already fully dispatched, `422` `BUSINESS_RULE_VIOLATED` for more than is still open |
+| `POST` | `/restock-orders/:restockOrderId/scenarios/delay` | Body `{ "reason": "Container ship delayed", "problem_dimension": "TIME", "delay_days": 5 }`. Saves a `DISPATCH_DELAY` exception, moves `expected_delivery_date` by `delay_days`, writes a `restock.delayed` to the outbox and returns `202` with the order. `404` `NOT_FOUND` for an unknown id |
 
 The endpoints follow the HK Export section of [products/api-specification.md](../../../products/api-specification.md#hk-export). Each order is a `SupplierRestockOrder`: the `supplier_restock_order` columns in `snake_case` plus `exceptions` with its `dispatch_exception` rows. Dates are ISO 8601 in UTC, and `dispatched_at` is `null` until the order is dispatched:
 
@@ -329,7 +365,60 @@ HK can send less than ordered and the rest later (US-HK-05). The order keeps the
 
 `dispatched_at` is the time of the latest shipment.
 
-For now the body is not checked: a `quantity_dispatched` that is missing, 0 or higher than what is still open is not refused yet. That follows in CODE-HK-16.
+#### Invalid quantities
+
+A dispatch with an invalid quantity is refused and nothing is saved or sent (US-HK-05 AC4):
+
+| Request | Answer |
+| --- | --- |
+| `quantity_dispatched` missing, 0, negative, not a whole number or text | `400` `VALIDATION_FAILED` with the zod message, checked in the route before the database is read |
+| More than is still open (ordered minus already dispatched) | `422` `BUSINESS_RULE_VIOLATED`: `You can dispatch at most 30 items.` (the message of the use case) |
+
+Exactly what is still open is a normal dispatch of the rest. Together with the `409`, this makes sure that in total never more than ordered is dispatched.
+
+### Delaying a restock order
+
+The HK employee can report that a restock order leaves later (US-HK-07), through `POST /restock-orders/:restockOrderId/scenarios/delay` with a `reason`, a `problem_dimension` (`QUANTITY`, `QUALITY` or `TIME`) and `delay_days`. `delayRestockOrder` writes three things in one transaction, so there is never a delay without its event:
+
+- a `dispatch_exception` with `exception_type` `DISPATCH_DELAY`, the `problem_dimension`, the `reason` and the `revised_delivery_date` (AC1)
+- the new `expected_delivery_date` on the order: the current one + `delay_days`, calculated in `src/restock/deliveryDate.ts`. A second delay adds to the date of the first one
+- a `restock.delayed` in the outbox (AC2) with the `restock_order_id`, the `sku` and an `exception` with `exception_type`, `problem_dimension`, `reason` and the new date as `revised_date`
+
+The endpoint answers `202` with the order, its new `expected_delivery_date` and all its `exceptions`, or `404` `NOT_FOUND` for an unknown id. The frontend turns the date the employee picks into `delay_days` (CODE-HK-25).
+
+```bash
+curl -X POST -H "Content-Type: application/json" \
+  -d '{"reason":"Container ship delayed","problem_dimension":"TIME","delay_days":5}' \
+  http://127.0.0.1:3000/api/hk-export/restock-orders/aaaaaaaa-1111-4111-8111-111111111111/scenarios/delay
+```
+
+To see the `restock.delayed` event, catch it in a queue as in [Publishing events](#publishing-events-outbox), with routing key `restock.delayed`.
+
+For now the body is not checked: a missing `reason`, an unknown `problem_dimension`, a `delay_days` lower than 1 and an order that is already dispatched are not refused yet. That follows in CODE-HK-24.
+
+### Live updates
+
+The restock order table in the HK frontend shows new and changed restock orders without a page reload (US-HK-06 AC2). It works the same way as the Control Tower overview: `GET /restock-orders/stream` keeps the connection open as Server-Sent Events, and every time HK saved a change it sends one message that only says something changed:
+
+```text
+data: restock-orders-changed
+```
+
+The frontend then reloads the list with `GET /restock-orders`. Because the message carries no data, a dropped connection loses nothing: the browser's `EventSource` reconnects by itself and the next message reloads the full list.
+
+[src/lib/live.ts](src/lib/live.ts) keeps the open streams in memory (observer pattern). A message is sent after:
+
+- a new restock order was saved by `RestockOrderConsumer`, not for a duplicate
+- a dispatch, which changes the status and `quantity_dispatched`
+- a delay, which changes the `expected_delivery_date`
+
+A refused request (`400`, `404`, `409`, `422`) changes nothing and sends nothing. The streams live in the memory of one HK instance, which is enough for this simulation.
+
+Open the stream in one terminal and publish a restock order (see [Receiving restock orders](#receiving-restock-orders)) or dispatch one in another:
+
+```bash
+curl -N http://127.0.0.1:3000/api/hk-export/restock-orders/stream
+```
 
 ---
 
@@ -345,7 +434,7 @@ cp .env.example .env
 | --- | --- | --- |
 | `DATABASE_URL` | The HK SQLite database. The only database HK connects to | `file:./data/database.sqlite` |
 | `RABBITMQ_URL` | AMQP URL of the message broker | `amqp://guest:guest@localhost:5672` |
-| `OUTBOX_RELAY_INTERVAL_MS` | Time between outbox relay rounds, in milliseconds | `1000` |
+| `OUTBOX_RELAY_INTERVAL_MS` | Time between outbox relay rounds, in milliseconds. Keep it at 500 or less (US-HK-09) | `500` |
 | `OUTBOX_RELAY_BATCH_SIZE` | The most outbox events one round publishes | `100` |
 | `PORT` | Port the service listens on | `4006` |
 | `NODE_ENV` | Runtime environment | `development` |

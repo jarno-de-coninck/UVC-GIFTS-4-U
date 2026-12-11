@@ -1,12 +1,16 @@
 /** Calls to the Control Tower API, through the API gateway. */
 import { ConflictError } from './errors';
-import type { ActionRequest, OrderEvent, StockItem, TrackedOrder } from './types';
+import type { ActionRequest, OrderEvent, StockItem, StockTrend, TrackedOrder } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
 
-/** All open orders for the overview. */
-export async function fetchOrders(): Promise<TrackedOrder[]> {
-  const res = await fetch(`${API_URL}/orders`);
+/**
+ * The open orders for the overview.
+ *
+ * @param status - Only the orders with this status; '' for all open orders.
+ */
+export async function fetchOrders(status: TrackedOrder['current_status'] | '' = ''): Promise<TrackedOrder[]> {
+  const res = await fetch(`${API_URL}/orders${status ? `?status=${status}` : ''}`);
   if (!res.ok) throw new Error(`Could not load the orders (${res.status})`);
   return (await res.json()).data;
 }
@@ -62,9 +66,32 @@ export async function requestAction(request: ActionRequest): Promise<void> {
   if (!res.ok) throw new Error(`Could not send the request (${res.status})`);
 }
 
+/** The numbers per week of the last 12 weeks, oldest first, for the Insights page. */
+export async function fetchTrends(): Promise<StockTrend[]> {
+  const res = await fetch(`${API_URL}/trends`);
+  if (!res.ok) throw new Error(`Could not load the trends (${res.status})`);
+  return (await res.json()).data;
+}
+
 /** The last known stock per SKU, for the stock card of the overview. */
 export async function fetchStock(): Promise<StockItem[]> {
   const res = await fetch(`${API_URL}/stock`);
   if (!res.ok) throw new Error(`Could not load the stock (${res.status})`);
   return (await res.json()).data;
+}
+
+/**
+ * All open orders that wait for stock of this SKU, for the stock card.
+ * The API returns them in pages, so this loads page after page until it has every order.
+ */
+export async function fetchAffectedOrders(sku: string): Promise<TrackedOrder[]> {
+  const orders: TrackedOrder[] = [];
+  for (let page = 1; ; page++) {
+    const res = await fetch(`${API_URL}/stock/${encodeURIComponent(sku)}/affected-orders?page=${page}`);
+    if (!res.ok) throw new Error(`Could not load the affected orders (${res.status})`);
+    const body: { data: TrackedOrder[]; total: number } = await res.json();
+    orders.push(...body.data);
+    // An empty page also stops, so a total that changed while loading can never loop forever
+    if (orders.length >= body.total || body.data.length === 0) return orders;
+  }
 }
