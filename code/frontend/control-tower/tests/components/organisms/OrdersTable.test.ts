@@ -144,4 +144,16 @@ describe('OrdersTable', () => {
     // Only the badge: a lost package has no revised date
     expect(screen.getAllByText('Lost package')).toHaveLength(1);
   });
+
+  it('US-CT-19 AC1: flags an order with an open out of stock issue as "Not within 6 days"', () => {
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: [orderException({ exception_type: 'OUT_OF_STOCK' })] })] } });
+
+    expect(screen.getByText('Not within 6 days')).toBeInTheDocument();
+  });
+
+  it('US-CT-19 AC4: does not flag an order whose products are in stock, also when it has another issue', () => {
+    render(OrdersTable, { props: { orders: [order(), order({ order_id: 'b4c2f7e1-2a5d-4e66-9b9f-1f9d7c3a0e32', open_exceptions: [orderException()] })] } });
+
+    expect(screen.queryByText('Not within 6 days')).not.toBeInTheDocument();
+  });
 });
