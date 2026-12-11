@@ -4,13 +4,26 @@
   import StockCard from '#lib/components/organisms/StockCard.svelte';
   import StatusFilter from '#lib/components/molecules/StatusFilter.svelte';
   import { fetchOrders, fetchStock, subscribeToOrders } from '#lib/api.js';
-  import type { OrderStatus } from '#lib/status.js';
+  import { STATUS, type OrderStatus } from '#lib/status.js';
   import type { StockItem, TrackedOrder } from '#lib/types.js';
+
+  /** Where the browser keeps the selected status, so a reload shows the same filter (US-CT-13 AC5). */
+  const FILTER_KEY = 'control-tower.status-filter';
+
+  /**
+   * The saved status filter, or '' for all open orders. Also '' when the saved value is no status the overview
+   * filters on, e.g. from an older version, so the page never starts with a filter the dropdown doesn't have.
+   * localStorage is there, because the page only runs in the browser (ssr = false).
+   */
+  function savedStatus(): OrderStatus | '' {
+    const saved = localStorage.getItem(FILTER_KEY) ?? '';
+    return Object.hasOwn(STATUS, saved) && saved !== 'DELIVERED' ? (saved as OrderStatus) : '';
+  }
 
   let orders: TrackedOrder[] = $state([]);
   let stock: StockItem[] = $state([]);
   /** The status filter: only the orders with this status, or '' for all open orders. */
-  let status: OrderStatus | '' = $state('');
+  let status: OrderStatus | '' = $state(savedStatus());
 
   /** Counts the loads, so only the newest one shows its result. */
   let latestLoad = 0;
@@ -28,6 +41,7 @@
   /** Shows the orders of another status: the API filters, so every page of orders is searched. */
   function selectStatus(value: OrderStatus | '') {
     status = value;
+    localStorage.setItem(FILTER_KEY, value);
     // The orders of the old status don't match the new filter, so a failed load must not leave them on screen
     orders = [];
     load();
