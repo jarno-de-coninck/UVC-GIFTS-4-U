@@ -12,6 +12,8 @@
 
   // The newest open delay decides the revised date and its reason: open exceptions come oldest first
   const delay = $derived(order.open_exceptions.findLast((exception) => exception.revised_delivery_date));
+  // An order that waits for stock can't make the standard delivery time of 6 days (US-CT-19)
+  const outOfStock = $derived(order.open_exceptions.some((exception) => exception.exception_type === 'OUT_OF_STOCK'));
 </script>
 
 <tr>
@@ -37,6 +39,9 @@
       <div class="text-sm font-semibold text-magenta">Revised: {formatDate(delay.revised_delivery_date)}</div>
       <!-- whitespace-normal: a long reason wraps instead of widening the date column -->
       <div class="text-sm whitespace-normal text-magenta">{EXCEPTION_LABELS[delay.exception_type]}</div>
+    {/if}
+    {#if outOfStock}
+      <div class="mt-1"><Badge label="Not within 6 days" icon="schedule" tone="warning" /></div>
     {/if}
   </td>
   <td class="border-b border-gray-300 p-2 whitespace-nowrap">{formatDateTime(order.last_updated_at)}</td>
