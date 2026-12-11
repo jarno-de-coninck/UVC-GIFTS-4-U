@@ -1,5 +1,5 @@
 /**
- * Tests for {@link TransportRequestConsumer} (US-DHL-01 AC1-AC3, US-DHL-02 AC1 + AC2).
+ * Tests for {@link TransportRequestConsumer} (US-DHL-01 AC1-AC4, US-DHL-02 AC1 + AC2).
  *
  * Uses a real, migrated SQLite test database, so the tests prove the
  * shipment really ends up in the DHL database.
@@ -12,7 +12,7 @@ import { createTestDatabase } from '../helpers/testDatabase.js';
 import type { PrismaClient, ReferenceType, TransportLeg } from '../../src/generated/prisma/client.js';
 import { TransportRequestConsumer } from '../../src/consumers/TransportRequestConsumer.js';
 import { consume } from '../../src/messaging/consume.js';
-import type { TransportRequestedEvent } from '../../src/messaging/messages.js';
+import type { TransportRequestedEvent } from '../../src/messaging/schemas.js';
 import { TRACKING_NUMBER_PATTERN } from '../../src/shipments/trackingNumber.js';
 import { fakeChannel, message } from '../helpers/fakeChannel.js';
 
@@ -56,6 +56,13 @@ function transportRequested(
   };
 }
 
+/** Handles a request that must be valid, so the test gets the saved shipment. */
+async function register(request: TransportRequestedEvent, by = consumer) {
+  const shipment = await by.handle(request);
+  if (!shipment) throw new Error('The transport request was rejected');
+  return shipment;
+}
+
 beforeAll(async () => {
   createTestDatabase('test-transport-consumer');
   // Imported after the test database is created, because prisma.ts reads DATABASE_URL on load
@@ -81,7 +88,7 @@ describe('TransportRequestConsumer', () => {
   it('saves a shipment from the warehouse to PRINTZ as REGISTERED, linked to the order (US-DHL-01 AC1)', async () => {
     const request = transportRequested('WAREHOUSE_TO_PRINTZ', 'ORDER', WAREHOUSE, PRINTZ);
 
-    await consumer.handle(request);
+    await register(request);
 
     const shipment = await prisma.shipment.findFirstOrThrow({ where: { referenceId: request.data.reference_id } });
     expect(shipment).toMatchObject({
@@ -101,7 +108,7 @@ describe('TransportRequestConsumer', () => {
   it('saves a shipment from PRINTZ to the customer with the customer address (US-DHL-01 AC2)', async () => {
     const request = transportRequested('PRINTZ_TO_CUSTOMER', 'ORDER', PRINTZ, CUSTOMER);
 
-    await consumer.handle(request);
+    await register(request);
 
     const shipment = await prisma.shipment.findFirstOrThrow({ where: { referenceId: request.data.reference_id } });
     expect(shipment).toMatchObject({
@@ -117,7 +124,7 @@ describe('TransportRequestConsumer', () => {
   it('saves a shipment from Hong Kong to the warehouse, linked to the restock order (US-DHL-01 AC3)', async () => {
     const request = transportRequested('SUPPLIER_TO_WAREHOUSE', 'RESTOCK_ORDER', HONG_KONG, WAREHOUSE);
 
-    await consumer.handle(request);
+    await register(request);
 
     const shipment = await prisma.shipment.findFirstOrThrow({ where: { referenceId: request.data.reference_id } });
     expect(shipment).toMatchObject({
@@ -130,7 +137,7 @@ describe('TransportRequestConsumer', () => {
   });
 
   it('starts the history of the shipment with a REGISTERED event', async () => {
-    const shipment = await consumer.handle(transportRequested('WAREHOUSE_TO_PRINTZ', 'ORDER', WAREHOUSE, PRINTZ));
+    const shipment = await register(transportRequested('WAREHOUSE_TO_PRINTZ', 'ORDER', WAREHOUSE, PRINTZ));
 
     const events = await prisma.shipmentEvent.findMany({ where: { shipmentId: shipment.shipmentId } });
     expect(events).toHaveLength(1);
@@ -139,7 +146,7 @@ describe('TransportRequestConsumer', () => {
 
   it('gives every shipment its own tracking number (US-DHL-02 AC1)', async () => {
     const shipments = await Promise.all(
-      Array.from({ length: 20 }, () => consumer.handle(transportRequested('PRINTZ_TO_CUSTOMER', 'ORDER', PRINTZ, CUSTOMER))),
+      Array.from({ length: 20 }, () => register(transportRequested('PRINTZ_TO_CUSTOMER', 'ORDER', PRINTZ, CUSTOMER))),
     );
 
     const numbers = shipments.map((shipment) => shipment.trackingNumber);
@@ -150,8 +157,8 @@ describe('TransportRequestConsumer', () => {
   it('links the tracking number to the order or restock order it was requested for (US-DHL-02 AC2)', async () => {
     const order = transportRequested('PRINTZ_TO_CUSTOMER', 'ORDER', PRINTZ, CUSTOMER);
     const restock = transportRequested('SUPPLIER_TO_WAREHOUSE', 'RESTOCK_ORDER', HONG_KONG, WAREHOUSE);
-    const forOrder = await consumer.handle(order);
-    const forRestock = await consumer.handle(restock);
+    const forOrder = await register(order);
+    const forRestock = await register(restock);
 
     const found = await prisma.shipment.findMany({
       where: { trackingNumber: { in: [forOrder.trackingNumber, forRestock.trackingNumber] } },
@@ -168,7 +175,7 @@ describe('TransportRequestConsumer', () => {
     const predictable = new TransportRequestConsumer(prisma, () => numbers.shift()!);
 
     await predictable.handle(transportRequested('PRINTZ_TO_CUSTOMER', 'ORDER', PRINTZ, CUSTOMER));
-    const second = await predictable.handle(transportRequested('PRINTZ_TO_CUSTOMER', 'ORDER', PRINTZ, CUSTOMER));
+    const second = await register(transportRequested('PRINTZ_TO_CUSTOMER', 'ORDER', PRINTZ, CUSTOMER), predictable);
 
     expect(second.trackingNumber).toBe('DHL-BBBBBBBBBB');
     expect(await prisma.shipment.count()).toBe(2);
@@ -185,6 +192,48 @@ describe('TransportRequestConsumer', () => {
   });
 });
 
+describe('TransportRequestConsumer with an invalid request (US-DHL-01 AC4)', () => {
+  /** A valid request with one field of its parcel removed. */
+  function withoutParcelField(field: 'weight_kg' | 'volume_cm3') {
+    const request = transportRequested('WAREHOUSE_TO_PRINTZ', 'ORDER', WAREHOUSE, PRINTZ);
+    const parcel: Record<string, unknown> = { ...request.data.parcel };
+    delete parcel[field];
+    return { ...request, data: { ...request.data, parcel } };
+  }
+
+  it.each(['weight_kg', 'volume_cm3'] as const)('saves no shipment for a request without %s and logs the error', async (field) => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const request = withoutParcelField(field);
+
+    const result = await consumer.handle(request);
+
+    expect(result).toBeNull();
+    expect(await prisma.shipment.count()).toBe(0);
+    expect(error).toHaveBeenCalledTimes(1);
+    const logged = String(error.mock.calls[0][0]);
+    expect(logged).toContain(`request_id ${request.data.request_id}`);
+    expect(logged).toContain(field);
+  });
+
+  it('saves no shipment for an unknown leg and logs the error', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const request = transportRequested('WAREHOUSE_TO_PRINTZ', 'ORDER', WAREHOUSE, PRINTZ);
+
+    const result = await consumer.handle({ ...request, data: { ...request.data, leg: 'WAREHOUSE_TO_MOON' } });
+
+    expect(result).toBeNull();
+    expect(await prisma.shipment.count()).toBe(0);
+    expect(String(error.mock.calls[0][0])).toContain('leg');
+  });
+
+  it('logs "unknown" for the IDs of a message that is not a transport request at all', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(await consumer.handle('hello')).toBeNull();
+    expect(String(error.mock.calls[0][0])).toContain('request_id unknown, event_id unknown');
+  });
+});
+
 describe('TransportRequestConsumer on the queue', () => {
   it('acks a transport request only after the shipment is saved', async () => {
     const fake = fakeChannel();
@@ -198,5 +247,22 @@ describe('TransportRequestConsumer on the queue', () => {
 
     expect(fake.channel.ack).toHaveBeenCalledWith(msg);
     expect(await prisma.shipment.count({ where: { referenceId: request.data.reference_id } })).toBe(1);
+  });
+
+  it('removes an invalid transport request from the queue without saving it, so it never loops', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const fake = fakeChannel();
+    await consume(fake.connection, 'dhl.transport-requests', async (body) => {
+      await consumer.handle(body);
+    });
+    const request = transportRequested('WAREHOUSE_TO_PRINTZ', 'ORDER', WAREHOUSE, PRINTZ);
+    const msg = message(JSON.stringify({ ...request, data: { ...request.data, parcel: { volume_cm3: 12000 } } }));
+
+    await fake.deliver(msg);
+
+    // Acked, not requeued: an invalid message would fail the same way every time
+    expect(fake.channel.ack).toHaveBeenCalledWith(msg);
+    expect(fake.channel.nack).not.toHaveBeenCalled();
+    expect(await prisma.shipment.count()).toBe(0);
   });
 });
