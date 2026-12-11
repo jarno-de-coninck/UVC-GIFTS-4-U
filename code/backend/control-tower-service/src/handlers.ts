@@ -76,7 +76,7 @@ export const handlers: Record<string, Handler> = {
   'print.started': setStatus('PRINTING'),
   'print.ready_to_ship': setStatus('READY_TO_SHIP', 'DHL'),
   // The Control Tower has no "picked up" status: once DHL has the parcel, it is on its way (products/api-message-design.md)
-  'shipment.picked_up': byLeg({ PRINTZ_TO_CUSTOMER: setStatus('IN_TRANSIT') }),
+  'shipment.picked_up': byLeg({ PRINTZ_TO_CUSTOMER: setStatus('IN_TRANSIT'), SUPPLIER_TO_WAREHOUSE: setRestockStatus('IN_TRANSIT') }),
   'shipment.in_transit': byLeg({ PRINTZ_TO_CUSTOMER: setStatus('IN_TRANSIT'), SUPPLIER_TO_WAREHOUSE: setRestockStatus('IN_TRANSIT') }),
   'shipment.delivered': byLeg({ PRINTZ_TO_CUSTOMER: setStatus('DELIVERED'), SUPPLIER_TO_WAREHOUSE: setRestockStatus('DELIVERED') }),
   // Problem events add an exception to the order and keep its status

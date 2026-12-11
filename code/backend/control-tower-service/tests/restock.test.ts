@@ -101,6 +101,32 @@ const restockConfirmed = (occurredAt = CONFIRMED_AT, expectedDeliveryDate = '202
   occurred_at: occurredAt,
 });
 
+/** When DHL reports on the restock shipment: after it was confirmed, unless given. */
+const SHIPPED_AT = '2026-12-05T09:00:00Z';
+
+/**
+ * A DHL shipment event on the restock leg from Hong Kong to the Warehouse, with the ShipmentBase fields
+ * of products/api-message-design.md. Like every restock event, its correlation_id is the restock order id.
+ */
+const dhlRestockEvent = (eventType: string, occurredAt = SHIPPED_AT, data: Record<string, unknown> = {}) => ({
+  ...envelope(
+    eventType,
+    {
+      shipment_id: '3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f',
+      tracking_number: 'JVGL0698765432',
+      request_id: '4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a',
+      leg: 'SUPPLIER_TO_WAREHOUSE',
+      reference_type: 'RESTOCK_ORDER',
+      reference_id: RESTOCK_ORDER_ID,
+      is_redelivery: false,
+      ...data,
+    },
+    'DHL',
+    RESTOCK_ORDER_ID,
+  ),
+  occurred_at: occurredAt,
+});
+
 /** Tests for US-CT-24 AC2: Hong Kong Novelty Goods confirms a restock order. */
 describe('restock.confirmed', () => {
   it('AC2: saves the expected delivery date and changes the status to CONFIRMED', async () => {
@@ -139,17 +165,17 @@ describe('restock.confirmed', () => {
     expect(await savedRestock()).toMatchObject({ status: 'CONFIRMED', expectedDeliveryDate: new Date('2026-12-10T12:00:00Z') });
   });
 
-  it('AC2: changes nothing when the confirmation is older than the saved state', async () => {
+  it('AC2: keeps IN_TRANSIT but still saves the expected date when the confirmation arrives after DHL', async () => {
     await handleEvent(restockOrdered());
-    // Set directly: the in transit event of DHL is handled in AC4
-    await prisma.restockOrder.update({
-      where: { restockOrderId: RESTOCK_ORDER_ID },
-      data: { status: 'IN_TRANSIT', lastUpdatedAt: new Date('2026-12-05T10:00:00Z') },
-    });
+    await handleEvent(dhlRestockEvent('shipment.in_transit'));
 
     await handleEvent(restockConfirmed());
 
-    expect(await savedRestock()).toMatchObject({ status: 'IN_TRANSIT', expectedDeliveryDate: null });
+    expect(await savedRestock()).toMatchObject({
+      status: 'IN_TRANSIT',
+      expectedDeliveryDate: new Date('2026-12-10T12:00:00Z'),
+      lastUpdatedAt: new Date(SHIPPED_AT),
+    });
   });
 
   it('AC2: saves the newest date when the confirmation arrives twice', async () => {
@@ -259,32 +285,6 @@ describe('restock.delayed', () => {
   });
 });
 
-/** When DHL reports on the restock shipment: after it was confirmed, unless given. */
-const SHIPPED_AT = '2026-12-05T09:00:00Z';
-
-/**
- * A DHL shipment event on the restock leg from Hong Kong to the Warehouse, with the ShipmentBase fields
- * of products/api-message-design.md. Like every restock event, its correlation_id is the restock order id.
- */
-const dhlRestockEvent = (eventType: string, occurredAt = SHIPPED_AT, data: Record<string, unknown> = {}) => ({
-  ...envelope(
-    eventType,
-    {
-      shipment_id: '3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f',
-      tracking_number: 'JVGL0698765432',
-      request_id: '4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a',
-      leg: 'SUPPLIER_TO_WAREHOUSE',
-      reference_type: 'RESTOCK_ORDER',
-      reference_id: RESTOCK_ORDER_ID,
-      is_redelivery: false,
-      ...data,
-    },
-    'DHL',
-    RESTOCK_ORDER_ID,
-  ),
-  occurred_at: occurredAt,
-});
-
 /** Tests for US-CT-24 AC4 and AC5: DHL brings the restock order from Hong Kong to the Warehouse. */
 describe('DHL on the restock leg', () => {
   beforeEach(async () => {
@@ -292,8 +292,9 @@ describe('DHL on the restock leg', () => {
     await handleEvent(restockConfirmed());
   });
 
-  it('AC4: shipment.in_transit changes the status of the restock order to IN_TRANSIT', async () => {
-    await handleEvent(dhlRestockEvent('shipment.in_transit'));
+  // DHL picks the restock order up before its first in transit scan: once DHL has it, it is on its way
+  it.each(['shipment.picked_up', 'shipment.in_transit'])('AC4: %s changes the status of the restock order to IN_TRANSIT', async (eventType) => {
+    await handleEvent(dhlRestockEvent(eventType));
 
     expect(await savedRestock()).toMatchObject({ status: 'IN_TRANSIT', lastUpdatedAt: new Date(SHIPPED_AT) });
   });
