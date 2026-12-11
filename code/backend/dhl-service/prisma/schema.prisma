@@ -56,6 +56,9 @@ model Shipment {
   // The transport.requested this shipment belongs to (ShipmentBase in the API Message Design).
   // Not unique: a re-delivery keeps the request_id of the original shipment.
   requestId            String         @map("request_id")
+  // The correlation_id of that transport.requested (the order_id or restock_order_id), so every
+  // shipment event DHL publishes later carries the same one as shipment.registered
+  correlationId        String         @map("correlation_id")
   referenceType        ReferenceType  @map("reference_type")
   referenceId          String         @map("reference_id")
   leg                  TransportLeg

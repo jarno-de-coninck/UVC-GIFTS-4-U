@@ -128,6 +128,7 @@ export class TransportRequestConsumer {
               shipmentId,
               trackingNumber,
               requestId: data.request_id,
+              correlationId: request.correlation_id,
               referenceType: data.reference_type,
               referenceId: data.reference_id,
               leg: data.leg,

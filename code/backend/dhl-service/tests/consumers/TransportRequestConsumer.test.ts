@@ -151,6 +151,19 @@ describe('TransportRequestConsumer', () => {
     });
   });
 
+  it('keeps the correlation_id of the request, so later shipment events can carry it', async () => {
+    const request = transportRequested('CUSTOMER_TO_WAREHOUSE', 'RETURN', CUSTOMER, WAREHOUSE);
+    // For a return, the correlation_id is the order the return belongs to, not the return_id
+    const orderId = randomUUID();
+    request.data.order_id = orderId;
+    request.correlation_id = orderId;
+
+    const shipment = await register(request);
+
+    expect(shipment.correlationId).toBe(orderId);
+    expect(shipment.referenceId).toBe(request.data.reference_id);
+  });
+
   it('starts the history of the shipment with a REGISTERED event', async () => {
     const shipment = await register(transportRequested('WAREHOUSE_TO_PRINTZ', 'ORDER', WAREHOUSE, PRINTZ));
 
