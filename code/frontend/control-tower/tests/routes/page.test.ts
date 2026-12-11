@@ -1,15 +1,15 @@
 /**
  * Component test for the overview page.
  *
- * `fetchOrders`, `fetchStock` and `subscribeToOrders` are mocked, so the test doesn't need the API gateway.
+ * `fetchOrders`, `fetchStock`, `fetchRestockOrders` and `subscribeToOrders` are mocked, so the test doesn't need the API gateway.
  *
  * @module tests/routes/page
  */
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
-import { fetchOrders, fetchStock } from '../../src/lib/api.js';
-import { order, stockItem } from '../helpers/testData.js';
+import { fetchOrders, fetchRestockOrders, fetchStock } from '../../src/lib/api.js';
+import { order, restockOverview, stockItem } from '../helpers/testData.js';
 import type { TrackedOrder } from '../../src/lib/types.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
@@ -21,6 +21,7 @@ vi.mock('../../src/lib/api.js', async () => {
   return {
     fetchOrders: vi.fn().mockResolvedValue([order()]),
     fetchStock: vi.fn().mockResolvedValue([]),
+    fetchRestockOrders: vi.fn().mockResolvedValue([]),
     subscribeToOrders: vi.fn((onChange: () => void) => {
       live.sendUpdate = onChange;
       return live.close;
@@ -160,5 +161,39 @@ describe('overview page', () => {
     render(Page);
 
     expect(await screen.findByText('G4U-2026-000123')).toBeInTheDocument();
+  });
+
+  it('US-CT-24 AC6: shows the open restock orders it loaded from the API, named after the stock', async () => {
+    vi.mocked(fetchStock).mockResolvedValueOnce([stockItem({ sku: 'MUG-WHT-330ML-001', product_name: 'Mug' })]);
+    vi.mocked(fetchRestockOrders).mockResolvedValueOnce([restockOverview({ sku: 'MUG-WHT-330ML-001', quantity_ordered: 500 })]);
+
+    render(Page);
+
+    expect(await screen.findByText('Mug ×500')).toBeInTheDocument();
+    expect(screen.getByText('Expected delivery 10 Dec')).toBeInTheDocument();
+  });
+
+  it('US-CT-24 AC3: shows a new delay of a restock order after a live update, without a reload', async () => {
+    vi.mocked(fetchRestockOrders)
+      .mockResolvedValueOnce([restockOverview()])
+      .mockResolvedValueOnce([restockOverview({ delay_reason: 'Stuck in customs', expected_delivery_date: '2026-12-17T12:00:00.000Z' })]);
+    render(Page);
+    await screen.findByText('Expected delivery 10 Dec');
+
+    live.sendUpdate();
+
+    expect(await screen.findByText('Stuck in customs')).toBeInTheDocument();
+    expect(screen.getByText('New expected delivery 17 Dec')).toBeInTheDocument();
+  });
+
+  it('US-CT-24 AC6: still shows the orders and stock when the restock orders fail to load', async () => {
+    vi.mocked(fetchStock).mockResolvedValueOnce([stockItem({ product_name: 'Mug', current_stock: 48 })]);
+    vi.mocked(fetchRestockOrders).mockRejectedValueOnce(new Error('Could not load the restock orders (500)'));
+
+    render(Page);
+
+    expect(await screen.findByText('G4U-2026-000123')).toBeInTheDocument();
+    expect(screen.getByText(/^48 \//)).toBeInTheDocument();
+    expect(screen.getByText('No open restock orders')).toBeInTheDocument();
   });
 });
