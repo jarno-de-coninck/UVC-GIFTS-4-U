@@ -2,7 +2,7 @@
 
 The service for DHL, the transport company of GIFTS-4-U. It will receive transport requests for every leg (Hong Kong → warehouse, warehouse → PRINTZ, PRINTZ → customer and returns from the customer), register each shipment with a tracking number and a van estimate, and publish every status change as an event. See the DHL section of [products/api-specification.md](../../../products/api-specification.md) for the planned endpoints and events, and the use case [Deliver shipment](../../../products/use-cases/deliver-shipment.md) for the full flow.
 
-> For now the service receives transport requests and saves them as shipments, with a health endpoint, its own database and a Docker setup. Publishing shipment events and the shipment endpoints are added in later issues.
+> For now the service receives transport requests, saves them as shipments with a van estimate and publishes `shipment.registered` through its outbox, with a health endpoint, its own database and a Docker setup. Advancing a shipment and the shipment endpoints are added in later issues.
 
 ## Quick Start
 
@@ -51,23 +51,27 @@ On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server s
 ```text
 src/
 ├── app.ts                  # Express app with /health, kept separate so tests can import it
-├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ
+├── server.ts               # Loads .env, starts the HTTP server, connects to RabbitMQ and starts the outbox relay
 ├── generated/prisma/      # Generated Prisma client (git-ignored, created by npm install)
 ├── consumers/
-│   ├── TransportRequestConsumer.ts  # Saves every transport.requested as a REGISTERED shipment
+│   ├── TransportRequestConsumer.ts  # Saves every transport.requested as a REGISTERED shipment plus its shipment.registered
 │   └── index.ts                     # The consumer instances, wired to the DHL database
 ├── lib/
 │   ├── prisma.ts               # The Prisma client for the DHL database
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
-│   └── rabbitmq.ts             # The shared connection instance, declares the topology and starts consuming on connect
+│   └── rabbitmq.ts             # The shared connection and sender, declare the topology, open the sender and start consuming on connect
 ├── messaging/
+│   ├── ChannelSender.ts    # Publishes on a confirm channel, reopened on every (re)connect
 │   ├── consume.ts          # Reads a queue, acks a message only after it is handled
-│   ├── schemas.ts          # zod schemas of the messages DHL receives (API Message Design)
+│   ├── EventPublisher.ts   # Checks an event against its schema, then sends it
+│   ├── OutboxRelay.ts      # Background job that publishes the outbox and marks what RabbitMQ confirmed
+│   ├── schemas.ts          # zod schemas of the messages DHL receives and publishes (API Message Design)
 │   └── topology.ts         # All exchange, queue and routing key names, and declareTopology()
 └── shipments/
     ├── address.ts          # Address type and the one-line format stored in the database
     ├── deliveryDate.ts     # Expected delivery date: pickup date + transit time per leg
-    └── trackingNumber.ts   # Random, unique tracking numbers like DHL-K7QW2M9XRT
+    ├── trackingNumber.ts   # Random, unique tracking numbers like DHL-K7QW2M9XRT
+    └── vanEstimate.ts      # Van type and number of vans from the van capacity table
 prisma/
 ├── schema.prisma           # DHL database schema (DHL ERD)
 └── migrations/             # SQL migrations, applied with prisma migrate
@@ -75,7 +79,7 @@ data/                       # Local SQLite database (git-ignored)
 tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── consumers/
-│   └── TransportRequestConsumer.test.ts  # One shipment per leg, tracking numbers, ack after saving, invalid requests
+│   └── TransportRequestConsumer.test.ts  # One shipment per leg, tracking numbers, shipment.registered in the outbox, invalid requests
 ├── helpers/
 │   ├── fakeChannel.ts      # A fake RabbitMQ channel: the test delivers messages and checks the acks
 │   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
@@ -85,12 +89,17 @@ tests/
 │   ├── prisma.test.ts              # Migrations create the DHL tables and van capacities
 │   └── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 ├── messaging/
-│   ├── consume.test.ts     # Ack after handling, requeue once, drop what is not JSON
-│   ├── schemas.test.ts     # Which transport requests are valid
-│   └── topology.test.ts    # Declare tests with a mocked channel
+│   ├── ChannelSender.test.ts   # Publish options, wait for the confirm, no channel while RabbitMQ is down
+│   ├── consume.test.ts         # Ack after handling, requeue once, drop what is not JSON
+│   ├── EventPublisher.test.ts  # Only valid events are sent
+│   ├── fixtures.ts             # A valid shipment.registered to copy in tests
+│   ├── OutboxRelay.test.ts     # Publish once, mark as published, wait while RabbitMQ is down, within 2 seconds
+│   ├── schemas.test.ts         # Which transport requests and shipment events are valid
+│   └── topology.test.ts        # Declare tests with a mocked channel
 └── shipments/
     ├── deliveryDate.test.ts    # Transit time per leg, weekends skipped
-    └── trackingNumber.test.ts  # Format and uniqueness
+    ├── trackingNumber.test.ts  # Format and uniqueness
+    └── vanEstimate.test.ts     # Smallest van that fits, several vans, capacities from the table
 
 entrypoint.sh               # Docker start: runs the migrations, then the server
 prisma.config.ts            # Prisma config (schema, migrations, DATABASE_URL)
@@ -137,6 +146,7 @@ DHL consumes `transport.requested` from its queue `dhl.transport-requests` (US-D
 - a unique `tracking_number` like `DHL-K7QW2M9XRT` (US-DHL-02 AC1). It is random, with no `0`, `O`, `1` or `I` because they are easy to mix up. In the very rare case that a number is already taken, DHL tries a new one, at most 3 times.
 - linked to its order, restock order or return through `reference_type` and `reference_id` (US-DHL-02 AC2), and to the request through `request_id`
 - the addresses as one line (`Industrieweg 1, 4331 AA Middelburg`), with the country in its own column, because the customs rule needs it
+- a van estimate, see [Van estimate](#van-estimate)
 - `expected_delivery_date` = `requested_pickup_date` + the transit time of the leg:
 
 | Leg | Transit time | Why |
@@ -167,7 +177,7 @@ Rejected transport request (request_id bbbbbbbb-..., event_id 5f0c3a52-...): it 
 
 The message is then removed from the queue and not retried, because it would fail the same way every time.
 
-Not yet in this step: the van estimate (CODE-DHL-10), publishing `shipment.registered` (CODE-DHL-11) and ignoring a request that arrives twice (US-DHL-14).
+Not yet in this step: ignoring a request that arrives twice (US-DHL-14).
 
 **Try it yourself.** HK Export already sends `transport.requested` when a restock order is dispatched. To try another leg, publish one by hand. Start DHL and RabbitMQ (`docker compose up --build dhl-service` in `code/backend`), then:
 
@@ -177,7 +187,36 @@ docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routi
 docker compose logs dhl-service
 ```
 
-The log shows `Shipment DHL-... registered for PRINTZ_TO_CUSTOMER (ORDER aaaaaaaa-...), expected 2026-12-14T14:00:00.000Z`: picked up on Friday, so delivered on Monday. Remove `"weight_kg":2.5,` from the payload and publish again to see the request being rejected. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `transport.requested`.
+The log shows `Shipment DHL-... registered for PRINTZ_TO_CUSTOMER (ORDER aaaaaaaa-...), 1 × SMALL_VAN, expected 2026-12-14T14:00:00.000Z`: picked up on Friday, so delivered on Monday. Change `"weight_kg":2.5` to `4000` to get 3 × `LARGE_VAN`. Remove `"weight_kg":2.5,` from the payload and publish again to see the request being rejected. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `transport.requested`.
+
+### Van estimate
+
+Every shipment gets an estimate of the van type and the number of vans (US-DHL-03, DHL-FR003), sent as `van_type` and `van_count` in `shipment.registered`. The capacities come from the `van_capacity` table (see [Database](#database)), never from the code, so changing a row changes the next estimate (AC3).
+
+The rule in [src/shipments/vanEstimate.ts](src/shipments/vanEstimate.ts): **as few vans as possible, and of those the smallest van type**. Weight and volume are both checked, and the one that fills the van first decides.
+
+| Parcel | Estimate | Why |
+| --- | --- | --- |
+| 2.5 kg, 12,000 cm³ | 1 × `SMALL_VAN` | Fits in a small van (AC1) |
+| 1,000 kg, 12,000 cm³ | 1 × `MEDIUM_VAN` | Too heavy for a small van (750 kg) (AC2) |
+| 100 kg, 10,000,000 cm³ | 1 × `LARGE_VAN` | Too big for a small or medium van (AC2) |
+| 4,000 kg, 12,000 cm³ | 3 × `LARGE_VAN` | Too heavy for one van: 3 large vans is the fewest (AC2) |
+
+Like the API specification, the estimate is calculated and not stored in its own column.
+
+### Publishing events (outbox)
+
+DHL never publishes straight to RabbitMQ. It uses the same outbox as hk-export-service and warehouse-service, so an event is not lost while RabbitMQ is down (DHL-FR012):
+
+1. `TransportRequestConsumer` saves the shipment, its first `shipment_event` and a `shipment.registered` row in `outbox_event` in **one transaction** (US-DHL-13 AC1). There is never a shipment without its event, or the other way around.
+2. `OutboxRelay` runs every `OUTBOX_RELAY_INTERVAL_MS` (500 ms by default). It reads up to `OUTBOX_RELAY_BATCH_SIZE` rows without `published_at` (100 by default), oldest first, and sends each through `EventPublisher`, which checks it against the schema in [src/messaging/schemas.ts](src/messaging/schemas.ts).
+3. `ChannelSender` publishes it on `gifts4u.events` with the `event_type` as routing key, on a confirm channel. Only after RabbitMQ confirms it does the relay set `published_at`, so it is never published again (US-DHL-13 AC3).
+
+While RabbitMQ is down, the round stops, the events stay in the outbox and a later round publishes them once DHL has reconnected. The relay logs this only once, not every round. An event that breaks the contract is never published: it is logged and stays in the outbox, because that can only be a bug in DHL.
+
+`shipment.registered` contains the ShipmentBase fields (`shipment_id`, `tracking_number`, `request_id`, `leg`, `reference_type`, `reference_id`, `is_redelivery`), so every service can link the tracking number to its order or restock order (US-DHL-02 AC3), plus `expected_delivery_date`, `van_type` and `van_count`. `correlation_id` is copied from the transport request, and `causation_id` is its `event_id`.
+
+An event is published within about 1 second after the shipment is saved, well within the 2 seconds of DHL-NFR001. Keep `OUTBOX_RELAY_INTERVAL_MS` at 500 or less: a round is skipped while the previous one is still busy, so an event can wait almost two intervals.
 
 ---
 
@@ -186,7 +225,8 @@ The log shows `Shipment DHL-... registered for PRINTZ_TO_CUSTOMER (ORDER aaaaaaa
 DHL starts without any other service running (US-DHL-15). The HTTP server starts first, then the service connects to RabbitMQ in the background:
 
 - When RabbitMQ is not reachable yet, DHL does not crash but retries with a growing wait: 1s, 2s, 4s, ... up to 30s between attempts.
-- After connecting, DHL declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)) and starts consuming transport requests. If that fails, the attempt counts as failed and DHL retries.
+- After connecting, DHL declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)), opens the channel it publishes on and starts consuming transport requests. If that fails, the attempt counts as failed and DHL retries.
+- The outbox relay starts right away, also while RabbitMQ is not connected: until then, events wait in the outbox.
 - When an open connection is lost, DHL starts reconnecting the same way.
 - `/health` keeps responding the whole time and shows the connection in `broker`.
 
@@ -249,6 +289,8 @@ cp .env.example .env
 | --- | --- | --- |
 | `DATABASE_URL` | SQLite file of the DHL database | `file:./data/database.sqlite` |
 | `RABBITMQ_URL` | AMQP URL of the message broker | `amqp://guest:guest@localhost:5672` |
+| `OUTBOX_RELAY_INTERVAL_MS` | Time between outbox relay rounds, in milliseconds. Keep it at 500 or less (DHL-NFR001) | `500` |
+| `OUTBOX_RELAY_BATCH_SIZE` | The most outbox events one round publishes | `100` |
 | `PORT` | Port the service listens on | `4005` |
 | `NODE_ENV` | Runtime environment | `development` |
 
