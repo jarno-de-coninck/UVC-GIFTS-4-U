@@ -116,6 +116,16 @@ RabbitMQ can take around 30 seconds to start, so a few failed attempts in the lo
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "dhl-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while DHL is (re)connecting to RabbitMQ |
 
+The DHL frontend reaches these endpoints through the API gateway, under `/api/dhl` (for example `GET http://localhost:3000/api/dhl/health`), as US-DHL-17 asks. The gateway removes the `/api/dhl` prefix and also handles CORS, so DHL itself needs no CORS setup.
+
+**Try it yourself.** From `code/backend`:
+
+```bash
+docker compose up --build -d dhl-service
+docker compose up --build -d --no-deps api-gateway-service   # --no-deps: the gateway's other upstreams are not needed for DHL
+curl http://localhost:3000/api/dhl/health
+```
+
 ---
 
 ## Environment Variables
