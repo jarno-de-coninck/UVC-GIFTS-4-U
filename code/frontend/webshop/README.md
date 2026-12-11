@@ -2,7 +2,7 @@
 
 The webshop frontend for GIFTS-4-U, where customers browse the six products. It is a SvelteKit (Svelte 5, TypeScript) single-page app that follows the prototype style, styled with Tailwind CSS v4 like the other frontends. It only talks to `webshop-service` through the API gateway (`/api/webshop`); the gateway route is added with US-WS-04, until then set `VITE_WEBSHOP_API_URL=http://localhost:4002` to reach the service directly.
 
-For now it has the product overview, with a category filter. Stock and delivery times follow with US-WS-02. The cart, checkout and personalisation follow in other epics. The image of a product is a Material icon on a coloured tile until there are product photos.
+For now it has the product overview and a page per product, with a category filter. Stock and delivery times follow with US-WS-02. The cart, checkout and personalisation follow in other epics. The image of a product is a Material icon on a coloured tile until there are product photos.
 
 ## Quick Start
 
@@ -33,6 +33,7 @@ cp .env.example .env
 | Route | What |
 | --- | --- |
 | `/` | All gifts: a card per product with its image, name and price, and a category filter (US-WS-01) |
+| `/products/[sku]` | One gift with its description |
 
 ## Structure (Atomic Design)
 
@@ -41,14 +42,15 @@ src/
 ├── app.html                # HTML shell with the fonts
 ├── app.css                 # Tailwind import, the prototype colours and fonts (@theme) and base styles
 ├── lib/
-│   ├── api/webshopApi.ts   # fetchProducts() and getWebshopApiBase(): the webshop API through the gateway
+│   ├── api/webshopApi.ts   # fetchProducts(), fetchProduct() and getWebshopApiBase(): the webshop API through the gateway
 │   ├── assets/favicon.svg
 │   ├── components/
 │   │   ├── molecules/CategoryFilter.svelte   # The buttons to filter the products by category
 │   │   ├── molecules/PageHeader.svelte       # Page title with an optional subtitle
 │   │   ├── molecules/ProductCard.svelte      # One product in the overview
 │   │   ├── organisms/AppHeader.svelte        # GIFTS 4 U logo and the navigation
-│   │   └── organisms/ProductGrid.svelte      # The cards of all products
+│   │   ├── organisms/ProductGrid.svelte      # The cards of all products
+│   │   └── organisms/ProductDetail.svelte    # The page content of one product
 │   ├── productCategories.ts # The category of each SKU and the filter on it (US-WS-01 AC2)
 │   ├── productVisuals.ts   # The icon and colour tile of each SKU, until there are product photos
 │   ├── types/product.ts    # The Product type of the API and the formatting of the price
@@ -56,7 +58,8 @@ src/
 └── routes/
     ├── +layout.svelte      # AppHeader around every page
     ├── +layout.ts          # Browser only, no server-side rendering
-    └── +page.svelte        # The overview of all gifts
+    ├── +page.svelte        # The overview of all gifts
+    └── products/[sku]/+page.svelte   # One gift
 tests/
 ├── fixtures.ts             # Example products and API responses
 ├── components/             # The components, mirroring src/lib/components

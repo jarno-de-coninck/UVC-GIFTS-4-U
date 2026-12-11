@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, within } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
 import ProductGrid from '../../../src/lib/components/organisms/ProductGrid.svelte';
 import { catalogue } from '../../fixtures.js';
@@ -19,5 +19,16 @@ describe('ProductGrid', () => {
     }
     expect(screen.getByText('€14.95')).toBeInTheDocument();
     expect(screen.getByText('€49.95')).toBeInTheDocument();
+  });
+
+  it('links each card to the page of its product', () => {
+    render(ProductGrid, { products: catalogue });
+
+    const mugCard = screen.getAllByRole('article').find((card) => card.dataset.sku === 'MUG-001')!;
+
+    expect(within(mugCard).getByRole('link', { name: 'View Photo mug' })).toHaveAttribute(
+      'href',
+      '/products/MUG-001'
+    );
   });
 });
