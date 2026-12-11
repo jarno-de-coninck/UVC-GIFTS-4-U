@@ -126,7 +126,8 @@ describe('overview page', () => {
 
     await selectStatus('IN_TRANSIT');
 
-    expect(await screen.findByText('No open orders')).toBeInTheDocument();
+    // A filter is active, so the message names it (US-CT-13 AC3)
+    expect(await screen.findByText('No open orders with this status')).toBeInTheDocument();
     expect(screen.queryByText('G4U-1')).not.toBeInTheDocument();
   });
 

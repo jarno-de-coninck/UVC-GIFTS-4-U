@@ -62,7 +62,8 @@
 <div class="grid items-start gap-6 lg:grid-cols-[2fr_1fr] xl:grid-cols-[1fr_380px]">
   <div>
     <StatusFilter bind:value={() => status, selectStatus} />
-    <OrdersTable {orders} />
+    <!-- With a filter, the message says why the list is empty (US-CT-13 AC3) -->
+    <OrdersTable {orders} emptyMessage={status ? 'No open orders with this status' : undefined} />
   </div>
   <aside>
     <StockCard {stock} />
