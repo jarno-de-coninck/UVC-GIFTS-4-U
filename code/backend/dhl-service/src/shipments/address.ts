@@ -1,18 +1,10 @@
 /**
  * Addresses as they arrive in a transport request (API Message Design, Address).
+ * The Address type itself comes from the message schema.
  *
  * @module shipments/address
  */
-
-/** The shared Address object of the API Message Design. */
-export type Address = {
-  /** Street and house number. */
-  street: string;
-  postal_code: string;
-  city: string;
-  /** 2-letter code, for example `NL`. */
-  country: string;
-};
+import type { Address } from '../messaging/schemas.js';
 
 /**
  * One readable line for the `origin_address` / `destination_address` column,
