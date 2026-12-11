@@ -6,8 +6,8 @@
  * @module tests/restock
  */
 import { describe, it, expect, beforeEach, afterAll, jest } from '@jest/globals';
-import { createTestDatabase } from './helpers/testDatabase.js';
-import { envelope, exceptionInfo, OCCURRED_AT } from './helpers/events.js';
+import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
+import { envelope, exceptionInfo, orderReceived, ORDER_ID, OCCURRED_AT } from './helpers/events.js';
 
 createTestDatabase('test-restock');
 
@@ -37,7 +37,8 @@ const restockOrdered = (quantityOrdered = 500) =>
 const savedRestock = () => prisma.restockOrder.findUnique({ where: { restockOrderId: RESTOCK_ORDER_ID } });
 
 beforeEach(async () => {
-  await prisma.orderEvent.deleteMany();
+  // Also the customer orders, for the tests that check a restock shipment leaves them alone
+  await clearOrders(prisma);
   await prisma.restockOrder.deleteMany();
 });
 
@@ -322,6 +323,62 @@ describe('DHL on the restock leg', () => {
     await handleEvent(dhlRestockEvent('shipment.failed', SHIPPED_AT, exceptionInfo('LOST_PACKAGE', 'QUANTITY')));
 
     expect(await savedRestock()).toMatchObject({ expectedDeliveryDate: new Date('2026-12-10T12:00:00Z'), delayReason: 'Test: LOST_PACKAGE' });
+    expect(await prisma.orderException.count()).toBe(0);
+  });
+
+  it('keeps DELIVERED when a late in_transit arrives after delivered', async () => {
+    await handleEvent(dhlRestockEvent('shipment.delivered', '2026-12-09T15:00:00Z'));
+
+    await handleEvent(dhlRestockEvent('shipment.in_transit'));
+
+    expect(await savedRestock()).toMatchObject({ status: 'DELIVERED', lastUpdatedAt: new Date('2026-12-09T15:00:00Z') });
+  });
+
+  it('keeps IN_TRANSIT when a late restock.confirmed arrives after in_transit', async () => {
+    await handleEvent(dhlRestockEvent('shipment.in_transit'));
+
+    await handleEvent(restockConfirmed(CONFIRMED_AT, '2026-12-12T12:00:00Z'));
+
+    expect(await savedRestock()).toMatchObject({ status: 'IN_TRANSIT', expectedDeliveryDate: new Date('2026-12-10T12:00:00Z') });
+  });
+
+  it('a late in_transit still moves the order forward and keeps the newer delay', async () => {
+    await handleEvent(
+      dhlRestockEvent('shipment.delayed', '2026-12-06T09:00:00Z', exceptionInfo('CUSTOMS_DELAY', 'TIME', '2026-12-23T12:00:00Z')),
+    );
+
+    await handleEvent(dhlRestockEvent('shipment.in_transit'));
+
+    expect(await savedRestock()).toMatchObject({
+      status: 'IN_TRANSIT',
+      expectedDeliveryDate: new Date('2026-12-23T12:00:00Z'),
+      lastUpdatedAt: new Date('2026-12-06T09:00:00Z'),
+    });
+  });
+
+  it('saves nothing and warns for a DHL event of a restock order that is not saved', async () => {
+    await prisma.restockOrder.deleteMany();
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await handleEvent(dhlRestockEvent('shipment.in_transit'));
+
+    // A DHL event has no SKU or quantity, so it cannot save the restock order itself
+    expect(await prisma.restockOrder.count()).toBe(0);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(RESTOCK_ORDER_ID));
+    warn.mockRestore();
+  });
+
+  it('US-CT-06 AC5: changes no customer order', async () => {
+    await handleEvent(envelope('order.received', orderReceived));
+
+    await handleEvent(dhlRestockEvent('shipment.in_transit'));
+    await handleEvent(dhlRestockEvent('shipment.delayed', SHIPPED_AT, exceptionInfo('CUSTOMS_DELAY', 'TIME', '2026-12-23T12:00:00Z')));
+    await handleEvent(dhlRestockEvent('shipment.delivered', '2026-12-09T15:00:00Z'));
+
+    expect(await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } })).toMatchObject({
+      currentStatus: 'ORDER_RECEIVED',
+      lastUpdatedAt: new Date(OCCURRED_AT),
+    });
     expect(await prisma.orderException.count()).toBe(0);
   });
 });
