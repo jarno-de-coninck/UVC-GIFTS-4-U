@@ -15,6 +15,8 @@ import type { ReturnResolution, ReturnStep } from './generated/prisma/enums.js';
 async function progressInEventLog(orderId: string, returnId: string): Promise<{ step: ReturnStep; outcome: ReturnResolution | null }> {
   const logged = await prisma.orderEvent.findMany({
     where: { orderId, eventType: { in: ['return.resolved', 'return.received'] } },
+    // Newest first, so the latest decision of the webshop gives the outcome
+    orderBy: { occurredAt: 'desc' },
   });
   const ofThisReturn = (event: (typeof logged)[number]) => {
     const schema = event.eventType === 'return.received' ? returnReceivedSchema : returnResolvedSchema;
@@ -25,6 +27,17 @@ async function progressInEventLog(orderId: string, returnId: string): Promise<{ 
   const outcome = resolved ? returnResolvedSchema.parse(resolved.payload).resolution : null;
   if (received) return { step: 'RECEIVED', outcome };
   return { step: resolved ? 'ASSESSED' : 'REQUESTED', outcome };
+}
+
+/**
+ * Whether the event log has a return.resolved of this return that happened after `occurredAt`.
+ * Then the webshop changed its decision later, and the older decision must not overwrite it.
+ */
+async function hasNewerResolution(orderId: string, returnId: string, occurredAt: Date): Promise<boolean> {
+  const newer = await prisma.orderEvent.findMany({
+    where: { orderId, eventType: 'return.resolved', occurredAt: { gt: occurredAt } },
+  });
+  return newer.some((event) => returnResolvedSchema.safeParse(event.payload).data?.return_id === returnId);
 }
 
 /**
@@ -59,6 +72,7 @@ export async function handleReturnRequested(event: EventEnvelope): Promise<void>
 /**
  * Saves the agreed outcome of a return and changes its step to ASSESSED: the webshop sends return.resolved
  * once it has assessed the return. The outcome is saved at any step: the product doesn't have to be back (US-CT-11 AC4).
+ * A late, older decision never overwrites a newer one, see {@link hasNewerResolution}.
  * A return the Control Tower doesn't know on this order only logs a warning: handleReturnRequested
  * picks the assessment up from the event log when the request arrives later.
  *
@@ -73,7 +87,9 @@ export async function handleReturnResolved(event: EventEnvelope): Promise<void> 
     console.warn(`Unknown return ${return_id} on order ${event.correlation_id}: ${event.event_type} not registered yet`);
     return;
   }
-  await prisma.orderReturn.updateMany({ where: ofThisOrder, data: { outcome: resolution } });
+  if (!(await hasNewerResolution(event.correlation_id, return_id, new Date(event.occurred_at)))) {
+    await prisma.orderReturn.updateMany({ where: ofThisOrder, data: { outcome: resolution } });
+  }
   // Only from REQUESTED: a repeated or late event must not move a received return back
   await prisma.orderReturn.updateMany({ where: { ...ofThisOrder, step: 'REQUESTED' }, data: { step: 'ASSESSED' } });
 }

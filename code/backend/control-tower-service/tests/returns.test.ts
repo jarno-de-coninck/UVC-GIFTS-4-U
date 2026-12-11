@@ -240,4 +240,29 @@ describe('US-CT-11 register return events', () => {
     expect(await savedReturn()).toMatchObject({ step: 'ASSESSED', outcome: 'REPRINT' });
     warn.mockRestore();
   });
+
+  /** The webshop first rejects the return (at OCCURRED_AT), then agrees a refund a day later. */
+  const rejected = envelope('return.resolved', { ...returnResolved, resolution: 'REJECTED' }, 'WEBSHOP');
+  const refundLater = { ...envelope('return.resolved', { ...returnResolved, resolution: 'REFUND' }, 'WEBSHOP'), occurred_at: '2026-11-27T14:03:00Z' };
+
+  it('a late, older decision of the webshop does not overwrite its newer one', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    await handleEvent(refundLater);
+    await handleEvent(rejected);
+
+    expect(await savedReturn()).toMatchObject({ outcome: 'REFUND' });
+  });
+
+  it('a return.requested handled after two decisions takes the newest one from the event log', async () => {
+    // The decisions find no return yet and warn
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await handleEvent(rejected);
+    await handleEvent(refundLater);
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    expect(await savedReturn()).toMatchObject({ outcome: 'REFUND' });
+    warn.mockRestore();
+  });
 });
