@@ -257,3 +257,71 @@ describe('restock.delayed', () => {
     expect(await savedRestock()).toMatchObject({ expectedDeliveryDate: new Date('2026-12-10T12:00:00Z'), delayReason: null });
   });
 });
+
+/** When DHL reports on the restock shipment: after it was confirmed, unless given. */
+const SHIPPED_AT = '2026-12-05T09:00:00Z';
+
+/**
+ * A DHL shipment event on the restock leg from Hong Kong to the Warehouse, with the ShipmentBase fields
+ * of products/api-message-design.md. Like every restock event, its correlation_id is the restock order id.
+ */
+const dhlRestockEvent = (eventType: string, occurredAt = SHIPPED_AT, data: Record<string, unknown> = {}) => ({
+  ...envelope(
+    eventType,
+    {
+      shipment_id: '3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f',
+      tracking_number: 'JVGL0698765432',
+      request_id: '4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a',
+      leg: 'SUPPLIER_TO_WAREHOUSE',
+      reference_type: 'RESTOCK_ORDER',
+      reference_id: RESTOCK_ORDER_ID,
+      is_redelivery: false,
+      ...data,
+    },
+    'DHL',
+    RESTOCK_ORDER_ID,
+  ),
+  occurred_at: occurredAt,
+});
+
+/** Tests for US-CT-24 AC4 and AC5: DHL brings the restock order from Hong Kong to the Warehouse. */
+describe('DHL on the restock leg', () => {
+  beforeEach(async () => {
+    await handleEvent(restockOrdered());
+    await handleEvent(restockConfirmed());
+  });
+
+  it('AC4: shipment.in_transit changes the status of the restock order to IN_TRANSIT', async () => {
+    await handleEvent(dhlRestockEvent('shipment.in_transit'));
+
+    expect(await savedRestock()).toMatchObject({ status: 'IN_TRANSIT', lastUpdatedAt: new Date(SHIPPED_AT) });
+  });
+
+  it('AC5: shipment.delivered changes the status of the restock order to DELIVERED', async () => {
+    await handleEvent(dhlRestockEvent('shipment.in_transit'));
+
+    await handleEvent(dhlRestockEvent('shipment.delivered', '2026-12-09T15:00:00Z', { delivered_at: '2026-12-09T15:00:00Z' }));
+
+    expect(await savedRestock()).toMatchObject({ status: 'DELIVERED' });
+  });
+
+  it('a DHL delay saves the revised date and reason on the restock order, not as an issue of a customer order', async () => {
+    await handleEvent(
+      dhlRestockEvent('shipment.delayed', SHIPPED_AT, exceptionInfo('CUSTOMS_DELAY', 'TIME', '2026-12-23T12:00:00Z')),
+    );
+
+    expect(await savedRestock()).toMatchObject({
+      status: 'CONFIRMED',
+      expectedDeliveryDate: new Date('2026-12-23T12:00:00Z'),
+      delayReason: 'Test: CUSTOMS_DELAY',
+    });
+    expect(await prisma.orderException.count()).toBe(0);
+  });
+
+  it('a DHL failure saves the reason and keeps the expected date when DHL gives no new one', async () => {
+    await handleEvent(dhlRestockEvent('shipment.failed', SHIPPED_AT, exceptionInfo('LOST_PACKAGE', 'QUANTITY')));
+
+    expect(await savedRestock()).toMatchObject({ expectedDeliveryDate: new Date('2026-12-10T12:00:00Z'), delayReason: 'Test: LOST_PACKAGE' });
+    expect(await prisma.orderException.count()).toBe(0);
+  });
+});
