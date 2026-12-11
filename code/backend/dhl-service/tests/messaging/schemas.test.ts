@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from '@jest/globals';
 import { DhlEvent, TransportRequestedEvent } from '../../src/messaging/schemas.js';
-import { shipmentRegistered } from './fixtures.js';
+import { shipmentDelivered, shipmentInTransit, shipmentPickedUp, shipmentRegistered } from './fixtures.js';
 
 const ORDER_ID = 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21';
 
@@ -207,5 +207,51 @@ describe('ShipmentRegisteredEvent', () => {
 
   it('rejects an event type DHL does not publish', () => {
     expect(isValidEvent({ ...shipmentRegistered(), event_type: 'transport.requested' })).toBe(false);
+  });
+});
+
+describe('shipment.picked_up, shipment.in_transit and shipment.delivered (US-DHL-04 AC1-AC3)', () => {
+  const isValidEvent = (event: unknown) => DhlEvent.safeParse(event).success;
+
+  it.each([
+    ['shipment.picked_up', shipmentPickedUp],
+    ['shipment.in_transit', shipmentInTransit],
+    ['shipment.delivered', shipmentDelivered],
+  ])('accepts a valid %s without a causation_id or van estimate', (_eventType, event) => {
+    expect(isValidEvent(event())).toBe(true);
+  });
+
+  it.each([
+    ['shipment.picked_up', shipmentPickedUp],
+    ['shipment.in_transit', shipmentInTransit],
+    ['shipment.delivered', shipmentDelivered],
+  ])('rejects a %s without the tracking number or the order it belongs to (US-DHL-02 AC3)', (_eventType, event) => {
+    for (const field of ['tracking_number', 'reference_id', 'leg']) {
+      const data: Record<string, unknown> = { ...event().data };
+      delete data[field];
+
+      expect(isValidEvent({ ...event(), data })).toBe(false);
+    }
+  });
+
+  it('rejects a shipment.picked_up without picked_up_at', () => {
+    const data: Record<string, unknown> = { ...shipmentPickedUp().data };
+    delete data.picked_up_at;
+
+    expect(isValidEvent({ ...shipmentPickedUp(), data })).toBe(false);
+  });
+
+  it('rejects a shipment.delivered without delivered_at', () => {
+    const data: Record<string, unknown> = { ...shipmentDelivered().data };
+    delete data.delivered_at;
+
+    expect(isValidEvent({ ...shipmentDelivered(), data })).toBe(false);
+  });
+
+  it('accepts a shipment.in_transit with a location, but not an empty one', () => {
+    const withLocation = (location: string) => ({ ...shipmentInTransit(), data: { ...shipmentInTransit().data, location } });
+
+    expect(isValidEvent(withLocation('Utrecht'))).toBe(true);
+    expect(isValidEvent(withLocation(''))).toBe(false);
   });
 });

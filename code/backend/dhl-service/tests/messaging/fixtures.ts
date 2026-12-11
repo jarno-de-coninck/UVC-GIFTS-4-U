@@ -30,3 +30,36 @@ export const shipmentRegistered = () => ({
     van_count: 1,
   },
 });
+
+/** The same shipment one step further, as `/advance` publishes it: no causation_id and no van estimate. */
+const statusChange = (eventType: string, extra: Record<string, unknown>) => {
+  const registered = shipmentRegistered();
+  const { data } = registered;
+  return {
+    event_id: '6a1d4b63-9b2f-4d8f-8b1f-3c2e8d0f5a22',
+    event_type: eventType,
+    event_version: 1,
+    occurred_at: '2026-12-12T09:00:00.000Z',
+    producer: 'DHL',
+    correlation_id: registered.correlation_id,
+    data: {
+      shipment_id: data.shipment_id,
+      tracking_number: data.tracking_number,
+      request_id: data.request_id,
+      leg: data.leg,
+      reference_type: data.reference_type,
+      reference_id: data.reference_id,
+      is_redelivery: data.is_redelivery,
+      ...extra,
+    },
+  };
+};
+
+/** `shipment.picked_up` for that shipment. */
+export const shipmentPickedUp = () => statusChange('shipment.picked_up', { picked_up_at: '2026-12-12T09:00:00.000Z' });
+
+/** `shipment.in_transit` for that shipment, without the optional `location`. */
+export const shipmentInTransit = () => statusChange('shipment.in_transit', {});
+
+/** `shipment.delivered` for that shipment. */
+export const shipmentDelivered = () => statusChange('shipment.delivered', { delivered_at: '2026-12-12T09:00:00.000Z' });
