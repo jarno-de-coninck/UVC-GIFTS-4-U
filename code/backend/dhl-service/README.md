@@ -2,7 +2,7 @@
 
 The service for DHL, the transport company of GIFTS-4-U. It will receive transport requests for every leg (Hong Kong → warehouse, warehouse → PRINTZ, PRINTZ → customer and returns from the customer), register each shipment with a tracking number and a van estimate, and publish every status change as an event. See the DHL section of [products/api-specification.md](../../../products/api-specification.md) for the planned endpoints and events, and the use case [Deliver shipment](../../../products/use-cases/deliver-shipment.md) for the full flow.
 
-> For now the service has a health endpoint, a RabbitMQ connection with its exchange and queues, its own database and a Docker setup. Receiving transport requests and the shipment endpoints are added in later issues.
+> For now the service receives transport requests and saves them as shipments, with a health endpoint, its own database and a Docker setup. Publishing shipment events and the shipment endpoints are added in later issues.
 
 ## Quick Start
 
@@ -53,27 +53,43 @@ src/
 ├── app.ts                  # Express app with /health, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ
 ├── generated/prisma/      # Generated Prisma client (git-ignored, created by npm install)
+├── consumers/
+│   ├── TransportRequestConsumer.ts  # Saves every transport.requested as a REGISTERED shipment
+│   └── index.ts                     # The consumer instances, wired to the DHL database
 ├── lib/
 │   ├── prisma.ts               # The Prisma client for the DHL database
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
-│   └── rabbitmq.ts             # The shared connection instance, declares the topology on connect
-└── messaging/
-    └── topology.ts         # All exchange, queue and routing key names, and declareTopology()
+│   └── rabbitmq.ts             # The shared connection instance, declares the topology and starts consuming on connect
+├── messaging/
+│   ├── consume.ts          # Reads a queue, acks a message only after it is handled
+│   ├── messages.ts         # Types of the messages DHL receives (API Message Design)
+│   └── topology.ts         # All exchange, queue and routing key names, and declareTopology()
+└── shipments/
+    ├── address.ts          # Address type and the one-line format stored in the database
+    ├── deliveryDate.ts     # Expected delivery date: pickup date + transit time per leg
+    └── trackingNumber.ts   # Random, unique tracking numbers like DHL-K7QW2M9XRT
 prisma/
 ├── schema.prisma           # DHL database schema (DHL ERD)
 └── migrations/             # SQL migrations, applied with prisma migrate
 data/                       # Local SQLite database (git-ignored)
 tests/
 ├── app.test.ts             # Jest + supertest tests for the app
+├── consumers/
+│   └── TransportRequestConsumer.test.ts  # One shipment per leg, tracking numbers, ack after saving
 ├── helpers/
+│   ├── fakeChannel.ts      # A fake RabbitMQ channel: the test delivers messages and checks the acks
 │   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
 ├── noHttpClients.test.ts   # Fails when an HTTP client is added to package.json or used in src (DHL-TR004)
 ├── lib/
 │   ├── ownDatabase.test.ts         # DHL only uses its own database
 │   ├── prisma.test.ts              # Migrations create the DHL tables and van capacities
 │   └── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
-└── messaging/
-    └── topology.test.ts    # Declare tests with a mocked channel
+├── messaging/
+│   ├── consume.test.ts     # Ack after handling, requeue once, drop what is not JSON
+│   └── topology.test.ts    # Declare tests with a mocked channel
+└── shipments/
+    ├── deliveryDate.test.ts    # Transit time per leg, weekends skipped
+    └── trackingNumber.test.ts  # Format and uniqueness
 
 entrypoint.sh               # Docker start: runs the migrations, then the server
 prisma.config.ts            # Prisma config (schema, migrations, DATABASE_URL)
@@ -110,6 +126,41 @@ Following the RabbitMQ setup in the API Message Design ([products/api-message-de
 
 DHL declares the exchange, its queues and the bindings after every (re)connect. Declaring is safe to repeat: it only creates what is missing, so the topology comes back after RabbitMQ restarts without its data.
 
+### Receiving transport requests
+
+DHL consumes `transport.requested` from its queue `dhl.transport-requests` (US-DHL-01). The same consumer handles every leg: the Warehouse sends `WAREHOUSE_TO_PRINTZ`, PRINTZ `PRINTZ_TO_CUSTOMER`, HK Export `SUPPLIER_TO_WAREHOUSE` and the Webshop `CUSTOMER_TO_WAREHOUSE` (returns).
+
+`TransportRequestConsumer` saves every request as a `shipment`:
+
+- status `REGISTERED` ("Requested" in the user stories), plus a first `shipment_event` `REGISTERED`, so the history always starts there. Both are saved in one statement.
+- a unique `tracking_number` like `DHL-K7QW2M9XRT` (US-DHL-02 AC1). It is random, with no `0`, `O`, `1` or `I` because they are easy to mix up. In the very rare case that a number is already taken, DHL tries a new one, at most 3 times.
+- linked to its order, restock order or return through `reference_type` and `reference_id` (US-DHL-02 AC2), and to the request through `request_id`
+- the addresses as one line (`Industrieweg 1, 4331 AA Middelburg`), with the country in its own column, because the customs rule needs it
+- `expected_delivery_date` = `requested_pickup_date` + the transit time of the leg:
+
+| Leg | Transit time | Why |
+| --- | --- | --- |
+| `SUPPLIER_TO_WAREHOUSE` | 14 days | Hong Kong to the warehouse takes 2 weeks (HK-FR002) |
+| `WAREHOUSE_TO_PRINTZ` | Same day | The warehouse and PRINTZ are both in Middelburg |
+| `PRINTZ_TO_CUSTOMER` | 1 working day | The whole order is promised within 5 working days (CT-FR028), so DHL's part is short |
+| `CUSTOMER_TO_WAREHOUSE` | 1 working day | The same trip back, for a return |
+
+Working days skip the weekend: a parcel picked up on Friday is expected on Monday. The transit times are in `TRANSIT_TIME` in [src/shipments/deliveryDate.ts](src/shipments/deliveryDate.ts).
+
+The message is acknowledged only after the shipment is saved, so it is not lost when DHL stops halfway: RabbitMQ delivers it again. When saving fails, `consume.ts` requeues the message once after 2 seconds and then drops it, so it can never loop (the same as hk-export-service).
+
+Not yet in this step: checking the message against the contract (an incomplete message now fails while saving and is dropped after one retry, CODE-DHL-09), the van estimate (CODE-DHL-10), publishing `shipment.registered` (CODE-DHL-11) and ignoring a request that arrives twice (US-DHL-14).
+
+**Try it yourself.** HK Export already sends `transport.requested` when a restock order is dispatched. To try another leg, publish one by hand. Start DHL and RabbitMQ (`docker compose up --build dhl-service` in `code/backend`), then:
+
+```bash
+docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routing_key=transport.requested \
+  payload='{"event_id":"5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11","event_type":"transport.requested","event_version":1,"occurred_at":"2026-12-11T14:00:00Z","producer":"PRINTZ","correlation_id":"aaaaaaaa-1111-4111-8111-111111111111","data":{"request_id":"bbbbbbbb-2222-4222-8222-222222222222","leg":"PRINTZ_TO_CUSTOMER","reference_type":"ORDER","reference_id":"aaaaaaaa-1111-4111-8111-111111111111","origin":{"street":"Printstraat 5","postal_code":"4331 BB","city":"Middelburg","country":"NL"},"destination":{"street":"Hoofdstraat 10","postal_code":"3511 CD","city":"Utrecht","country":"NL"},"parcel":{"weight_kg":2.5,"volume_cm3":12000},"is_priority":false,"requested_pickup_date":"2026-12-11T14:00:00Z"}}'
+docker compose logs dhl-service
+```
+
+The log shows `Shipment DHL-... registered for PRINTZ_TO_CUSTOMER (ORDER aaaaaaaa-...), expected 2026-12-14T14:00:00.000Z`: picked up on Friday, so delivered on Monday. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `transport.requested`.
+
 ---
 
 ## Startup and RabbitMQ
@@ -117,7 +168,7 @@ DHL declares the exchange, its queues and the bindings after every (re)connect. 
 DHL starts without any other service running (US-DHL-15). The HTTP server starts first, then the service connects to RabbitMQ in the background:
 
 - When RabbitMQ is not reachable yet, DHL does not crash but retries with a growing wait: 1s, 2s, 4s, ... up to 30s between attempts.
-- After connecting, DHL declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)). If that fails, the attempt counts as failed and DHL retries.
+- After connecting, DHL declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)) and starts consuming transport requests. If that fails, the attempt counts as failed and DHL retries.
 - When an open connection is lost, DHL starts reconnecting the same way.
 - `/health` keeps responding the whole time and shows the connection in `broker`.
 
