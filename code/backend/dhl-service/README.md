@@ -62,7 +62,7 @@ src/
 │   └── rabbitmq.ts             # The shared connection instance, declares the topology and starts consuming on connect
 ├── messaging/
 │   ├── consume.ts          # Reads a queue, acks a message only after it is handled
-│   ├── messages.ts         # Types of the messages DHL receives (API Message Design)
+│   ├── schemas.ts          # zod schemas of the messages DHL receives (API Message Design)
 │   └── topology.ts         # All exchange, queue and routing key names, and declareTopology()
 └── shipments/
     ├── address.ts          # Address type and the one-line format stored in the database
@@ -75,7 +75,7 @@ data/                       # Local SQLite database (git-ignored)
 tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── consumers/
-│   └── TransportRequestConsumer.test.ts  # One shipment per leg, tracking numbers, ack after saving
+│   └── TransportRequestConsumer.test.ts  # One shipment per leg, tracking numbers, ack after saving, invalid requests
 ├── helpers/
 │   ├── fakeChannel.ts      # A fake RabbitMQ channel: the test delivers messages and checks the acks
 │   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
@@ -86,6 +86,7 @@ tests/
 │   └── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 ├── messaging/
 │   ├── consume.test.ts     # Ack after handling, requeue once, drop what is not JSON
+│   ├── schemas.test.ts     # Which transport requests are valid
 │   └── topology.test.ts    # Declare tests with a mocked channel
 └── shipments/
     ├── deliveryDate.test.ts    # Transit time per leg, weekends skipped
@@ -149,7 +150,24 @@ Working days skip the weekend: a parcel picked up on Friday is expected on Monda
 
 The message is acknowledged only after the shipment is saved, so it is not lost when DHL stops halfway: RabbitMQ delivers it again. When saving fails, `consume.ts` requeues the message once after 2 seconds and then drops it, so it can never loop (the same as hk-export-service).
 
-Not yet in this step: checking the message against the contract (an incomplete message now fails while saving and is dropped after one retry, CODE-DHL-09), the van estimate (CODE-DHL-10), publishing `shipment.registered` (CODE-DHL-11) and ignoring a request that arrives twice (US-DHL-14).
+**Invalid requests (US-DHL-01 AC4).** Before anything is saved, the message is checked against the zod schema in [src/messaging/schemas.ts](src/messaging/schemas.ts), the same approach as hk-export-service and warehouse-service. A request is rejected when, for example:
+
+- `parcel.weight_kg` or `parcel.volume_cm3` is missing, 0 or negative (DHL needs both to estimate the vans)
+- `leg` or `reference_type` is unknown, or the `reference_type` does not belong to the leg (`SUPPLIER_TO_WAREHOUSE` needs `RESTOCK_ORDER`, `WAREHOUSE_TO_PRINTZ` and `PRINTZ_TO_CUSTOMER` need `ORDER`, `CUSTOMER_TO_WAREHOUSE` needs `RETURN`)
+- a return has no `order_id`, an ID is not a uuid, a date is not an ISO timestamp or a country is not a 2-letter code
+- the `producer` is not a service that asks DHL for transport (`WAREHOUSE`, `PRINTZ`, `HK_EXPORT`, `WEBSHOP`)
+
+A rejected request saves nothing. The error is logged with its `request_id` and `event_id` and the fields that are wrong, for example:
+
+```text
+Rejected transport request (request_id bbbbbbbb-..., event_id 5f0c3a52-...): it does not match the event contract
+✖ Invalid input: expected number, received undefined
+  → at data.parcel.weight_kg
+```
+
+The message is then removed from the queue and not retried, because it would fail the same way every time.
+
+Not yet in this step: the van estimate (CODE-DHL-10), publishing `shipment.registered` (CODE-DHL-11) and ignoring a request that arrives twice (US-DHL-14).
 
 **Try it yourself.** HK Export already sends `transport.requested` when a restock order is dispatched. To try another leg, publish one by hand. Start DHL and RabbitMQ (`docker compose up --build dhl-service` in `code/backend`), then:
 
@@ -159,7 +177,7 @@ docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routi
 docker compose logs dhl-service
 ```
 
-The log shows `Shipment DHL-... registered for PRINTZ_TO_CUSTOMER (ORDER aaaaaaaa-...), expected 2026-12-14T14:00:00.000Z`: picked up on Friday, so delivered on Monday. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `transport.requested`.
+The log shows `Shipment DHL-... registered for PRINTZ_TO_CUSTOMER (ORDER aaaaaaaa-...), expected 2026-12-14T14:00:00.000Z`: picked up on Friday, so delivered on Monday. Remove `"weight_kg":2.5,` from the payload and publish again to see the request being rejected. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `transport.requested`.
 
 ---
 
