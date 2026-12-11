@@ -137,6 +137,9 @@ describe('the B2B issue email', () => {
 
 /** Tests for US-CT-26 AC1: the email goes out by itself within 1 minute. Fake timers, so no test waits 30 seconds. */
 describe('the timing of the B2B issue email', () => {
+  /** A promised delivery date for the queued orders; these tests are about when the email goes, not its urgency. */
+  const PROMISED = new Date('2026-12-02T17:00:00Z');
+
   beforeEach(() => {
     jest.useFakeTimers();
   });
@@ -146,7 +149,7 @@ describe('the timing of the B2B issue email', () => {
   });
 
   it('AC1: sends the email after collecting for 30 seconds, within the minute of the AC', async () => {
-    queueB2bAlert('PRINT_FAILED: Colours came out wrong', 'G4U-2026-000123');
+    queueB2bAlert('PRINT_FAILED: Colours came out wrong', 'G4U-2026-000123', PROMISED);
 
     await jest.advanceTimersByTimeAsync(COLLECT_MS - 1);
     expect(sendEmail).not.toHaveBeenCalled();
@@ -157,12 +160,12 @@ describe('the timing of the B2B issue email', () => {
   });
 
   it('puts an order that comes within the 30 seconds in the same email, and starts a new email after it', async () => {
-    queueB2bAlert('PRINT_FAILED: Colours came out wrong', 'G4U-2026-000123');
+    queueB2bAlert('PRINT_FAILED: Colours came out wrong', 'G4U-2026-000123', PROMISED);
     await jest.advanceTimersByTimeAsync(10_000);
-    queueB2bAlert('PRINT_FAILED: Colours came out wrong', 'G4U-2026-000124');
+    queueB2bAlert('PRINT_FAILED: Colours came out wrong', 'G4U-2026-000124', PROMISED);
 
     await jest.advanceTimersByTimeAsync(COLLECT_MS);
-    queueB2bAlert('PRINT_FAILED: Colours came out wrong', 'G4U-2026-000125');
+    queueB2bAlert('PRINT_FAILED: Colours came out wrong', 'G4U-2026-000125', PROMISED);
     await jest.advanceTimersByTimeAsync(COLLECT_MS);
 
     expect(sendEmail).toHaveBeenCalledTimes(2);
@@ -172,8 +175,8 @@ describe('the timing of the B2B issue email', () => {
   });
 
   it('sends every waiting email at once on a shutdown, and not again when their 30 seconds run out', async () => {
-    queueB2bAlert('PRINT_FAILED: Colours came out wrong', 'G4U-2026-000123');
-    queueB2bAlert('LOST_PACKAGE: Parcel not found at the depot', 'G4U-2026-000124');
+    queueB2bAlert('PRINT_FAILED: Colours came out wrong', 'G4U-2026-000123', PROMISED);
+    queueB2bAlert('LOST_PACKAGE: Parcel not found at the depot', 'G4U-2026-000124', PROMISED);
 
     await sendAllB2bAlerts();
     expect(sendEmail).toHaveBeenCalledTimes(2);
