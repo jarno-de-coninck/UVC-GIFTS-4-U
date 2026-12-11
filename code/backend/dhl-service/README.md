@@ -2,7 +2,7 @@
 
 The service for DHL, the transport company of GIFTS-4-U. It will receive transport requests for every leg (Hong Kong → warehouse, warehouse → PRINTZ, PRINTZ → customer and returns from the customer), register each shipment with a tracking number and a van estimate, and publish every status change as an event. See the DHL section of [products/api-specification.md](../../../products/api-specification.md) for the planned endpoints and events, and the use case [Deliver shipment](../../../products/use-cases/deliver-shipment.md) for the full flow.
 
-> For now the service receives transport requests, saves them as shipments with a van estimate and publishes `shipment.registered` through its outbox, with a health endpoint, its own database and a Docker setup. Advancing a shipment and the shipment endpoints are added in later issues.
+> For now the service receives transport requests, saves them as shipments with a van estimate and publishes `shipment.registered` through its outbox. Through its API a shipment can be listed, looked up and advanced to `PICKED_UP`, `IN_TRANSIT` and `DELIVERED`, which publishes the matching event. It has a health endpoint, its own database and a Docker setup. The delay and failure scenarios and the DHL frontend are added in later issues.
 
 ## Quick Start
 
@@ -50,7 +50,7 @@ On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server s
 
 ```text
 src/
-├── app.ts                  # Express app with /health, kept separate so tests can import it
+├── app.ts                  # Express app with /health and the shipment routes, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, connects to RabbitMQ and starts the outbox relay
 ├── generated/prisma/      # Generated Prisma client (git-ignored, created by npm install)
 ├── consumers/
@@ -67,9 +67,14 @@ src/
 │   ├── OutboxRelay.ts      # Background job that publishes the outbox and marks what RabbitMQ confirmed
 │   ├── schemas.ts          # zod schemas of the messages DHL receives and publishes (API Message Design)
 │   └── topology.ts         # All exchange, queue and routing key names, and declareTopology()
+├── routes/
+│   └── shipments.ts        # GET /shipments, GET /shipments/:trackingNumber and POST .../advance
 └── shipments/
     ├── address.ts          # Address type and the one-line format stored in the database
+    ├── advanceShipment.ts  # Next status + SHIPMENT_EVENT + status event in the outbox, in one transaction
     ├── deliveryDate.ts     # Expected delivery date: pickup date + transit time per leg
+    ├── shipmentResource.ts # The Shipment the API returns, with van estimate and history
+    ├── shipmentStatus.ts   # The next status of a shipment, so no step can be skipped
     ├── trackingNumber.ts   # Random, unique tracking numbers like DHL-K7QW2M9XRT
     └── vanEstimate.ts      # Van type and number of vans from the van capacity table
 prisma/
@@ -92,12 +97,16 @@ tests/
 │   ├── ChannelSender.test.ts   # Publish options, wait for the confirm, no channel while RabbitMQ is down
 │   ├── consume.test.ts         # Ack after handling, requeue once, drop what is not JSON
 │   ├── EventPublisher.test.ts  # Only valid events are sent
-│   ├── fixtures.ts             # A valid shipment.registered to copy in tests
+│   ├── fixtures.ts             # Valid shipment events to copy in tests
 │   ├── OutboxRelay.test.ts     # Publish once, mark as published, wait while RabbitMQ is down, within 2 seconds
 │   ├── schemas.test.ts         # Which transport requests and shipment events are valid
 │   └── topology.test.ts        # Declare tests with a mocked channel
+├── routes/
+│   └── shipments.test.ts       # List, filters, paging, one shipment, advance step by step, 404 and 409
 └── shipments/
+    ├── advanceShipment.test.ts # Status events, two advances at the same time, rollback
     ├── deliveryDate.test.ts    # Transit time per leg, weekends skipped
+    ├── shipmentStatus.test.ts  # Next status, delivered and failed refused, continue after a delay
     ├── trackingNumber.test.ts  # Format and uniqueness
     └── vanEstimate.test.ts     # Smallest van that fits, several vans, capacities from the table
 
@@ -208,13 +217,22 @@ Like the API specification, the estimate is calculated and not stored in its own
 
 DHL never publishes straight to RabbitMQ. It uses the same outbox as hk-export-service and warehouse-service, so an event is not lost while RabbitMQ is down (DHL-FR012):
 
-1. `TransportRequestConsumer` saves the shipment, its first `shipment_event` and a `shipment.registered` row in `outbox_event` in **one transaction** (US-DHL-13 AC1). There is never a shipment without its event, or the other way around.
+1. `TransportRequestConsumer` saves the shipment, its first `shipment_event` and a `shipment.registered` row in `outbox_event` in **one transaction** (US-DHL-13 AC1). There is never a shipment without its event, or the other way around. In the same way, `/advance` saves the new status, its `shipment_event` and the status event in one transaction.
 2. `OutboxRelay` runs every `OUTBOX_RELAY_INTERVAL_MS` (500 ms by default). It reads up to `OUTBOX_RELAY_BATCH_SIZE` rows without `published_at` (100 by default), oldest first, and sends each through `EventPublisher`, which checks it against the schema in [src/messaging/schemas.ts](src/messaging/schemas.ts).
 3. `ChannelSender` publishes it on `gifts4u.events` with the `event_type` as routing key, on a confirm channel. Only after RabbitMQ confirms it does the relay set `published_at`, so it is never published again (US-DHL-13 AC3).
 
 While RabbitMQ is down, the round stops, the events stay in the outbox and a later round publishes them once DHL has reconnected. The relay logs this only once, not every round. An event that breaks the contract is never published: it is logged and stays in the outbox, because that can only be a bug in DHL.
 
-`shipment.registered` contains the ShipmentBase fields (`shipment_id`, `tracking_number`, `request_id`, `leg`, `reference_type`, `reference_id`, `is_redelivery`), so every service can link the tracking number to its order or restock order (US-DHL-02 AC3), plus `expected_delivery_date`, `van_type` and `van_count`. `correlation_id` is copied from the transport request, and `causation_id` is its `event_id`.
+Every shipment event contains the ShipmentBase fields (`shipment_id`, `tracking_number`, `request_id`, `leg`, `reference_type`, `reference_id`, `is_redelivery`), so every service can link the tracking number to its order or restock order (US-DHL-02 AC3). On top of that:
+
+| Event | Extra fields | Sent when |
+| --- | --- | --- |
+| `shipment.registered` | `expected_delivery_date`, `van_type`, `van_count` | A transport request is saved |
+| `shipment.picked_up` | `picked_up_at` | `/advance` on a `REGISTERED` shipment (US-DHL-04 AC1) |
+| `shipment.in_transit` | none (`location` is optional and not sent yet) | `/advance` on a `PICKED_UP` shipment (AC2) |
+| `shipment.delivered` | `delivered_at` | `/advance` on an `IN_TRANSIT` shipment (AC3) |
+
+`correlation_id` is copied from the transport request and saved on the shipment, so all events of a shipment have the same one: the order or restock order (for a return, the order it belongs to). `shipment.registered` has the request's `event_id` as `causation_id`; the status events have none, because they come from the DHL frontend and not from a message.
 
 An event is published within about 1 second after the shipment is saved, well within the 2 seconds of DHL-NFR001. Keep `OUTBOX_RELAY_INTERVAL_MS` at 500 or less: a round is skipped while the previous one is still busy, so an event can wait almost two intervals.
 
@@ -240,7 +258,7 @@ DHL has its own SQLite database (US-DHL-16), managed with Prisma. No other servi
 
 | Table | Contents |
 | --- | --- |
-| `shipment` | One row per shipment, with a unique `tracking_number`, the `leg`, the `reference_type` and `reference_id` (order, restock order or return), the addresses, weight, volume, `status` and `expected_delivery_date`. A re-delivery is a new row with `is_redelivery` true |
+| `shipment` | One row per shipment, with a unique `tracking_number`, the `leg`, the `reference_type` and `reference_id` (order, restock order or return), the `correlation_id` of its transport request, the addresses, weight, volume, `status` and `expected_delivery_date`. A re-delivery is a new row with `is_redelivery` true |
 | `shipment_event` | The history of a shipment: one row per status change. For `DELAYED` and `FAILED` it also has the exception type, problem dimension, reason and, for a delay, the revised delivery date |
 | `van_capacity` | Van types with their max weight and volume, used for the van estimate (DHL-FR003) |
 | `outbox_event` | Events waiting to be published to RabbitMQ (outbox pattern), so none are lost when the broker is down. Same table as hk-export-service and warehouse-service |
@@ -264,6 +282,28 @@ To change the vans, add a new migration instead of editing this one. After chang
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "dhl-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while DHL is (re)connecting to RabbitMQ |
+| `GET` | `/shipments` | All shipments, newest first, as `{ data, page, page_size, total }`. Optional filters `leg` and `status`, and `page` (default 1) and `page_size` (default 25), like hk-export-service. An unknown leg or status or an invalid page gives `400 VALIDATION_FAILED` |
+| `GET` | `/shipments/{tracking_number}` | One Shipment, or `404 NOT_FOUND` |
+| `POST` | `/shipments/{tracking_number}/advance` | Moves the shipment to its next status, publishes the event and returns `200` with the Shipment. `404` for an unknown tracking number, `409 CONFLICT` for a delivered or failed shipment |
+
+Through the gateway the same paths start with `/api/dhl`, for example `GET http://localhost:3000/api/dhl/shipments`.
+
+**The Shipment resource** has the `shipment` columns in `snake_case` (dates in ISO 8601, UTC), plus `van_type` and `van_count` (calculated with the current van capacity table, see [Van estimate](#van-estimate)) and `history`: the `shipment_event` rows, oldest first.
+
+**Advancing a shipment (US-DHL-04).** A shipment always moves one step: `REGISTERED` → `PICKED_UP` → `IN_TRANSIT` → `DELIVERED`. The next status is calculated from the current one in [src/shipments/shipmentStatus.ts](src/shipments/shipmentStatus.ts); the caller cannot choose it, so a step can never be skipped (AC4). Each step saves a `shipment_event` with the time (AC5) and writes its event to the outbox (see [Publishing events](#publishing-events-outbox)).
+
+- A `DELIVERED` shipment gives `409` with `Shipment DHL-... is already delivered`. Nothing is saved or published.
+- A `FAILED` shipment also gives `409`: the Control Tower can ask for a re-delivery, which becomes a new shipment.
+- A `DELAYED` shipment continues from the last step it reached, so a delay never skips or repeats a step.
+- Two advances at the same moment cannot both go through: the status is only changed while it is still the one that was read. The second one gets `409` and is asked to reload.
+
+**Try it yourself.** Register a shipment as in [Receiving transport requests](#receiving-transport-requests), then:
+
+```bash
+curl http://localhost:4005/shipments?status=REGISTERED
+curl -X POST http://localhost:4005/shipments/DHL-.../advance   # PICKED_UP, then IN_TRANSIT, then DELIVERED
+curl -X POST http://localhost:4005/shipments/DHL-.../advance   # once more after DELIVERED: 409
+```
 
 ---
 
