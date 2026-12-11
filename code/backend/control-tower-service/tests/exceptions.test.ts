@@ -8,6 +8,7 @@
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
 import { envelope, exceptionInfo, orderReceived, ORDER_ID } from './helpers/events.js';
+import type { EventEnvelope, ExceptionEvent } from '../src/events.js';
 
 createTestDatabase('test-exceptions');
 
@@ -19,6 +20,10 @@ const { transitDaysSchema } = await import('../src/handleException.js');
 /** The exceptions of the test order, oldest first. */
 const exceptionsOfOrder = () =>
   prisma.orderException.findMany({ where: { orderId: ORDER_ID }, orderBy: { createdAt: 'asc' } });
+
+/** A partner reports an issue of `exceptionType` on the test order with `eventType`, about its SKU TSH-WHT-M-001. */
+const report = (eventType: string, producer: EventEnvelope['producer'], exceptionType: ExceptionEvent['exception']['exception_type']) =>
+  handleEvent(envelope(eventType, { order_id: ORDER_ID, sku: 'TSH-WHT-M-001', ...exceptionInfo(exceptionType, 'TIME') }, producer));
 
 beforeEach(async () => {
   await clearOrders(prisma);
@@ -49,6 +54,12 @@ describe('US-CT-08 register exceptions', () => {
     expect(await exceptionsOfOrder()).toEqual([
       expect.objectContaining({ exceptionType: 'OUT_OF_STOCK', reason: 'Test: OUT_OF_STOCK', followUpStatus: 'OPEN' }),
     ]);
+  });
+
+  it('AC2: a customs delay from DHL saves a CUSTOMS_DELAY issue on the order', async () => {
+    await report('shipment.delayed', 'DHL', 'CUSTOMS_DELAY');
+
+    expect((await exceptionsOfOrder()).map((issue) => issue.exceptionType)).toEqual(['CUSTOMS_DELAY']);
   });
 });
 
