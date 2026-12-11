@@ -65,6 +65,8 @@ describe('US-CT-11 register return events', () => {
         orderId: ORDER_ID,
         step: 'REQUESTED',
         reason: 'WRONG_PRINT',
+        // No outcome yet: the webshop hasn't assessed the return
+        outcome: null,
         requestedAt: new Date(OCCURRED_AT),
       },
     ]);
