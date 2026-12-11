@@ -8,6 +8,7 @@
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
 import { envelope, exceptionInfo, orderReceived, ORDER_ID } from './helpers/events.js';
+import type { EventEnvelope, ExceptionEvent } from '../src/events.js';
 
 createTestDatabase('test-exceptions');
 
@@ -19,6 +20,10 @@ const { transitDaysSchema } = await import('../src/handleException.js');
 /** The exceptions of the test order, oldest first. */
 const exceptionsOfOrder = () =>
   prisma.orderException.findMany({ where: { orderId: ORDER_ID }, orderBy: { createdAt: 'asc' } });
+
+/** A partner reports an issue of `exceptionType` on the test order with `eventType`, about its SKU TSH-WHT-M-001. */
+const report = (eventType: string, producer: EventEnvelope['producer'], exceptionType: ExceptionEvent['exception']['exception_type']) =>
+  handleEvent(envelope(eventType, { order_id: ORDER_ID, sku: 'TSH-WHT-M-001', ...exceptionInfo(exceptionType, 'TIME') }, producer));
 
 beforeEach(async () => {
   await clearOrders(prisma);
@@ -32,23 +37,17 @@ afterAll(async () => {
 /** Tests for US-CT-08: every exception a partner reports is saved on its order. */
 describe('US-CT-08 register exceptions', () => {
   it('AC1: stock.out_of_stock saves an OUT_OF_STOCK exception on the order', async () => {
-    await handleEvent(
-      envelope(
-        'stock.out_of_stock',
-        {
-          order_id: ORDER_ID,
-          sku: 'TSH-WHT-M-001',
-          quantity_requested: 2,
-          quantity_available: 0,
-          ...exceptionInfo('OUT_OF_STOCK', 'QUANTITY'),
-        },
-        'WAREHOUSE',
-      ),
-    );
+    await report('stock.out_of_stock', 'WAREHOUSE', 'OUT_OF_STOCK');
 
     expect(await exceptionsOfOrder()).toEqual([
       expect.objectContaining({ exceptionType: 'OUT_OF_STOCK', reason: 'Test: OUT_OF_STOCK', followUpStatus: 'OPEN' }),
     ]);
+  });
+
+  it('AC2: a customs delay from DHL saves a CUSTOMS_DELAY issue on the order', async () => {
+    await report('shipment.delayed', 'DHL', 'CUSTOMS_DELAY');
+
+    expect((await exceptionsOfOrder()).map((issue) => issue.exceptionType)).toEqual(['CUSTOMS_DELAY']);
   });
 });
 
@@ -74,18 +73,7 @@ describe('US-CT-17 revised delivery date of a PRINTZ delay', () => {
   });
 
   it('a delay without a revised_date still saves the exception, without a date', async () => {
-    await handleEvent(
-      envelope(
-        'print.delayed',
-        {
-          print_job_id: '4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09',
-          order_id: ORDER_ID,
-          is_reprint: false,
-          ...exceptionInfo('MACHINE_BREAKDOWN', 'TIME'),
-        },
-        'PRINTZ',
-      ),
-    );
+    await report('print.delayed', 'PRINTZ', 'MACHINE_BREAKDOWN');
 
     expect(await exceptionsOfOrder()).toEqual([
       expect.objectContaining({ exceptionType: 'MACHINE_BREAKDOWN', revisedDeliveryDate: null }),
