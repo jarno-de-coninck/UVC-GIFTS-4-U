@@ -1,0 +1,78 @@
+# webshop
+
+The webshop frontend for GIFTS-4-U, where customers browse the six products. It is a SvelteKit (Svelte 5, TypeScript) single-page app that follows the prototype style, styled with Tailwind CSS v4 like the other frontends. It only talks to `webshop-service` through the API gateway (`/api/webshop`); the gateway route is added with US-WS-04, until then set `VITE_WEBSHOP_API_URL=http://localhost:4002` to reach the service directly.
+
+For now it has the product overview. Stock and delivery times follow with US-WS-02. The cart, checkout and personalisation follow in other epics. The image of a product is a Material icon on a coloured tile until there are product photos.
+
+## Quick Start
+
+Needs Node.js 24.15 or newer (required by `jsdom`; `.npmrc` sets `engine-strict`, so `npm install` refuses older versions) and the API gateway with `webshop-service` running, for example `docker compose up --build api-gateway-service` in `code/backend`.
+
+```bash
+npm install
+npm run dev
+```
+
+Then open http://localhost:5173. In Docker Compose the shop is built into an nginx image and served on http://localhost:8081 (`docker compose up --build webshop-frontend` in `code/backend`).
+
+## Configuration
+
+The API base URL comes from `VITE_WEBSHOP_API_URL`, or from `VITE_API_URL` (the URL of the API gateway, the same variable the Control Tower and Warehouse frontends use, which the `Dockerfile` sets at build time). Leave both unset to use the gateway on `http://localhost:3000/api/webshop`. To set one, copy the template and fill it in:
+
+```bash
+cp .env.example .env
+```
+
+| Variable | Description | Default if unset |
+| --- | --- | --- |
+| `VITE_WEBSHOP_API_URL` | Base URL of the webshop API | `${VITE_API_URL}/api/webshop`, or `http://localhost:3000/api/webshop` |
+| `VITE_API_URL` | URL of the API gateway | `http://localhost:3000` |
+
+## Pages
+
+| Route | What |
+| --- | --- |
+| `/` | All gifts: a card per product with its image, name and price (US-WS-01) |
+
+## Structure (Atomic Design)
+
+```text
+src/
+├── app.html                # HTML shell with the fonts
+├── app.css                 # Tailwind import, the prototype colours and fonts (@theme) and base styles
+├── lib/
+│   ├── api/webshopApi.ts   # fetchProducts() and getWebshopApiBase(): the webshop API through the gateway
+│   ├── assets/favicon.svg
+│   ├── components/
+│   │   ├── molecules/PageHeader.svelte       # Page title with an optional subtitle
+│   │   ├── molecules/ProductCard.svelte      # One product in the overview
+│   │   ├── organisms/AppHeader.svelte        # GIFTS 4 U logo and the navigation
+│   │   └── organisms/ProductGrid.svelte      # The cards of all products
+│   ├── productVisuals.ts   # The icon and colour tile of each SKU, until there are product photos
+│   ├── types/product.ts    # The Product type of the API and the formatting of the price
+│   └── index.ts            # Exports of src/lib, imported as #lib
+└── routes/
+    ├── +layout.svelte      # AppHeader around every page
+    ├── +layout.ts          # Browser only, no server-side rendering
+    └── +page.svelte        # The overview of all gifts
+tests/
+├── fixtures.ts             # Example products and API responses
+├── components/             # The components, mirroring src/lib/components
+├── lib/                    # The API client and the formatting
+└── routes/                 # Both pages with a fake API
+```
+
+Style components with Tailwind classes, not `<style>` blocks. The prototype colours and fonts from `@theme` in `app.css` are available as classes such as `bg-page`, `text-ink`, `text-muted`, `bg-yellow` and `font-display`.
+
+New components go in `src/lib/components/atoms/` (basic building blocks), `molecules/` (small combinations) or `organisms/` (full page sections). Their tests mirror that path in `tests/components/`.
+
+## Scripts
+
+```bash
+npm run dev      # Start with hot reload on http://localhost:5173
+npm run build    # Build the static app into build/
+npm run preview  # Serve the build locally
+npm test         # Run the Vitest tests in tests/
+npm run lint     # Run ESLint
+npm run check    # Run svelte-check: types and Svelte warnings
+```

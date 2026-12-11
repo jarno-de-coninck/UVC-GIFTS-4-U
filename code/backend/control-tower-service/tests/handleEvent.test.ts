@@ -39,6 +39,13 @@ describe('handleEvent', () => {
     await expect(handleEvent(envelope('shipment.registered', {}, 'DHL'))).resolves.toBeUndefined();
   });
 
+  it('skips a command the Control Tower sent itself, without an error', async () => {
+    const command = envelope('reprint.requested', { order_id: ORDER_ID }, 'CONTROL_TOWER');
+
+    await expect(handleEvent(command)).resolves.toBeUndefined();
+    expect(await prisma.orderEvent.count()).toBe(0);
+  });
+
   it('AC5: saves the event with its type, time and reporting partner', async () => {
     const event = envelope('order.received', orderReceived);
 
@@ -56,7 +63,13 @@ describe('handleEvent', () => {
   });
 
   it('AC5: saves an event that is not about a known order without an order', async () => {
-    const data = { restock_order_id: '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', sku: 'MUG-WHT-330ML-001' };
+    const data = {
+      restock_order_id: '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12',
+      sku: 'MUG-WHT-330ML-001',
+      quantity_ordered: 500,
+      trigger_type: 'AUTOMATIC',
+      requested_delivery_date: '2026-12-10T14:03:00Z',
+    };
     const event = envelope('restock.ordered', data, 'WAREHOUSE', data.restock_order_id);
 
     await handleEvent(event);

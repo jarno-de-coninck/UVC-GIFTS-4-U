@@ -3,7 +3,7 @@
  *
  * @module types
  */
-import type { ExceptionType, OrderStatus } from '../generated/prisma/enums.js';
+import type { ActionStatus, ActionType, ExceptionType, OrderStatus } from '../generated/prisma/enums.js';
 
 /** The OrderException resource: a problem a partner reported on an order. More fields are added per acceptance criterion. */
 export interface OrderException {
@@ -14,6 +14,15 @@ export interface OrderException {
   revised_delivery_date: string | null;
 }
 
+/** One item of a TrackedOrder, from TRACKED_ORDER_ITEM. */
+export interface OrderItem {
+  /** Same id as the order item in the webshop */
+  order_item_id: string;
+  sku: string;
+  /** How many the customer ordered: the most a reprint can be for */
+  quantity: number;
+}
+
 /** The TrackedOrder resource. More fields are added per acceptance criterion. */
 export interface TrackedOrder {
   order_id: string;
@@ -22,6 +31,8 @@ export interface TrackedOrder {
   customer_type: 'B2B' | 'B2C';
   /** The SKU of every product in the order */
   skus: string[];
+  /** Every item of the order, so an action such as a reprint can name the item */
+  items: OrderItem[];
   /** The latest happy flow step of the order; grows with the OrderStatus enum in the Prisma schema */
   current_status: OrderStatus;
   /** ISO 8601 timestamp, for example `2026-12-02T17:00:00.000Z` */
@@ -34,12 +45,24 @@ export interface TrackedOrder {
   open_exceptions: OrderException[];
 }
 
+/** The filters of `GET /orders`; a filter that is left out filters nothing. */
+export interface OrderFilters {
+  /** Only orders with this current status */
+  status?: OrderStatus;
+  /** Only orders with an item of this SKU */
+  sku?: string;
+}
+
 /** The StockItem resource: the last known stock of one SKU. More fields are added per acceptance criterion. */
 export interface StockItem {
   sku: string;
   product_name: string;
   /** quantity_available from the latest stock.level_changed: what is left to sell */
   current_stock: number;
+  /** reorder_point from the latest stock.level_changed: below it, the Warehouse orders new stock */
+  reorder_point: number;
+  /** True when current_stock is below reorder_point (products/api-specification.md, StockItem) */
+  is_stock_risk: boolean;
 }
 
 /** The OrderEvent resource: one event in the timeline of an order. More fields are added per acceptance criterion. */
@@ -49,6 +72,40 @@ export interface OrderEvent {
   event_type: string;
   /** ISO 8601 timestamp of when it happened at the partner, not when the Control Tower received it */
   occurred_at: string;
+  /** The Partner that reported it, for example `WAREHOUSE` */
+  producer: string;
+}
+
+/** The PartnerAction resource: an action the employee started at a partner. */
+export interface PartnerAction {
+  action_id: string;
+  /** Null for an action that is not about one order, such as an extra restock */
+  order_id: string | null;
+  /** The Partner the command goes to, for example `WAREHOUSE` */
+  partner: string;
+  action_type: ActionType;
+  /** REQUESTED until the partner answers */
+  status: ActionStatus;
+  /** The reason the employee entered */
+  notes: string;
+  /** ISO 8601 timestamp of when the employee started the action */
+  triggered_at: string;
+}
+
+/** The StockTrend resource: the numbers of one week. More fields are added per acceptance criterion. */
+export interface StockTrend {
+  /** The Monday the week starts on, as `YYYY-MM-DD` */
+  week_start_date: string;
+  /** Number of orders the webshop received that week */
+  order_count: number;
+}
+
+/** The days the insights are about, as dates in Amsterdam; both days are included. */
+export interface Period {
+  /** The first day, as 00:00 UTC of that date */
+  from: Date;
+  /** The last day, as 00:00 UTC of that date */
+  to: Date;
 }
 
 /** Which page of a list is asked for. */

@@ -27,6 +27,24 @@ const returnRequested = {
   reason: 'WRONG_PRINT',
 };
 
+/** The data of a return.resolved event as described in products/api-message-design.md: the webshop assessed the return above. */
+const returnResolved = {
+  return_id: RETURN_ID,
+  order_id: ORDER_ID,
+  order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e',
+  resolution: 'REPRINT',
+  requires_physical_return: false,
+};
+
+/** The data of a return.received event as described in products/api-message-design.md: the returned product is back at the Warehouse. */
+const returnReceived = {
+  return_id: RETURN_ID,
+  order_id: ORDER_ID,
+  sku: 'TSH-BLK-L-001',
+  quantity: 1,
+  restocked: false,
+};
+
 beforeEach(async () => {
   await clearOrders(prisma);
   await handleEvent(envelope('order.received', orderReceived));
@@ -70,6 +88,99 @@ describe('US-CT-11 register return events', () => {
     expect(await prisma.orderReturn.findMany()).toEqual([
       expect.objectContaining({ returnId: RETURN_ID, step: 'ASSESSED', reason: 'WRONG_PRINT' }),
     ]);
+  });
+
+  it('AC2: return.resolved changes the step of the return to ASSESSED', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'ASSESSED', reason: 'WRONG_PRINT' });
+  });
+
+  it('a late return.resolved does not move a received return back', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+    await handleEvent(envelope('return.received', returnReceived, 'WAREHOUSE'));
+
+    await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'RECEIVED' });
+  });
+
+  it('AC2: a return.resolved handled before its return.requested still ends with step ASSESSED', async () => {
+    // The first event finds no return yet and warns
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'ASSESSED', reason: 'WRONG_PRINT' });
+    warn.mockRestore();
+  });
+
+  it('a return.resolved about another order does not change this return', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const otherOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    await handleEvent(envelope('return.resolved', { ...returnResolved, order_id: otherOrderId }, 'WEBSHOP', otherOrderId));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'REQUESTED' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(otherOrderId));
+    warn.mockRestore();
+  });
+
+  it('a return.resolved for an unknown return saves nothing, logs a warning and still logs the event', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
+
+    expect(await prisma.orderReturn.count()).toBe(0);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(RETURN_ID));
+    expect(await prisma.orderEvent.count({ where: { eventType: 'return.resolved' } })).toBe(1);
+    warn.mockRestore();
+  });
+
+  it('AC3: return.received changes the step of an assessed return to RECEIVED', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+    await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
+
+    await handleEvent(envelope('return.received', returnReceived, 'WAREHOUSE'));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'RECEIVED', reason: 'WRONG_PRINT' });
+  });
+
+  it('AC3: return.received also moves a return that is not assessed yet to RECEIVED', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    // The product can be back at the Warehouse before the webshop assessed the return
+    await handleEvent(envelope('return.received', returnReceived, 'WAREHOUSE'));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'RECEIVED' });
+  });
+
+  it('AC3: a return.received handled before its return.requested still ends with step RECEIVED', async () => {
+    // The first events find no return yet and warn
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
+    await handleEvent(envelope('return.received', returnReceived, 'WAREHOUSE'));
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'RECEIVED', reason: 'WRONG_PRINT' });
+    warn.mockRestore();
+  });
+
+  it('a return.received about another order does not change this return', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const otherOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    await handleEvent(envelope('return.received', { ...returnReceived, order_id: otherOrderId }, 'WAREHOUSE', otherOrderId));
+
+    expect(await prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } })).toMatchObject({ step: 'REQUESTED' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(otherOrderId));
+    warn.mockRestore();
   });
 
   it('a return for an unknown order saves no return, logs a warning and still logs the event', async () => {

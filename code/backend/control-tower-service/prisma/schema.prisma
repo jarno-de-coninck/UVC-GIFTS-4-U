@@ -63,6 +63,7 @@ model TrackedOrder {
   events               OrderEvent[]
   exceptions           OrderException[]
   returns              OrderReturn[]
+  actions              PartnerAction[]
 
   @@map("tracked_order")
 }
@@ -70,10 +71,12 @@ model TrackedOrder {
 /// TRACKED_ORDER_ITEM from the Control Tower ERD: one row per product in an order.
 model TrackedOrderItem {
   /// Same id as the order item in the webshop
-  id      String       @id
-  orderId String       @map("order_id")
-  sku     String
-  order   TrackedOrder @relation(fields: [orderId], references: [orderId])
+  id       String       @id
+  orderId  String       @map("order_id")
+  sku      String
+  /// How many the customer ordered, so a reprint can never be for more
+  quantity Int
+  order    TrackedOrder @relation(fields: [orderId], references: [orderId])
 
   @@map("tracked_order_item")
 }
@@ -85,6 +88,7 @@ model Partner {
   name      String @unique
   orders    TrackedOrder[]
   events    OrderEvent[]
+  actions   PartnerAction[]
 
   @@map("partner")
 }
@@ -190,4 +194,81 @@ model StockSnapshot {
   lastUpdatedAt DateTime @map("last_updated_at")
 
   @@map("stock_snapshot")
+}
+
+/// The steps of a restock order to Hong Kong Novelty Goods, in order (US-CT-24).
+enum RestockStatus {
+  ORDERED
+  CONFIRMED
+  IN_TRANSIT
+  DELIVERED
+}
+
+/// RESTOCK_OVERVIEW from the Control Tower ERD: a restock order of the Warehouse at Hong Kong Novelty Goods.
+/// More columns are added per acceptance criterion.
+model RestockOrder {
+  /// Same id as restock_order_id in the restock events
+  restockOrderId       String        @id @map("restock_order_id")
+  /// No relation to STOCK_SNAPSHOT: a restock can arrive before the first stock level of its SKU
+  sku                  String
+  quantityOrdered      Int           @map("quantity_ordered")
+  status               RestockStatus
+  /// From restock.confirmed; empty until Hong Kong Novelty Goods confirms the restock order
+  expectedDeliveryDate DateTime?     @map("expected_delivery_date")
+  /// From restock.delayed: why the expected delivery date moved; empty while the restock order has no delay
+  delayReason          String?       @map("delay_reason")
+  /// occurred_at of the latest event about this restock order
+  lastUpdatedAt        DateTime      @map("last_updated_at")
+
+  @@map("restock_overview")
+}
+
+/// The actions the employee can start at a partner (products/api-specification.md, POST /actions).
+enum ActionType {
+  REPRINT
+  REDELIVERY
+  EXTRA_RESTOCK
+}
+
+/// REQUESTED once the command is saved, COMPLETED when the partner answers (products/api-message-design.md).
+enum ActionStatus {
+  REQUESTED
+  COMPLETED
+}
+
+/// PARTNER_ACTION from the Control Tower ERD: an action the employee started at a partner.
+/// Without triggered_by_user_id: the Control Tower has no users yet (login is a Won't Have, FR031).
+model PartnerAction {
+  /// Same id as action_id in the command
+  actionId    String        @id @default(uuid()) @map("action_id")
+  /// Empty for an extra restock, which is about an SKU and not about an order
+  orderId     String?       @map("order_id")
+  /// The partner the command goes to, e.g. WAREHOUSE for a reprint
+  partnerId   String        @map("partner_id")
+  actionType  ActionType    @map("action_type")
+  status      ActionStatus  @default(REQUESTED)
+  /// The reason the employee entered
+  notes       String
+  triggeredAt DateTime      @default(now()) @map("triggered_at")
+  order       TrackedOrder? @relation(fields: [orderId], references: [orderId])
+  partner     Partner       @relation(fields: [partnerId], references: [partnerId])
+
+  @@map("partner_action")
+}
+
+/// OUTBOX_EVENT (products/erd.md, Outbox pattern): a message saved in the same transaction as its data,
+/// and sent to RabbitMQ by a background job, so it is not lost when RabbitMQ is down.
+model OutboxEvent {
+  /// Becomes event_id in the envelope
+  eventId       String    @id @default(uuid()) @map("event_id")
+  eventType     String    @map("event_type")
+  correlationId String    @map("correlation_id")
+  /// The data of the message
+  payload       Json
+  /// Empty until the background job sent it
+  publishedAt   DateTime? @map("published_at")
+  /// Becomes occurred_at in the envelope
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@map("outbox_event")
 }

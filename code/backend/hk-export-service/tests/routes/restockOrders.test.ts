@@ -1,5 +1,5 @@
 /**
- * Supertest tests for the restock order endpoints (US-HK-06 AC1, backend part, and US-HK-04 AC1).
+ * Supertest tests for the restock order endpoints (US-HK-06 AC1 and AC2, backend part, US-HK-04 AC1 and AC3, US-HK-05 AC1 and AC4, and US-HK-07 AC1 and AC2).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API returns from the HK database.
@@ -20,12 +20,12 @@ const UNKNOWN_ID = '99999999-9999-4999-8999-999999999999';
 let prisma: PrismaClient;
 let app: express.Express;
 
-/** Saves a confirmed restock order of 50 × MUG-001 created at `createdAt`. */
+/** Saves a confirmed restock order of 50 × MUG-WHT-330ML-001 created at `createdAt`. */
 const addOrder = (restockOrderId: string, createdAt: string) =>
   prisma.supplierRestockOrder.create({
     data: {
       restockOrderId,
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       quantityOrdered: 50,
       createdAt: new Date(createdAt),
       expectedDeliveryDate: new Date('2026-12-16T10:00:00Z'),
@@ -65,7 +65,7 @@ describe('GET /restock-orders', () => {
     expect(res.body.data).toEqual([
       {
         restock_order_id: OLDER_ID,
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         quantity_ordered: 50,
         quantity_dispatched: 0,
         status: 'CONFIRMED',
@@ -132,7 +132,7 @@ describe('GET /restock-orders/:restockOrderId', () => {
     const res = await request(app).get(`/restock-orders/${OLDER_ID}`);
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ restock_order_id: OLDER_ID, sku: 'MUG-001', status: 'CONFIRMED' });
+    expect(res.body).toMatchObject({ restock_order_id: OLDER_ID, sku: 'MUG-WHT-330ML-001', status: 'CONFIRMED' });
     expect(res.body.exceptions).toEqual([
       {
         exception_id: '33333333-3333-4333-8333-333333333333',
@@ -154,6 +154,16 @@ describe('GET /restock-orders/:restockOrderId', () => {
   });
 });
 
+describe('GET /restock-orders/stream', () => {
+  it('answers with the live stream, not as a restock order id (US-HK-06 AC2)', async () => {
+    // A HEAD request ends as soon as the headers are in, so the open stream doesn't keep the test waiting
+    const res = await request(app).head('/restock-orders/stream');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('text/event-stream');
+  });
+});
+
 describe('POST /restock-orders/:restockOrderId/dispatch', () => {
   it('returns 200 with the dispatched restock order', async () => {
     await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
@@ -163,7 +173,7 @@ describe('POST /restock-orders/:restockOrderId/dispatch', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       restock_order_id: OLDER_ID,
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       quantity_ordered: 50,
       quantity_dispatched: 50,
       status: 'DISPATCHED',
@@ -172,16 +182,129 @@ describe('POST /restock-orders/:restockOrderId/dispatch', () => {
     expect(res.body.dispatched_at).toEqual(expect.any(String));
   });
 
-  it('writes a restock.dispatched to the outbox', async () => {
+  it('writes a restock.dispatched and a transport.requested to the outbox', async () => {
     await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
 
     await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 50 });
 
-    expect(await prisma.outboxEvent.findMany()).toEqual([expect.objectContaining({ eventType: 'restock.dispatched', correlationId: OLDER_ID })]);
+    const rows = await prisma.outboxEvent.findMany({ orderBy: { eventType: 'asc' } });
+    expect(rows).toEqual([
+      expect.objectContaining({ eventType: 'restock.dispatched', correlationId: OLDER_ID }),
+      expect.objectContaining({ eventType: 'transport.requested', correlationId: OLDER_ID }),
+    ]);
+  });
+
+  it('returns 200 with PARTIALLY_DISPATCHED for a smaller quantity than ordered (US-HK-05 AC1)', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+    const res = await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 20 });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ quantity_ordered: 50, quantity_dispatched: 20, status: 'PARTIALLY_DISPATCHED' });
+  });
+
+  it.each([
+    ['missing', {}],
+    ['0', { quantity_dispatched: 0 }],
+    ['negative', { quantity_dispatched: -5 }],
+    ['not a whole number', { quantity_dispatched: 2.5 }],
+    ['text', { quantity_dispatched: '20' }],
+  ])('returns 400 VALIDATION_FAILED when quantity_dispatched is %s and changes nothing (US-HK-05 AC4)', async (_case, body) => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+    const res = await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    expect(res.body.error.message).toContain('quantity_dispatched');
+    expect(await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: OLDER_ID } })).toMatchObject({
+      status: 'CONFIRMED',
+      quantityDispatched: 0,
+    });
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('returns 422 BUSINESS_RULE_VIOLATED for more than ordered and changes nothing (US-HK-05 AC4)', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+    const res = await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 51 });
+
+    expect(res.status).toBe(422);
+    expect(res.body).toEqual({ error: { code: 'BUSINESS_RULE_VIOLATED', message: 'You can dispatch at most 50 items.' } });
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('returns 422 for more than the rest after a partial delivery', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+    await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 20 });
+
+    const res = await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 40 });
+
+    expect(res.status).toBe(422);
+    expect(res.body.error.message).toBe('You can dispatch at most 30 items.');
+    expect(await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: OLDER_ID } })).toMatchObject({
+      status: 'PARTIALLY_DISPATCHED',
+      quantityDispatched: 20,
+    });
   });
 
   it('returns 404 NOT_FOUND for an unknown restock order', async () => {
     const res = await request(app).post(`/restock-orders/${UNKNOWN_ID}/dispatch`).send({ quantity_dispatched: 50 });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Restock order ${UNKNOWN_ID} does not exist` } });
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('returns 409 CONFLICT for an order that is already fully dispatched and changes nothing', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+    await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 50 });
+    const orderBefore = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: OLDER_ID } });
+
+    const res = await request(app).post(`/restock-orders/${OLDER_ID}/dispatch`).send({ quantity_dispatched: 50 });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: { code: 'CONFLICT', message: `Restock order ${OLDER_ID} is already fully dispatched` } });
+    expect(await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: OLDER_ID } })).toEqual(orderBefore);
+    // Only the restock.dispatched and transport.requested of the first dispatch
+    expect(await prisma.outboxEvent.count()).toBe(2);
+  });
+});
+
+describe('POST /restock-orders/:restockOrderId/scenarios/delay', () => {
+  const delay = { reason: 'Container ship delayed', problem_dimension: 'TIME', delay_days: 5 };
+
+  it('returns 202 with the order, its new expected delivery date and the exception (US-HK-07 AC1)', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+    const res = await request(app).post(`/restock-orders/${OLDER_ID}/scenarios/delay`).send(delay);
+
+    expect(res.status).toBe(202);
+    expect(res.body).toMatchObject({
+      restock_order_id: OLDER_ID,
+      expected_delivery_date: '2026-12-21T10:00:00.000Z',
+      exceptions: [
+        {
+          restock_order_id: OLDER_ID,
+          exception_type: 'DISPATCH_DELAY',
+          problem_dimension: 'TIME',
+          reason: 'Container ship delayed',
+          revised_delivery_date: '2026-12-21T10:00:00.000Z',
+        },
+      ],
+    });
+  });
+
+  it('writes exactly one restock.delayed to the outbox (US-HK-07 AC2)', async () => {
+    await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+    await request(app).post(`/restock-orders/${OLDER_ID}/scenarios/delay`).send(delay);
+
+    expect(await prisma.outboxEvent.findMany()).toEqual([expect.objectContaining({ eventType: 'restock.delayed', correlationId: OLDER_ID })]);
+  });
+
+  it('returns 404 NOT_FOUND for an unknown restock order', async () => {
+    const res = await request(app).post(`/restock-orders/${UNKNOWN_ID}/scenarios/delay`).send(delay);
 
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Restock order ${UNKNOWN_ID} does not exist` } });

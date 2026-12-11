@@ -4,14 +4,40 @@
  * @module tests/lib/api
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchOrderEvents } from '../../src/lib/api.js';
+import { fetchOrderEvents, fetchTrends, requestAction } from '../../src/lib/api.js';
+import { ConflictError } from '../../src/lib/errors.js';
 import { orderEvent } from '../helpers/testData.js';
+// Its own line, so it doesn't touch the import above that other branches also change
+import { fetchOrders } from '../../src/lib/api.js';
+import { fetchAffectedOrders } from '../../src/lib/api.js';
+import { order } from '../helpers/testData.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+/** Tests for loading the open orders of the overview. */
+describe('fetchOrders', () => {
+  it('loads all open orders when no status is chosen', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchOrders();
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders$/));
+  });
+
+  it('US-CT-13 AC1: asks the API for the orders of the chosen status', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchOrders('IN_TRANSIT');
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\?status=IN_TRANSIT$/));
+  });
 });
 
 /** Tests for loading the timeline of an order. */
@@ -42,5 +68,90 @@ describe('fetchOrderEvents', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
 
     await expect(fetchOrderEvents('abc')).rejects.toThrow('Could not load the events of the order (404)');
+  });
+});
+
+/** Tests for loading the trends of the Insights page. */
+describe('fetchTrends', () => {
+  it('US-CT-34 AC1: returns the weeks from GET /trends', async () => {
+    const weeks = [{ week_start_date: '2026-11-23', order_count: 5 }];
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: weeks })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await fetchTrends()).toEqual(weeks);
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends$/));
+  });
+
+  it('throws when the API answers with an error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchTrends()).rejects.toThrow('Could not load the trends (500)');
+  });
+});
+
+/** Tests for loading the orders that wait for a short SKU (US-CT-23). */
+describe('fetchAffectedOrders', () => {
+  it('AC1: loads every page of the affected orders of the SKU', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(page([order({ order_id: '1' }), order({ order_id: '2' })], 3))
+      .mockResolvedValueOnce(page([order({ order_id: '3' })], 3));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const orders = await fetchAffectedOrders('MUG-WHT-330ML-001');
+
+    expect(orders.map((affected) => affected.order_id)).toEqual(['1', '2', '3']);
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.stringContaining('/stock/MUG-WHT-330ML-001/affected-orders?page=2'));
+  });
+
+  it('encodes the SKU, so a character like / cannot change the path', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchAffectedOrders('MUG/WHT');
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/stock/MUG%2FWHT/affected-orders'));
+  });
+
+  it('throws when the API answers with an error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchAffectedOrders('MUG-WHT-330ML-001')).rejects.toThrow('Could not load the affected orders (500)');
+  });
+});
+
+/** Tests for sending an action to a partner. */
+describe('requestAction', () => {
+  const reprint = {
+    action_type: 'REPRINT',
+    order_id: 'order-1',
+    order_item_id: 'item-1',
+    quantity: 1,
+    reason: 'Misprint'
+  } as const;
+
+  it('US-CT-30 AC1: posts the reprint request as JSON to /actions', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await requestAction(reprint);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/actions'),
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(reprint) })
+    );
+  });
+
+  it('throws when the API refuses the request', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 400 })));
+
+    await expect(requestAction(reprint)).rejects.toThrow('Could not send the request (400)');
+  });
+
+  it('throws a ConflictError with the message of the API when the action is not possible in the current state', async () => {
+    const body = { error: { code: 'CONFLICT', message: 'Order G4U-2026-000123 is not on its way to the customer.' } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 409 })));
+
+    await expect(requestAction(reprint)).rejects.toEqual(new ConflictError(body.error.message));
   });
 });

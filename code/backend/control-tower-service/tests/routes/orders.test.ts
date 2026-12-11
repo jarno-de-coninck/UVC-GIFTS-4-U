@@ -69,8 +69,8 @@ describe('GET /orders', () => {
     await receiveOrder({
       ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'),
       items: [
-        { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001' },
-        { order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'MUG-WHT-330ML-001' },
+        { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001', quantity: 1 },
+        { order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'MUG-WHT-330ML-001', quantity: 1 },
       ],
     });
 
@@ -222,6 +222,34 @@ describe('GET /orders', () => {
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: { code: 'VALIDATION_FAILED', message: 'page must be a positive whole number.' } });
   });
+
+  it('US-CT-13 AC1: returns only the open orders with the asked status, also in the total', async () => {
+    const reservedOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await receiveOrder(orderReceived(reservedOrderId, 'G4U-2026-000124'));
+    await handleEvent(envelope('stock.reserved', {}, 'WAREHOUSE', reservedOrderId));
+
+    const res = await request(app).get('/orders?status=STOCK_RESERVED');
+
+    expect(res.body).toMatchObject({
+      data: [expect.objectContaining({ order_number: 'G4U-2026-000124', current_status: 'STOCK_RESERVED' })],
+      total: 1,
+    });
+  });
+
+  it('US-CT-13 AC1: returns no orders for status DELIVERED, because delivered orders are not open', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    const res = await request(app).get('/orders?status=DELIVERED');
+
+    expect(res.body).toMatchObject({ data: [], total: 0 });
+  });
+
+  it('US-CT-13 AC1: answers 400 VALIDATION_FAILED for a status that does not exist', async () => {
+    const res = await request(app).get('/orders?status=LOST');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringMatching(/^status must be one of ORDER_RECEIVED, /) });
+  });
 });
 
 /** Tests for US-CT-21: the order detail page gets its order from GET /orders/:orderId. */
@@ -231,6 +259,18 @@ describe('GET /orders/:orderId', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ order_number: 'G4U-2026-000123', current_status: 'ORDER_RECEIVED' });
+  });
+
+  it('US-CT-30 AC1: returns the id and SKU of every item, so the page can request a reprint of one', async () => {
+    const orderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await receiveOrder({
+      ...orderReceived(orderId, 'G4U-2026-000124'),
+      items: [{ order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001', quantity: 3 }],
+    });
+
+    const res = await request(app).get(`/orders/${orderId}`);
+
+    expect(res.body.items).toEqual([{ order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001', quantity: 3 }]);
   });
 
   it('answers 404 NOT_FOUND for an unknown order', async () => {
@@ -301,6 +341,15 @@ describe('GET /orders/:orderId/events', () => {
 
     // An ISO 8601 string with milliseconds, as toISOString() writes it
     expect(res.body.data).toEqual([expect.objectContaining({ event_type: 'print.started', occurred_at: '2026-11-27T10:00:00.000Z' })]);
+  });
+
+  it('AC4: returns the partner that reported every event as producer', async () => {
+    await sendAt('stock.reserved', 'WAREHOUSE', '2026-11-26T15:00:00Z');
+    await sendAt('print.started', 'PRINTZ', '2026-11-27T10:00:00Z');
+
+    const res = await request(app).get('/orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/events');
+
+    expect(res.body.data.map((event: { producer: string }) => event.producer)).toEqual(['WAREHOUSE', 'PRINTZ']);
   });
 
   it('answers 404 NOT_FOUND for an unknown order', async () => {

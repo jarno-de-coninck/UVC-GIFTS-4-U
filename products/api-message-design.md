@@ -47,7 +47,7 @@ Every message has the same envelope. Only `data` is different per message type.
 | `event_version` | int | yes | Version of the `data` format, starts at 1. |
 | `occurred_at` | timestamp | yes | When it happened. |
 | `producer` | Partner | yes | The service that sent the message. |
-| `correlation_id` | uuid | yes | The `order_id` or `restock_order_id` the message is about. |
+| `correlation_id` | uuid | yes | The `order_id` or `restock_order_id` the message is about. For `restock.extra.requested`, which has neither yet, the `action_id`. |
 | `causation_id` | uuid | no | The `event_id` of the message that caused this one. |
 | `data` | object | yes | The content of the message, see [Messages](#messages). |
 
@@ -596,14 +596,14 @@ All HK Export messages include all fields of `RestockBase`.
 
 #### `restock.dispatched` (event)
 
-Sent together with a `transport.requested` (leg `SUPPLIER_TO_WAREHOUSE`).
+Sent together with a `transport.requested` (leg `SUPPLIER_TO_WAREHOUSE`), once per shipment. A partial delivery gives one event for each shipment, so a consumer adds up `quantity_dispatched` of all events of a restock order to get the total sent.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `quantity_ordered` | int | yes | |
-| `quantity_dispatched` | int | yes | |
-| `is_partial` | boolean | yes | True when less than ordered is sent |
-| `dispatched_at` | timestamp | yes | |
+| `quantity_dispatched` | int | yes | Sent in this shipment, not the total so far |
+| `is_partial` | boolean | yes | True when part of the order is still open after this shipment |
+| `dispatched_at` | timestamp | yes | When this shipment was sent |
 
 #### `restock.delayed` (event)
 
@@ -651,11 +651,11 @@ Sent to the warehouse, because a reprint needs a new blank product. The warehous
 
 #### `restock.extra.requested` (command)
 
-The warehouse answers with `restock.ordered` with `trigger_type` `MANUAL`.
+The warehouse answers with `restock.ordered` with `trigger_type` `MANUAL`. There is no order or restock order yet, so the `correlation_id` of this command is its `action_id`.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `action_id` | uuid | yes | |
+| `action_id` | uuid | yes | Also the `correlation_id` of the envelope |
 | `sku` | string | yes | |
 | `quantity` | int | yes | |
 | `reason` | string | yes | |

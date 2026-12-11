@@ -6,6 +6,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { subscribe } from '../lib/live.js';
+import { delayRestockOrder } from '../restock/delayRestockOrder.js';
 import { dispatchRestockOrder } from '../restock/dispatchRestockOrder.js';
 import { toRestockOrderResource } from '../restock/restockOrderResource.js';
 
@@ -13,6 +15,11 @@ import { toRestockOrderResource } from '../restock/restockOrderResource.js';
 const ListQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   page_size: z.coerce.number().int().min(1).default(25),
+});
+
+/** The body of a dispatch: a whole number of at least 1 (API specification). */
+const DispatchBody = z.object({
+  quantity_dispatched: z.int().min(1),
 });
 
 /**
@@ -56,7 +63,13 @@ export function createRestockOrdersRouter(db: PrismaClient): Router {
     }
   });
 
-  /** `GET /restock-orders/:restockOrderId` - one restock order with its exceptions, or `404`. */
+  /** `GET /restock-orders/stream` - Server-Sent Events: one message every time a restock order changed. */
+  router.get('/restock-orders/stream', (_req, res) => subscribe(res));
+
+  /**
+   * `GET /restock-orders/:restockOrderId` - one restock order with its exceptions, or `404`.
+   * Must stay below `/stream`, or "stream" is read as a restock order id.
+   */
   router.get('/restock-orders/:restockOrderId', async (req, res, next) => {
     const { restockOrderId } = req.params;
 
@@ -79,20 +92,60 @@ export function createRestockOrdersRouter(db: PrismaClient): Router {
 
   /**
    * `POST /restock-orders/:restockOrderId/dispatch` with `quantity_dispatched` -
-   * dispatches the order and returns it, or `404` for an unknown order.
+   * dispatches the order and returns it. `400` for a missing or invalid
+   * quantity, `404` for an unknown order, `409` for an order that is already
+   * fully dispatched and `422` for more than is still open.
    */
   router.post('/restock-orders/:restockOrderId/dispatch', async (req, res, next) => {
     const { restockOrderId } = req.params;
 
-    try {
-      const order = await dispatchRestockOrder(db, restockOrderId, req.body.quantity_dispatched);
+    const body = DispatchBody.safeParse(req.body);
+    if (!body.success) {
+      res.status(400).json({ error: { code: 'VALIDATION_FAILED', message: z.prettifyError(body.error) } });
+      return;
+    }
 
-      if (!order) {
+    try {
+      const result = await dispatchRestockOrder(db, restockOrderId, body.data.quantity_dispatched);
+
+      if (result.outcome === 'NOT_FOUND') {
+        res.status(404).json({ error: { code: 'NOT_FOUND', message: `Restock order ${restockOrderId} does not exist` } });
+        return;
+      }
+      if (result.outcome === 'ALREADY_DISPATCHED') {
+        res.status(409).json({ error: { code: 'CONFLICT', message: `Restock order ${restockOrderId} is already fully dispatched` } });
+        return;
+      }
+      if (result.outcome === 'TOO_MANY') {
+        // The message of the dispatch use case (E2)
+        res.status(422).json({ error: { code: 'BUSINESS_RULE_VIOLATED', message: `You can dispatch at most ${result.open} items.` } });
+        return;
+      }
+
+      res.json(toRestockOrderResource(result.order));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * `POST /restock-orders/:restockOrderId/scenarios/delay` with `reason`,
+   * `problem_dimension` and `delay_days` - saves the delay and returns `202`
+   * with the order, or `404` for an unknown order.
+   */
+  router.post('/restock-orders/:restockOrderId/scenarios/delay', async (req, res, next) => {
+    const { restockOrderId } = req.params;
+    const { reason, problem_dimension: problemDimension, delay_days: delayDays } = req.body;
+
+    try {
+      const result = await delayRestockOrder(db, restockOrderId, { reason, problemDimension, delayDays });
+
+      if (result.outcome === 'NOT_FOUND') {
         res.status(404).json({ error: { code: 'NOT_FOUND', message: `Restock order ${restockOrderId} does not exist` } });
         return;
       }
 
-      res.json(toRestockOrderResource(order));
+      res.status(202).json(toRestockOrderResource(result.order));
     } catch (error) {
       next(error);
     }

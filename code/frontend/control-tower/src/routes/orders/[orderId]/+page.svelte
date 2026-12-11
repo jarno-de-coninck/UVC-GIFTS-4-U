@@ -3,6 +3,7 @@
   import { resolve } from '$app/paths';
   import StatusBadge from '#lib/components/molecules/StatusBadge.svelte';
   import Timeline from '#lib/components/organisms/Timeline.svelte';
+  import ActionsCard from '#lib/components/organisms/ActionsCard.svelte';
   import { fetchOrder, fetchOrderEvents, subscribeToOrders } from '#lib/api.js';
   import type { OrderEvent, TrackedOrder } from '#lib/types.js';
 
@@ -35,7 +36,9 @@
 {#if order}
   <h1>{order.order_number}</h1>
   <StatusBadge status={order.current_status} />
-  <div class="mt-6 max-w-xl">
+  <!-- Same layout as the overview: the timeline, with the Actions card in the sidebar -->
+  <div class="mt-6 grid items-start gap-6 lg:grid-cols-[2fr_1fr] xl:grid-cols-[1fr_380px]">
     <Timeline {events} />
+    <ActionsCard {order} />
   </div>
 {/if}

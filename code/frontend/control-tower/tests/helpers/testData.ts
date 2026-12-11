@@ -19,6 +19,7 @@ export const order = (overrides: Partial<TrackedOrder> = {}): TrackedOrder => ({
   order_number: 'G4U-2026-000123',
   customer_type: 'B2C',
   skus: ['MUG-WHT-330ML-001'],
+  items: [{ order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'MUG-WHT-330ML-001', quantity: 1 }],
   current_status: 'PRINTING',
   promised_delivery_date: '2026-12-02T17:00:00.000Z',
   last_updated_at: '2026-11-26T14:03:00.000Z',
@@ -32,6 +33,8 @@ export const stockItem = (overrides: Partial<StockItem> = {}): StockItem => ({
   sku: 'MUG-WHT-330ML-001',
   product_name: 'Mug',
   current_stock: 48,
+  reorder_point: 20,
+  is_stock_risk: false,
   ...overrides
 });
 
@@ -40,5 +43,6 @@ export const orderEvent = (overrides: Partial<OrderEvent> = {}): OrderEvent => (
   event_id: '5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11',
   event_type: 'order.received',
   occurred_at: '2026-11-26T14:03:00.000Z',
+  producer: 'WEBSHOP',
   ...overrides
 });

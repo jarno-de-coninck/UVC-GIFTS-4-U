@@ -4,7 +4,7 @@
  * @module tests/lib/format
  */
 import { describe, it, expect } from 'vitest';
-import { formatDate, formatDateTime } from '../../src/lib/format.js';
+import { formatDate, formatDateTime, formatDay } from '../../src/lib/format.js';
 
 /** Tests for formatDate: a readable date in the Dutch time zone. */
 describe('formatDate', () => {
@@ -15,6 +15,13 @@ describe('formatDate', () => {
   it('uses the Dutch date, also when it is already the next day there', () => {
     // 23:30 UTC on 1 December is 00:30 on 2 December in Amsterdam
     expect(formatDate('2026-12-01T23:30:00.000Z')).toBe('2 Dec 2026');
+  });
+});
+
+/** Tests for formatDay: a short date that fits under a bar of a chart. */
+describe('formatDay', () => {
+  it('US-CT-34 AC1: writes the day and short month, without the year', () => {
+    expect(formatDay('2026-11-23')).toBe('23 Nov');
   });
 });
 

@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
+import { notifyRestockOrdersChanged } from '../lib/live.js';
 import { RestockOrderedEvent } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
 import { expectedDeliveryDate } from '../restock/deliveryDate.js';
@@ -61,7 +62,8 @@ export class RestockOrderConsumer {
    *
    * Both rows are written in one transaction, so there is never a confirmed
    * order without its event or the other way around. The outbox relay
-   * publishes the event later.
+   * publishes the event later. Every open table hears about a new order
+   * (US-HK-06 AC2), but not about a duplicate.
    */
   private async save({ event_id: orderedEventId, data }: RestockOrderedEvent): Promise<void> {
     const orderDate = new Date();
@@ -114,5 +116,6 @@ export class RestockOrderConsumer {
     }
 
     console.log(`Restock order ${data.restock_order_id} saved as CONFIRMED (${data.trigger_type}, ${data.quantity_ordered} × ${data.sku})`);
+    notifyRestockOrdersChanged();
   }
 }

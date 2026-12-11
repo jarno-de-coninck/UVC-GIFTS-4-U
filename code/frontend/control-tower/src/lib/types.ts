@@ -10,6 +10,14 @@ export type OrderException = {
   revised_delivery_date: string | null;
 };
 
+/** One item of a TrackedOrder. */
+export type OrderItem = {
+  order_item_id: string;
+  sku: string;
+  /** How many the customer ordered: the most a reprint can be for */
+  quantity: number;
+};
+
 /** The TrackedOrder resource of the Control Tower API (products/api-specification.md). */
 export type TrackedOrder = {
   order_id: string;
@@ -17,6 +25,8 @@ export type TrackedOrder = {
   customer_type: 'B2B' | 'B2C';
   /** The SKU of every product in the order */
   skus: string[];
+  /** Every item of the order, so an action such as a reprint can name the item */
+  items: OrderItem[];
   /** The latest happy flow step of the order */
   current_status: OrderStatus;
   /** ISO 8601 timestamp, for example `2026-12-02T17:00:00.000Z` */
@@ -36,6 +46,46 @@ export type OrderEvent = {
   event_type: string;
   /** ISO 8601 timestamp of when it happened at the partner */
   occurred_at: string;
+  /** The partner that reported it */
+  producer: Partner;
+};
+
+/** The body of `POST /actions` for a reprint of one order item. */
+export type ReprintRequest = {
+  action_type: 'REPRINT';
+  order_id: string;
+  order_item_id: string;
+  quantity: number;
+  /** Why the item is printed again, for example a misprint */
+  reason: string;
+};
+
+/** The body of `POST /actions` for an extra restock of one SKU, on top of the automatic restocks. */
+export type ExtraRestockRequest = {
+  action_type: 'EXTRA_RESTOCK';
+  sku: string;
+  quantity: number;
+  /** Why the extra stock is needed, for example a seasonal peak */
+  reason: string;
+};
+
+/** The body of `POST /actions` for a new delivery attempt; the API adds the tracking number of the parcel. */
+export type RedeliveryRequest = {
+  action_type: 'REDELIVERY';
+  order_id: string;
+  /** Why DHL delivers again, for example the customer was not home */
+  reason: string;
+};
+
+/** The body of `POST /actions`: `action_type` decides which other fields it has. */
+export type ActionRequest = ReprintRequest | ExtraRestockRequest | RedeliveryRequest;
+
+/** The StockTrend resource of the Control Tower API: the numbers of one week. */
+export type StockTrend = {
+  /** The Monday the week starts on, for example "2026-11-23" */
+  week_start_date: string;
+  /** Number of orders the webshop received that week */
+  order_count: number;
 };
 
 /** The StockItem resource of the Control Tower API: the last known stock of one SKU. */
@@ -44,4 +94,8 @@ export type StockItem = {
   product_name: string;
   /** What is left to sell */
   current_stock: number;
+  /** Below it, the Warehouse orders new stock */
+  reorder_point: number;
+  /** True when current_stock is below reorder_point */
+  is_stock_risk: boolean;
 };
