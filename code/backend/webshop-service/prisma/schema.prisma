@@ -1,0 +1,20 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// The fixed catalogue of six SKUs (WS-FR001), see PRODUCT in the webshop ERD (products/erd.md).
+model Product {
+  sku         String  @id
+  name        String
+  description String
+  unitPrice   Decimal @map("unit_price")
+
+  @@map("product")
+}

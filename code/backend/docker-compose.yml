@@ -50,19 +50,25 @@ services:
       AUTH_SERVICE_URL: http://auth-service:4001
       WAREHOUSE_SERVICE_URL: http://warehouse-service:4003
       CONTROL_TOWER_SERVICE_URL: http://control-tower-service:4007
+      WEBSHOP_SERVICE_URL: http://webshop-service:4002
       HK_EXPORT_SERVICE_URL: http://hk-export-service:4006
     depends_on:
       - car-service
       - auth-service
       - control-tower-service
+      - webshop-service
     ports:
       - "3000:3000"
 
   webshop-service:
     build: ./webshop-service
     environment:
+      # Its own SQLite file in its own volume: no other service mounts it (WS-TR002)
+      DATABASE_URL: file:/data/database.sqlite
       PORT: 4002
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    volumes:
+      - webshop-data:/data
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -162,10 +168,19 @@ services:
     ports:
       - "8080:80"
 
+  # The webshop frontend on http://localhost:8081; the browser calls the gateway on localhost:3000
+  webshop-frontend:
+    build: ../frontend/webshop
+    depends_on:
+      - api-gateway-service
+    ports:
+      - "8081:80"
+
 volumes:
   car-data:
   auth-data:
   warehouse-data:
+  webshop-data:
   printz-data:
   hk-export-data:
   control-tower-data:
