@@ -3,12 +3,15 @@
  *
  * @module consumers/TransportRequestConsumer
  */
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma, type PrismaClient, type Shipment } from '../generated/prisma/client.js';
-import { TransportRequestedEvent, type TransportRequestedData } from '../messaging/schemas.js';
+import { type ShipmentRegisteredEvent, TransportRequestedEvent } from '../messaging/schemas.js';
+import { RoutingKey } from '../messaging/topology.js';
 import { formatAddress } from '../shipments/address.js';
 import { expectedDeliveryDate } from '../shipments/deliveryDate.js';
 import { newTrackingNumber } from '../shipments/trackingNumber.js';
+import { estimateVans, loadVanTypes, type VanEstimate } from '../shipments/vanEstimate.js';
 
 /** How often a new tracking number is tried when the generated one is already taken. */
 const MAX_TRACKING_NUMBER_ATTEMPTS = 3;
@@ -25,7 +28,8 @@ const describeMessage = (message: unknown): string => {
 
 /**
  * Saves every valid incoming transport request as a new shipment
- * (US-DHL-01 AC1-AC3) and rejects invalid ones (US-DHL-01 AC4).
+ * (US-DHL-01 AC1-AC3) and rejects invalid ones (US-DHL-01 AC4). For every
+ * new shipment, `shipment.registered` goes into the outbox (US-DHL-02 AC3).
  *
  * The same consumer handles every leg: the leg, reference and addresses come
  * from the message. The database and the tracking number generator are
@@ -45,7 +49,8 @@ export class TransportRequestConsumer {
    * Validates one `transport.requested` message and saves it as a shipment
    * with status `REGISTERED`, a unique tracking number (US-DHL-02 AC1) and a
    * link to its order, restock order or return through `reference_type` and
-   * `reference_id` (US-DHL-02 AC2).
+   * `reference_id` (US-DHL-02 AC2). The van estimate is calculated from the
+   * van capacity table (US-DHL-03) and sent in `shipment.registered`.
    *
    * An invalid message, for example one without `weight_kg` or `volume_cm3`,
    * is logged and nothing is saved (US-DHL-01 AC4). It resolves normally, so
@@ -66,48 +71,91 @@ export class TransportRequestConsumer {
     }
 
     const { data } = result.data;
-    const shipment = await this.save(data);
+    const vans = estimateVans(data.parcel.weight_kg, data.parcel.volume_cm3, await loadVanTypes(this.db));
+    const shipment = await this.save(result.data, vans);
 
     console.log(
-      `Shipment ${shipment.trackingNumber} registered for ${data.leg} (${data.reference_type} ${data.reference_id}), expected ${shipment.expectedDeliveryDate.toISOString()}`,
+      `Shipment ${shipment.trackingNumber} registered for ${data.leg} (${data.reference_type} ${data.reference_id}), ${vans.vanCount} × ${vans.vanType}, expected ${shipment.expectedDeliveryDate.toISOString()}`,
     );
     return shipment;
   }
 
   /**
-   * Saves the shipment together with its first SHIPMENT_EVENT, so the
-   * history always starts with `REGISTERED`. Both are written in one
-   * statement, so there is never a shipment without its first event.
+   * Saves the shipment, its first SHIPMENT_EVENT and a `shipment.registered`
+   * in the outbox in one transaction (US-DHL-13 AC1): there is never a
+   * shipment without its first history row or without its event, or the
+   * other way around. The outbox relay publishes the event later.
    *
    * Tries again with a new tracking number when the generated one is
-   * already taken (unique index on `tracking_number`).
+   * already taken (unique index on `tracking_number`); the failed attempt
+   * is rolled back as a whole.
    */
-  private async save(data: TransportRequestedData): Promise<Shipment> {
+  private async save(request: TransportRequestedEvent, vans: VanEstimate): Promise<Shipment> {
+    const { data } = request;
     const registeredAt = new Date();
+    const deliveryDate = expectedDeliveryDate(data.leg, new Date(data.requested_pickup_date));
 
     for (let attempt = 1; ; attempt++) {
+      const shipmentId = randomUUID();
+      const trackingNumber = this.generateTrackingNumber();
+      const registered: ShipmentRegisteredEvent = {
+        event_id: randomUUID(),
+        event_type: RoutingKey.SHIPMENT_REGISTERED,
+        event_version: 1,
+        occurred_at: registeredAt.toISOString(),
+        producer: 'DHL',
+        // The order, restock order or (for a return) order the requester correlates on
+        correlation_id: request.correlation_id,
+        causation_id: request.event_id,
+        data: {
+          shipment_id: shipmentId,
+          tracking_number: trackingNumber,
+          request_id: data.request_id,
+          leg: data.leg,
+          reference_type: data.reference_type,
+          reference_id: data.reference_id,
+          is_redelivery: false,
+          expected_delivery_date: deliveryDate.toISOString(),
+          van_type: vans.vanType,
+          van_count: vans.vanCount,
+        },
+      };
+
       try {
-        return await this.db.shipment.create({
-          data: {
-            trackingNumber: this.generateTrackingNumber(),
-            requestId: data.request_id,
-            referenceType: data.reference_type,
-            referenceId: data.reference_id,
-            leg: data.leg,
-            originAddress: formatAddress(data.origin),
-            originCountry: data.origin.country,
-            destinationAddress: formatAddress(data.destination),
-            destinationCountry: data.destination.country,
-            weightKg: data.parcel.weight_kg,
-            volumeCm3: data.parcel.volume_cm3,
-            status: 'REGISTERED',
-            expectedDeliveryDate: expectedDeliveryDate(data.leg, new Date(data.requested_pickup_date)),
-            createdAt: registeredAt,
-            events: { create: { eventType: 'REGISTERED', occurredAt: registeredAt } },
-          },
-        });
+        const [shipment] = await this.db.$transaction([
+          this.db.shipment.create({
+            data: {
+              shipmentId,
+              trackingNumber,
+              requestId: data.request_id,
+              referenceType: data.reference_type,
+              referenceId: data.reference_id,
+              leg: data.leg,
+              originAddress: formatAddress(data.origin),
+              originCountry: data.origin.country,
+              destinationAddress: formatAddress(data.destination),
+              destinationCountry: data.destination.country,
+              weightKg: data.parcel.weight_kg,
+              volumeCm3: data.parcel.volume_cm3,
+              status: 'REGISTERED',
+              expectedDeliveryDate: deliveryDate,
+              createdAt: registeredAt,
+              events: { create: { eventType: 'REGISTERED', occurredAt: registeredAt } },
+            },
+          }),
+          this.db.outboxEvent.create({
+            data: {
+              eventId: registered.event_id,
+              eventType: registered.event_type,
+              correlationId: registered.correlation_id,
+              payload: JSON.stringify(registered),
+              createdAt: registeredAt,
+            },
+          }),
+        ]);
+        return shipment;
       } catch (error) {
-        // shipment_id is a fresh UUID, so a duplicate can only be the tracking number
+        // shipment_id and event_id are fresh UUIDs, so a duplicate can only be the tracking number
         const duplicate = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
         if (!duplicate || attempt >= MAX_TRACKING_NUMBER_ATTEMPTS) throw error;
       }
