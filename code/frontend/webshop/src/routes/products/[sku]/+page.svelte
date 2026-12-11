@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { page } from '$app/state';
+  import { resolve } from '$app/paths';
   import ProductDetail from '#lib/components/organisms/ProductDetail.svelte';
   import { fetchProduct } from '#lib/api/webshopApi.js';
   import type { Product } from '#lib/types/product.js';
@@ -26,7 +27,7 @@
 </script>
 
 <p class="mb-4">
-  <a href="/" class="font-semibold underline">
+  <a href={resolve('/')} class="font-semibold underline">
     <span class="material-icons" aria-hidden="true">arrow_back</span> All gifts
   </a>
 </p>
