@@ -66,6 +66,7 @@ prisma/
 └── seed.ts                 # Gives the coming days a default daily capacity
 tests/
 ├── app.test.ts             # Jest + supertest tests for the app
+├── noHttpClients.test.ts   # Fails when an HTTP client is added to package.json (PZ-TR004)
 ├── helpers/
 │   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
 ├── lib/
@@ -82,7 +83,7 @@ entrypoint.sh               # Docker start: runs the migrations, the optional se
 prisma.config.ts            # Prisma config: schema, migrations and DATABASE_URL
 tsconfig.json               # TypeScript config (ESM, NodeNext, src/ → dist/)
 jest.config.js              # Jest config for ESM + TypeScript
-eslint.config.js            # ESLint config, identical in every service
+eslint.config.js            # ESLint config, shared rules plus a PRINTZ-only block that blocks HTTP clients
 .env.example                # Template for your local .env
 ```
 
@@ -93,6 +94,14 @@ This service uses native ESM, so relative imports end in `.js` (TypeScript resol
 ## Communication with other services
 
 PRINTZ only talks to other services through its own API and RabbitMQ. It has no HTTP client and never calls another service directly (US-PZ-16). This keeps PRINTZ independent: it starts and keeps working when the webshop, warehouse, DHL or HK is down.
+
+This is not only an agreement: lint and tests enforce it (PZ-TR004), so CI fails when someone breaks it anyway.
+
+- `npm run lint` fails on importing `axios`, `node-fetch`, `undici`, `got`, `http`, `https`, `node:http` or `node:https`, and on using `fetch`. The rules are in the PRINTZ-only block at the end of `eslint.config.js`.
+- `tests/noHttpClients.test.ts` fails when one of those HTTP clients is added to `package.json`, before anyone imports it.
+- `tests/lib/ownDatabase.test.ts` fails when PRINTZ connects to any database other than its own (see [Database](#database)).
+
+When you need data from another service, subscribe to its events on RabbitMQ instead.
 
 ### RabbitMQ topology
 
