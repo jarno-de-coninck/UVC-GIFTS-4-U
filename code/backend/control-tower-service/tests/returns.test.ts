@@ -45,6 +45,9 @@ const returnReceived = {
   restocked: false,
 };
 
+/** The saved return of the test order. */
+const savedReturn = () => prisma.orderReturn.findUnique({ where: { returnId: RETURN_ID } });
+
 beforeEach(async () => {
   await clearOrders(prisma);
   await handleEvent(envelope('order.received', orderReceived));
@@ -194,6 +197,47 @@ describe('US-CT-11 register return events', () => {
     expect(await prisma.orderReturn.count()).toBe(0);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(unknownOrderId));
     expect(await prisma.orderEvent.count({ where: { eventType: 'return.requested' } })).toBe(1);
+    warn.mockRestore();
+  });
+
+  it.each([
+    ['AC5', 'REPRINT'],
+    ['AC6', 'REPLACEMENT'],
+    ['AC7', 'REFUND'],
+    ['the contract also allows', 'REJECTED'],
+  ])('%s: return.resolved with resolution %s saves it as the outcome of the return', async (_, resolution) => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    await handleEvent(envelope('return.resolved', { ...returnResolved, resolution }, 'WEBSHOP'));
+
+    expect(await savedReturn()).toMatchObject({ outcome: resolution });
+  });
+
+  it('AC4: accepts an agreed outcome without a received return, as the product does not always come back', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    await handleEvent(envelope('return.resolved', { ...returnResolved, resolution: 'REFUND', requires_physical_return: false }, 'WEBSHOP'));
+
+    expect(await savedReturn()).toMatchObject({ step: 'ASSESSED', outcome: 'REFUND' });
+  });
+
+  it('a late return.resolved still saves the outcome of a received return, without moving it back', async () => {
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+    await handleEvent(envelope('return.received', returnReceived, 'WAREHOUSE'));
+
+    await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
+
+    expect(await savedReturn()).toMatchObject({ step: 'RECEIVED', outcome: 'REPRINT' });
+  });
+
+  it('a return.resolved handled before its return.requested still gives the return its outcome', async () => {
+    // The first event finds no return yet and warns
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await handleEvent(envelope('return.resolved', returnResolved, 'WEBSHOP'));
+    await handleEvent(envelope('return.requested', returnRequested, 'WEBSHOP'));
+
+    expect(await savedReturn()).toMatchObject({ step: 'ASSESSED', outcome: 'REPRINT' });
     warn.mockRestore();
   });
 });
