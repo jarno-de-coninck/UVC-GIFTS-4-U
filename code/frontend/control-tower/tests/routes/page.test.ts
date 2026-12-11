@@ -6,7 +6,7 @@
  * @module tests/routes/page
  */
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
 import { fetchOrders, fetchStock } from '../../src/lib/api.js';
 import { order, stockItem } from '../helpers/testData.js';
@@ -38,8 +38,16 @@ const selectStatus = (value: string) => fireEvent.change(screen.getByLabelText('
 const printing = order({ order_id: '1', order_number: 'G4U-1', current_status: 'PRINTING' });
 const inTransit = order({ order_id: '2', order_number: 'G4U-2', current_status: 'IN_TRANSIT' });
 
+/** The key the page saves the status filter under. */
+const FILTER_KEY = 'control-tower.status-filter';
+
 /** Tests for the overview page. */
 describe('overview page', () => {
+  beforeEach(() => {
+    // The page saves the selected status, so a test must not start with the filter of the test before it
+    localStorage.clear();
+  });
+
   it('shows the Orders heading', () => {
     render(Page);
 
@@ -144,6 +152,81 @@ describe('overview page', () => {
 
     expect(fetchOrders).toHaveBeenLastCalledWith('IN_TRANSIT');
     expect(await screen.findByText('G4U-2')).toBeInTheDocument();
+  });
+
+  it('US-CT-13 AC2: shows all open orders again with "All statuses"', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce([printing, inTransit])
+      .mockResolvedValueOnce([inTransit])
+      .mockResolvedValueOnce([printing, inTransit]);
+    render(Page);
+    await screen.findByText('G4U-1');
+    await selectStatus('IN_TRANSIT');
+    await screen.findByText('G4U-2');
+
+    await selectStatus('');
+
+    expect(await screen.findByText('G4U-1')).toBeInTheDocument();
+    expect(screen.getByText('G4U-2')).toBeInTheDocument();
+    expect(fetchOrders).toHaveBeenLastCalledWith('');
+  });
+
+  it('US-CT-13 AC3: shows "No open orders with this status" when no order has the selected status', async () => {
+    vi.mocked(fetchOrders).mockResolvedValueOnce([printing]).mockResolvedValueOnce([]);
+    render(Page);
+    await screen.findByText('G4U-1');
+
+    await selectStatus('STOCK_RESERVED');
+
+    expect(await screen.findByText('No open orders with this status')).toBeInTheDocument();
+  });
+
+  it('US-CT-13 AC4: removes an order from the filtered list when it moves to another status, without a reload', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce([printing, inTransit])
+      .mockResolvedValueOnce([printing])
+      // The order is ready to ship now, so the API no longer returns it for PRINTING
+      .mockResolvedValueOnce([]);
+    render(Page);
+    await screen.findByText('G4U-1');
+    await selectStatus('PRINTING');
+    await screen.findByText('G4U-1');
+
+    live.sendUpdate();
+
+    expect(await screen.findByText('No open orders with this status')).toBeInTheDocument();
+    expect(screen.queryByText('G4U-1')).not.toBeInTheDocument();
+  });
+
+  it('US-CT-13 AC5: opens with the filter that was selected before the reload', async () => {
+    localStorage.setItem(FILTER_KEY, 'IN_TRANSIT');
+    vi.mocked(fetchOrders).mockResolvedValueOnce([inTransit]);
+
+    render(Page);
+
+    expect(await screen.findByText('G4U-2')).toBeInTheDocument();
+    expect(screen.getByLabelText('Status')).toHaveValue('IN_TRANSIT');
+    expect(fetchOrders).toHaveBeenLastCalledWith('IN_TRANSIT');
+  });
+
+  it('US-CT-13 AC5: saves every selected filter, also "All statuses"', async () => {
+    render(Page);
+
+    await selectStatus('PRINTING');
+    expect(localStorage.getItem(FILTER_KEY)).toBe('PRINTING');
+
+    await selectStatus('');
+    expect(localStorage.getItem(FILTER_KEY)).toBe('');
+  });
+
+  it('opens with all statuses when the saved filter is no status of the overview', async () => {
+    // Delivered orders are never in the overview, so it is not in the dropdown either
+    localStorage.setItem(FILTER_KEY, 'DELIVERED');
+
+    render(Page);
+
+    expect(screen.getByLabelText('Status')).toHaveValue('');
+    expect(fetchOrders).toHaveBeenLastCalledWith('');
   });
 
   it('US-CT-22 AC1: shows the stock it loaded from the API next to the orders', async () => {
