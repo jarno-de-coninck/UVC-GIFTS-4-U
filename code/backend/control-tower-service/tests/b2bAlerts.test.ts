@@ -117,6 +117,18 @@ describe('the B2B issue email', () => {
     expect(sendEmail.mock.calls[0][2]).toContain('- G4U-2026-000124 · Urgent');
   });
 
+  it('AC3: lists the most urgent order first', async () => {
+    await receiveOther('B2B', '2026-11-30T12:00:00Z');
+    // The later order first, so the order of arrival and the urgency differ
+    await breakdown(ORDER_ID);
+    await breakdown(OTHER_ID);
+
+    await sendB2bAlert(BREAKDOWN);
+
+    const text = sendEmail.mock.calls[0][2];
+    expect(text.indexOf('G4U-2026-000124')).toBeLessThan(text.indexOf('G4U-2026-000123'));
+  });
+
   it('lists an order hit twice by the same problem only once', async () => {
     await breakdown(ORDER_ID);
     // A second print.delayed with its own event id, like a reprint that breaks down too

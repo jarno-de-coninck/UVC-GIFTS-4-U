@@ -49,7 +49,7 @@ export function queueB2bAlert(problem: string, orderNumber: string, promisedDeli
 }
 
 /**
- * Emails the collected orders of `problem` to B2B_EMAIL_TO, each with its urgency at the moment of sending.
+ * Emails the collected orders of `problem` to B2B_EMAIL_TO, most urgent first, each with its urgency at the moment of sending.
  * Exported, so tests don't have to wait 30 seconds.
  * A failed send is only logged: the issues are already saved, and a mail server that is down must not stop the events.
  *
@@ -61,7 +61,10 @@ export async function sendB2bAlert(problem: string): Promise<void> {
   if (!orders) return;
   // One moment for the whole email, so orders with the same promised date get the same urgency
   const now = new Date();
-  const lines = [...orders].map(([orderNumber, promisedDeliveryDate]) => `- ${orderNumber} · ${urgency(promisedDeliveryDate, now)}`);
+  // Most urgent first: in a long email about one problem, the orders to pick up first are on top
+  const lines = [...orders]
+    .sort(([, a], [, b]) => a.getTime() - b.getTime())
+    .map(([orderNumber, promisedDeliveryDate]) => `- ${orderNumber} · ${urgency(promisedDeliveryDate, now)}`);
   const text = [`Issue: ${problem}`, '', 'B2B orders affected:', ...lines].join('\n');
   try {
     await sendEmail(process.env.B2B_EMAIL_TO || 'supply-chain@gifts4u.local', `Issue on B2B orders: ${problem}`, text);
