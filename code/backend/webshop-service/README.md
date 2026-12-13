@@ -120,6 +120,10 @@ The catalogue is fixed at six products (WS-FR001), so the products are inserted 
 
 The webshop only talks to other services through RabbitMQ, and keeps what it receives in its own database: it never calls another service directly and never reads another service's database (WS-TR003). This keeps the webshop independent: it starts and keeps showing the stock it has when the warehouse or RabbitMQ is down.
 
+### The API gateway
+
+The browser never calls this service directly: the frontend calls the API gateway, which forwards `/api/webshop/*` to this service and removes the prefix, so `GET /api/webshop/products` becomes `GET /products`. The gateway takes the URL of this service from `WEBSHOP_SERVICE_URL`. When this service is down, the gateway answers `502 UNAVAILABLE`.
+
 ### RabbitMQ topology
 
 Following the RabbitMQ setup in the API Message Design ([products/api-message-design.md](../../../products/api-message-design.md#rabbitmq-setup)), all services share one `topic` exchange, `gifts4u.events`, with the `event_type` as routing key. Every service declares its own queues and only binds the messages it needs. All names live in [src/messaging/topology.ts](src/messaging/topology.ts).
@@ -160,7 +164,7 @@ The message is acknowledged only after the stock is saved, and one message is ha
 
 ## API
 
-On port 4002. The API gateway route `/api/webshop` follows with US-WS-04. Lists have `page` (default 1) and `page_size` (default 25) and return `{ data, page, page_size, total }`. Errors have the format `{ "error": { "code", "message" } }`: `404 NOT_FOUND` for an unknown SKU and `400 VALIDATION_FAILED` for an invalid `page`.
+Through the gateway, with the prefix `/api/webshop`. Lists have `page` (default 1) and `page_size` (default 25) and return `{ data, page, page_size, total }`. Errors have the format `{ "error": { "code", "message" } }`: `404 NOT_FOUND` for an unknown SKU and `400 VALIDATION_FAILED` for an invalid `page`.
 
 | Method | Path | Description |
 | --- | --- | --- |
@@ -177,10 +181,10 @@ On port 4002. The API gateway route `/api/webshop` follows with US-WS-04. Lists 
 }
 ```
 
-**Try it yourself.** The warehouse does not publish `stock.level_changed` on `gifts4u.events` yet (its stock changes follow in the Warehouse epic), so publish one by hand. Start the webshop and RabbitMQ (`docker compose up --build webshop-service` in `code/backend`), then:
+**Try it yourself.** The warehouse does not publish `stock.level_changed` on `gifts4u.events` yet (its stock changes follow in the Warehouse epic), so publish one by hand. Start the webshop and RabbitMQ (`docker compose up --build webshop-service api-gateway-service` in `code/backend`), then:
 
 ```bash
-curl http://localhost:4002/products   # the six products
+curl http://localhost:3000/api/webshop/products   # the six products
 docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routing_key=stock.level_changed \
   payload='{"event_id":"5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11","event_type":"stock.level_changed","event_version":1,"occurred_at":"2026-12-07T14:00:00Z","producer":"WAREHOUSE","correlation_id":"a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21","data":{"sku":"MUG-001","product_name":"Mug","quantity_on_hand":200,"quantity_reserved":20,"quantity_available":180,"reorder_point":100,"physical_store_stock":30,"quantity_delta":-5}}'
 docker compose logs webshop-service
