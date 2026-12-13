@@ -1,6 +1,6 @@
 # webshop-service
 
-The service behind the GIFTS-4-U webshop. It serves the catalogue of the six products (WS-FR001) from its own database. `POST /orders` is still the proof of concept from the starter: it publishes the order to the `orders` exchange in RabbitMQ. See the Webshop section of [products/api-specification.md](../../../products/api-specification.md) for the endpoints.
+The service behind the GIFTS-4-U webshop. It serves the catalogue of the six products (WS-FR001) from its own database and receives the warehouse's stock changes through RabbitMQ (WS-TR003). `POST /orders` is still the proof of concept from the starter: it publishes the order to the `orders` exchange in RabbitMQ. See the Webshop section of [products/api-specification.md](../../../products/api-specification.md) for the endpoints and [products/api-message-design.md](../../../products/api-message-design.md) for the messages.
 
 ## Quick Start
 
@@ -8,7 +8,7 @@ The service behind the GIFTS-4-U webshop. It serves the catalogue of the six pro
 
 - Node.js 24 (current LTS)
 - npm
-- RabbitMQ, for example `docker compose up rabbitmq` in `code/backend`. The service publishes orders to it and does not start without it
+- RabbitMQ, for example `docker compose up rabbitmq` in `code/backend`. The service also starts without it, see [Startup and RabbitMQ](#startup-and-rabbitmq)
 
 ### Installation
 
@@ -50,14 +50,23 @@ On every start the container runs `prisma migrate deploy` before the server star
 ```text
 src/
 ├── app.ts                  # Express app: /health, /products and /orders, kept separate so tests can import it
-├── server.ts               # Loads .env, connects to RabbitMQ (orders) and starts the HTTP server
+├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ in the background
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
+├── consumers/
+│   ├── StockLevelConsumer.ts   # Validates stock.level_changed messages and saves the available stock of the product
+│   └── index.ts                # The consumer instance, wired to the webshop database
 ├── lib/
+│   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
+│   ├── consumerConnection.ts   # The shared connection; on connect declares the topology and starts consuming
 │   ├── RabbitMQPublisher.ts    # Publisher for the order proof of concept (orders exchange)
 │   ├── rabbitmq.ts             # The shared order publisher
 │   ├── prisma.ts               # The shared Prisma client for the webshop database
 │   ├── pagination.ts           # page and page_size from the query string
 │   └── errors.ts               # NotFoundError and ValidationError
+├── messaging/
+│   ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
+│   ├── consume.ts          # Reads a queue and acks each message only after it is handled
+│   └── schemas.ts          # zod schema of the stock.level_changed event the webshop receives
 ├── middleware/
 │   └── errorHandling.ts    # Turns errors into the error format of the API specification
 ├── routes/
@@ -74,7 +83,9 @@ prisma/
 tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── helpers/testDatabase.ts # Creates a fresh, migrated SQLite file per test file
-├── lib/                    # The migrations and the six products
+├── consumers/              # Stock saved, unknown SKUs and invalid messages
+├── lib/                    # Retry and reconnect with a fake broker, the migrations and the six products
+├── messaging/              # Topology, consume and schema tests, and a valid example event in fixtures.ts
 ├── routes/                 # HTTP layer of /products and /orders with a fake service
 └── services/               # The catalogue from a test database
 
@@ -92,14 +103,58 @@ This service uses native ESM, so relative imports end in `.js` (TypeScript resol
 
 ## Database
 
-The webshop has its own SQLite database that only this service connects to (WS-TR002). For now it has one table, `product`, the `PRODUCT` entity of the webshop ERD in [products/erd.md](../../../products/erd.md):
+The webshop has its own SQLite database that only this service connects to (WS-TR002). For this epic it has one table, `product`, the `PRODUCT` entity of the webshop ERD in [products/erd.md](../../../products/erd.md):
 
 | Column | Meaning |
 | --- | --- |
 | `sku` | Primary key, the same SKUs as the warehouse inventory (`TSH-001`, `MUG-001`, `PHC-001`, `CSH-001`, `DUV-001`, `STF-001`) |
 | `name`, `description`, `unit_price` | The catalogue data the webshop owns |
+| `cached_stock_level` | The available stock (on hand minus reserved) as the warehouse last reported it |
+| `stock_updated_at` | The `occurred_at` of the event the stock comes from. `NULL` until the warehouse has reported the stock of this product |
 
-The catalogue is fixed at six products (WS-FR001), so the products are inserted by a migration, like the partners of the Control Tower. Every database has them from the start, in tests too.
+The catalogue is fixed at six products (WS-FR001), so the products are inserted by a migration, like the partners of the Control Tower. Every database has them from the start, in tests too, and no restart or later migration touches the stock.
+
+---
+
+## Communication with other services
+
+The webshop only talks to other services through RabbitMQ, and keeps what it receives in its own database: it never calls another service directly and never reads another service's database (WS-TR003). This keeps the webshop independent: it starts and keeps showing the stock it has when the warehouse or RabbitMQ is down.
+
+### RabbitMQ topology
+
+Following the RabbitMQ setup in the API Message Design ([products/api-message-design.md](../../../products/api-message-design.md#rabbitmq-setup)), all services share one `topic` exchange, `gifts4u.events`, with the `event_type` as routing key. Every service declares its own queues and only binds the messages it needs. All names live in [src/messaging/topology.ts](src/messaging/topology.ts).
+
+| Direction | Routing key | Queue |
+| --- | --- | --- |
+| Receives from the warehouse | `stock.level_changed` | `webshop.stock-levels` (durable) |
+
+The webshop declares the exchange, its queue and the binding after every (re)connect. Declaring is safe to repeat: it only creates what is missing, so the topology comes back after RabbitMQ restarts without its data. The queue is durable, so stock changes sent while the webshop is down wait for it and are applied when it starts again.
+
+The order proof of concept still publishes to the separate `orders` fanout exchange of the starter code. That is not part of this topology and not changed by the catalogue.
+
+### Startup and RabbitMQ
+
+The catalogue is served from the webshop's own database, so the service starts without RabbitMQ. `server.ts` starts the HTTP server first and connects to RabbitMQ in the background, retrying with backoff and reconnecting when the connection drops. Until it is connected the webshop shows the stock it has. `GET /health` always answers `200` while the service runs and shows the state of the connection in `broker` (`connected` or `disconnected`).
+
+---
+
+## Receiving stock changes (WS-TR003)
+
+The webshop consumes `stock.level_changed` from its queue `webshop.stock-levels`. The warehouse sends it after every change of the stock of a SKU, with the whole stock of that SKU, not a difference.
+
+`StockLevelConsumer` first checks every message against `StockLevelChangedEvent` in [src/messaging/schemas.ts](src/messaging/schemas.ts): the full envelope with `producer` `WAREHOUSE` and `event_version` 1, and in `data` a `sku`, whole non-negative quantities, and a `quantity_available` that equals `quantity_on_hand` minus `quantity_reserved`. For a valid message it saves `quantity_available` as `cached_stock_level` and the `occurred_at` as `stock_updated_at` of that product, in one update.
+
+- **No duplicates to filter.** The event holds the whole stock, so applying it twice gives the same result. That is why the webshop does not keep a list of processed `event_id`s (API Message Design, Reliability): there is nothing a duplicate could break.
+- **Unknown SKUs are ignored.** The catalogue is fixed, so a `stock.level_changed` for another SKU is logged and dropped.
+- **Invalid messages are not saved.** The webshop logs the `event_id`, the `sku` and every field that is wrong, and acks the message. A message that can't be handled (not JSON, or saving fails) is logged and dropped instead of requeued, because both would fail again on every retry. The next stock change of that SKU corrects the stock.
+
+```text
+Rejected stock level (event_id 5f0c3a52-..., sku MUG-001): it does not match the event contract
+✖ Too small: expected number to be >=0
+  → at data.quantity_available
+```
+
+The message is acknowledged only after the stock is saved, and one message is handled at a time, so stock changes are applied in the order they arrive.
 
 ---
 
@@ -121,5 +176,16 @@ On port 4002. The API gateway route `/api/webshop` follows with US-WS-04. Lists 
   "unit_price": 14.95
 }
 ```
+
+**Try it yourself.** The warehouse does not publish `stock.level_changed` on `gifts4u.events` yet (its stock changes follow in the Warehouse epic), so publish one by hand. Start the webshop and RabbitMQ (`docker compose up --build webshop-service` in `code/backend`), then:
+
+```bash
+curl http://localhost:4002/products   # the six products
+docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routing_key=stock.level_changed \
+  payload='{"event_id":"5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11","event_type":"stock.level_changed","event_version":1,"occurred_at":"2026-12-07T14:00:00Z","producer":"WAREHOUSE","correlation_id":"a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21","data":{"sku":"MUG-001","product_name":"Mug","quantity_on_hand":200,"quantity_reserved":20,"quantity_available":180,"reorder_point":100,"physical_store_stock":30,"quantity_delta":-5}}'
+docker compose logs webshop-service
+```
+
+The log shows `Stock of MUG-001 saved: 180 available`. Publish a message for a SKU that is not in the catalogue to see it ignored. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `stock.level_changed`.
 
 ---

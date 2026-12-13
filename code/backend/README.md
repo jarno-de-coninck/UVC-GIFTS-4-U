@@ -9,7 +9,7 @@ The backend of the GIFTS-4-U supply chain platform: one microservice per partner
 | [api-gateway-service](api-gateway-service/) | 3000 | From the starter | Single entry point. Proxies `/cars` to `car-service`, `/auth` to `auth-service` and `/api/control-tower` to `control-tower-service`. See [api-gateway-service/README.md](api-gateway-service/README.md) |
 | [car-service](car-service/) | 4000 | From the starter | Example Express + Prisma/SQLite API with `GET /cars`. See [car-service/README.md](car-service/README.md) |
 | [auth-service](auth-service/) | 4001 | From the starter | JWT auth API: register, login and me. See [auth-service/README.md](auth-service/README.md) |
-| [webshop-service](webshop-service/) | 4002 | In progress | The product catalogue (`GET /products`). `POST /orders` is still a proof of concept that publishes the order to the `orders` exchange in RabbitMQ. See [webshop-service/README.md](webshop-service/README.md) |
+| [webshop-service](webshop-service/) | 4002 | In progress | The product catalogue (`GET /products`), with the stock saved from `stock.level_changed` events. `POST /orders` is still a proof of concept that publishes the order to the `orders` exchange in RabbitMQ. See [webshop-service/README.md](webshop-service/README.md) |
 | [warehouse-service](warehouse-service/) | 4003 | Proof of concept | Consumes orders from the `orders` exchange (queue `warehouse.orders`) |
 | [control-tower-service](control-tower-service/) | 4007 | In progress | Saves orders from the `orders` exchange (queue `control-tower.orders`) |
 | [printz-service](printz-service/) | | Not started | Print jobs at PRINTZ |
