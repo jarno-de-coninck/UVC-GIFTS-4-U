@@ -1,3 +1,1 @@
-import { OrderConsumer } from './OrderConsumer.js';
-
-export const orderConsumer = new OrderConsumer();
+export { OrderConsumer } from './OrderConsumer.js';

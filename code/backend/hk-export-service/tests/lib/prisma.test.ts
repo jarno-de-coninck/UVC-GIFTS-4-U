@@ -16,7 +16,7 @@ const RESTOCK_ORDER_ID = 'b7d2c1e4-3a5f-4c6d-9e8f-1a2b3c4d5e6f';
 
 const restockOrder = {
   restockOrderId: RESTOCK_ORDER_ID,
-  sku: 'MUG-001',
+  sku: 'MUG-WHT-330ML-001',
   quantityOrdered: 50,
   expectedDeliveryDate: new Date('2026-12-16T00:00:00Z'),
 };

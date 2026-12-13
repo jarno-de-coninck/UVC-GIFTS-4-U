@@ -5,7 +5,7 @@ This document describes the messages that the services send to each other over R
 ## Conventions
 
 - Messages are JSON. Field names are `snake_case`, enum values are `UPPER_CASE`.
-- IDs are UUIDs, except `sku` (for example `MUG-001`) and `tracking_number`.
+- IDs are UUIDs, except `sku` (for example `MUG-WHT-330ML-001`, see [SKUs](#skus)) and `tracking_number`.
 - `timestamp` is ISO 8601 in UTC, for example `2026-11-26T14:03:00Z`. `date` is `2026-11-26`.
 - `X[]` means a list of `X`.
 - Message types are written as `<subject>.<action>`, for example `order.received`.
@@ -15,6 +15,26 @@ There are two kinds of messages. An **event** tells that something happened (`st
 The priority of each message comes from the requirement it is needed for. Messages with priority Could Have are only built if the matching requirement is built.
 
 The diagrams show the structure of the messages. The fields are in the tables.
+
+## SKUs
+
+A SKU has the format `TYPE-COLOUR-SIZE-NUMBER`, for example `MUG-WHT-330ML-001`:
+
+- `TYPE`: three letters for the product, for example `MUG`.
+- `COLOUR`: three letters for the colour, for example `WHT`.
+- `SIZE`: the size, for example `M` or `330ML`.
+- `NUMBER`: three digits, starting at `001`.
+
+Every colour and size of a product is its own SKU. All services use this fixed list (`FR001`):
+
+| Product | Colours | Sizes | SKUs |
+|---|---|---|---|
+| T-shirt | White, black | S, M, L, XL | `TSH-WHT-S-001`, `TSH-WHT-M-001`, `TSH-WHT-L-001`, `TSH-WHT-XL-001`, `TSH-BLK-S-001`, `TSH-BLK-M-001`, `TSH-BLK-L-001`, `TSH-BLK-XL-001` |
+| Mug | White, black | 330 ml | `MUG-WHT-330ML-001`, `MUG-BLK-330ML-001` |
+| Phone cover | Black, clear | iPhone 15, Samsung Galaxy S24 | `PHC-BLK-IP15-001`, `PHC-BLK-SGS24-001`, `PHC-CLR-IP15-001`, `PHC-CLR-SGS24-001` |
+| Cushion | White, grey | 40 x 40 cm, 50 x 50 cm | `CSH-WHT-40X40-001`, `CSH-WHT-50X50-001`, `CSH-GRY-40X40-001`, `CSH-GRY-50X50-001` |
+| Duvet cover | White, grey | 140 x 200 cm, 200 x 220 cm | `DUV-WHT-140X200-001`, `DUV-WHT-200X220-001`, `DUV-GRY-140X200-001`, `DUV-GRY-200X220-001` |
+| Stuffed animal | Brown | S, M | `STF-BRN-S-001`, `STF-BRN-M-001` |
 
 ## Envelope
 
@@ -27,7 +47,7 @@ Every message has the same envelope. Only `data` is different per message type.
 | `event_version` | int | yes | Version of the `data` format, starts at 1. |
 | `occurred_at` | timestamp | yes | When it happened. |
 | `producer` | Partner | yes | The service that sent the message. |
-| `correlation_id` | uuid | yes | The `order_id` or `restock_order_id` the message is about. |
+| `correlation_id` | uuid | yes | The `order_id` or `restock_order_id` the message is about. For `restock.extra.requested`, which has neither yet, the `action_id`. |
 | `causation_id` | uuid | no | The `event_id` of the message that caused this one. |
 | `data` | object | yes | The content of the message, see [Messages](#messages). |
 
@@ -250,7 +270,7 @@ Sent after the order is saved and the payment succeeded. If the payment fails, n
   "items": [
     {
       "order_item_id": "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b",
-      "sku": "MUG-001",
+      "sku": "MUG-WHT-330ML-001",
       "quantity": 25,
       "personalisation": { "type": "LOGO", "asset_url": "https://cdn.gifts4u.local/uploads/logo-123.png" }
     }
@@ -576,14 +596,14 @@ All HK Export messages include all fields of `RestockBase`.
 
 #### `restock.dispatched` (event)
 
-Sent together with a `transport.requested` (leg `SUPPLIER_TO_WAREHOUSE`).
+Sent together with a `transport.requested` (leg `SUPPLIER_TO_WAREHOUSE`), once per shipment. A partial delivery gives one event for each shipment, so a consumer adds up `quantity_dispatched` of all events of a restock order to get the total sent.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `quantity_ordered` | int | yes | |
-| `quantity_dispatched` | int | yes | |
-| `is_partial` | boolean | yes | True when less than ordered is sent |
-| `dispatched_at` | timestamp | yes | |
+| `quantity_dispatched` | int | yes | Sent in this shipment, not the total so far |
+| `is_partial` | boolean | yes | True when part of the order is still open after this shipment |
+| `dispatched_at` | timestamp | yes | When this shipment was sent |
 
 #### `restock.delayed` (event)
 
@@ -631,11 +651,11 @@ Sent to the warehouse, because a reprint needs a new blank product. The warehous
 
 #### `restock.extra.requested` (command)
 
-The warehouse answers with `restock.ordered` with `trigger_type` `MANUAL`.
+The warehouse answers with `restock.ordered` with `trigger_type` `MANUAL`. There is no order or restock order yet, so the `correlation_id` of this command is its `action_id`.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `action_id` | uuid | yes | |
+| `action_id` | uuid | yes | Also the `correlation_id` of the envelope |
 | `sku` | string | yes | |
 | `quantity` | int | yes | |
 | `reason` | string | yes | |

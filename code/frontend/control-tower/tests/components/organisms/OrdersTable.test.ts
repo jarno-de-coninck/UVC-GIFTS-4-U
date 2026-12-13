@@ -6,7 +6,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
 import OrdersTable from '../../../src/lib/components/organisms/OrdersTable.svelte';
-import { order } from '../../helpers/testData.js';
+import { order, orderException } from '../../helpers/testData.js';
 
 /** Tests for US-CT-01: the overview shows the open orders. */
 describe('OrdersTable', () => {
@@ -47,5 +47,101 @@ describe('OrdersTable', () => {
 
     expect(screen.getByRole('columnheader', { name: 'Promised' })).toBeInTheDocument();
     expect(screen.getByText('9 Dec 2026')).toBeInTheDocument();
+  });
+
+  it('AC6: shows the date and time of the last update', () => {
+    render(OrdersTable, { props: { orders: [order({ last_updated_at: '2026-11-29T09:00:00.000Z' })] } });
+
+    expect(screen.getByRole('columnheader', { name: 'Last update' })).toBeInTheDocument();
+    expect(screen.getByText('29 Nov, 10:00')).toBeInTheDocument();
+  });
+
+  it('AC7: shows the readable name of the responsible partner', () => {
+    render(OrdersTable, { props: { orders: [order({ responsible_partner: 'HK_EXPORT' })] } });
+
+    expect(screen.getByRole('columnheader', { name: 'Partner' })).toBeInTheDocument();
+    expect(screen.getByText('Hong Kong Novelty Goods')).toBeInTheDocument();
+  });
+
+  it('AC7: shows a dash for an order without a responsible partner', () => {
+    render(OrdersTable, { props: { orders: [order({ responsible_partner: null })] } });
+
+    expect(screen.getByText('–')).toBeInTheDocument();
+  });
+
+  it('AC9: shows "No open orders" instead of an empty table', () => {
+    render(OrdersTable, { props: { orders: [] } });
+
+    expect(screen.getByText('No open orders')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('US-CT-21 AC1: links the order number to the detail page', () => {
+    render(OrdersTable, { props: { orders: [order({ order_id: 'abc', order_number: 'G4U-1' })] } });
+
+    expect(screen.getByRole('link', { name: 'G4U-1' })).toHaveAttribute('href', '/orders/abc');
+  });
+
+  it('US-CT-09 AC1: shows the exception of an order as a label, next to its status', () => {
+    render(OrdersTable, { props: { orders: [order({ current_status: 'IN_TRANSIT', open_exceptions: [orderException()] })] } });
+
+    expect(screen.getByText('Lost package')).toBeInTheDocument();
+    expect(screen.getByText('In transit')).toBeInTheDocument();
+  });
+
+  it('US-CT-17 AC2: shows the revised delivery date under the promised date, which stays visible', () => {
+    const delay = orderException({ exception_type: 'MACHINE_BREAKDOWN', revised_delivery_date: '2026-12-05T12:00:00.000Z' });
+
+    render(OrdersTable, { props: { orders: [order({ promised_delivery_date: '2026-12-02T17:00:00.000Z', open_exceptions: [delay] })] } });
+
+    expect(screen.getByText('2 Dec 2026', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText('Revised: 5 Dec 2026')).toBeInTheDocument();
+  });
+
+  it('US-CT-17 AC2: shows the date of the newest open delay', () => {
+    const openExceptions = [
+      orderException({ exception_id: '1', exception_type: 'MACHINE_BREAKDOWN', revised_delivery_date: '2026-12-05T12:00:00.000Z' }),
+      orderException({ exception_id: '2', exception_type: 'MACHINE_BREAKDOWN', revised_delivery_date: '2026-12-07T12:00:00.000Z' }),
+      // A newer exception without a date does not hide the revised date
+      orderException({ exception_id: '3' })
+    ];
+
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: openExceptions })] } });
+
+    expect(screen.getByText('Revised: 7 Dec 2026')).toBeInTheDocument();
+    expect(screen.queryByText('Revised: 5 Dec 2026')).not.toBeInTheDocument();
+  });
+
+  it('US-CT-17 AC2: shows no revised date for an order without a delay', () => {
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: [orderException()] })] } });
+
+    expect(screen.queryByText(/Revised/)).not.toBeInTheDocument();
+  });
+
+  it('US-CT-18 AC4: shows the reason of a DHL delay under its revised date', () => {
+    const delay = orderException({ exception_type: 'CUSTOMS_DELAY', revised_delivery_date: '2026-12-14T12:00:00.000Z' });
+
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: [delay] })] } });
+
+    // The reason reads the same as the exception badge, so it is found under the date
+    expect(screen.getByText('Revised: 14 Dec 2026').nextElementSibling).toHaveTextContent('Stuck in customs');
+  });
+
+  it('US-CT-18 AC4: shows the reason of the newest delay, the one that set the revised date', () => {
+    const openExceptions = [
+      orderException({ exception_id: '1', exception_type: 'VEHICLE_SHORTAGE', revised_delivery_date: '2026-12-05T12:00:00.000Z' }),
+      orderException({ exception_id: '2', exception_type: 'STAFF_UNAVAILABLE', revised_delivery_date: '2026-12-07T12:00:00.000Z' })
+    ];
+
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: openExceptions })] } });
+
+    expect(screen.getByText('Revised: 7 Dec 2026').nextElementSibling).toHaveTextContent('Carrier capacity shortage (staff)');
+  });
+
+  it('US-CT-18 AC4: shows no reason for an exception without a revised date', () => {
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: [orderException()] })] } });
+
+    // Only the badge: a lost package has no revised date
+    expect(screen.getAllByText('Lost package')).toHaveLength(1);
   });
 });

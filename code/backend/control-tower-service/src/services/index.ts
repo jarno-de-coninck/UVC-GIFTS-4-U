@@ -4,6 +4,22 @@
  * @module services
  */
 import { OrderService } from './OrderService.js';
+import { StockService } from './StockService.js';
+import { EventService } from './EventService.js';
+import { ActionService } from './ActionService.js';
+import { TrendService } from './TrendService.js';
 
 /** Shared order service. */
 export const orderService = new OrderService();
+
+/** Shared stock service. */
+export const stockService = new StockService();
+
+/** Shared event log service. */
+export const eventService = new EventService();
+
+/** Shared partner action service. */
+export const actionService = new ActionService();
+
+/** Shared trends service. */
+export const trendService = new TrendService();

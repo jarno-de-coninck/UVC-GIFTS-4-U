@@ -6,8 +6,17 @@
 import type { PrismaClient } from '../generated/prisma/client.js';
 import type { EventPublisher } from './EventPublisher.js';
 
-/** How often the relay looks for unpublished events, in milliseconds. */
-const DEFAULT_INTERVAL_MS = 1000;
+/**
+ * How often the relay looks for unpublished events, in milliseconds.
+ *
+ * A scenario must be published within 2 seconds (US-HK-09). A round is
+ * skipped while the previous one is still busy, so an event can wait almost
+ * two intervals; 500 ms keeps that well below 2 seconds.
+ */
+export const DEFAULT_INTERVAL_MS = 500;
+
+/** The most events one round publishes; 50 restock orders at once fit in one round (US-HK-03 AC2). */
+export const DEFAULT_BATCH_SIZE = 100;
 
 /**
  * Background job that sends every outbox event without `published_at` to
@@ -21,7 +30,7 @@ const DEFAULT_INTERVAL_MS = 1000;
  *
  * @example
  * const relay = new OutboxRelay(prisma, publisher);
- * relay.start(); // publishes about every second
+ * relay.start(); // publishes about every half second
  */
 export class OutboxRelay {
   private timer: NodeJS.Timeout | null = null;
@@ -32,11 +41,13 @@ export class OutboxRelay {
    * @param db - Prisma client of the HK database.
    * @param publisher - Validates and sends the events.
    * @param intervalMs - Time between rounds.
+   * @param batchSize - The most events one round publishes; the rest wait for the next round.
    */
   constructor(
     private readonly db: PrismaClient,
     private readonly publisher: EventPublisher,
     private readonly intervalMs = DEFAULT_INTERVAL_MS,
+    private readonly batchSize = DEFAULT_BATCH_SIZE,
   ) {}
 
   /** Runs a round every `intervalMs` until {@link stop} is called. */
@@ -51,19 +62,23 @@ export class OutboxRelay {
   }
 
   /**
-   * One round: publishes all unpublished events, oldest first.
+   * One round: publishes up to `batchSize` unpublished events, oldest first.
    *
    * @returns The number of events that were published.
    */
   async runOnce(): Promise<number> {
-    const events = await this.db.outboxEvent.findMany({ where: { publishedAt: null }, orderBy: { createdAt: 'asc' } });
+    const events = await this.db.outboxEvent.findMany({
+      where: { publishedAt: null },
+      orderBy: { createdAt: 'asc' },
+      take: this.batchSize,
+    });
     let published = 0;
 
     for (const event of events) {
       try {
         if (!(await this.publisher.publish(JSON.parse(event.payload)))) continue;
       } catch (error) {
-        // Log only the first failed round, not one line every second while the broker is down
+        // Log only the first failed round, not one line every round while the broker is down
         if (!this.brokerDown) {
           console.error(`Could not publish outbox events (${error instanceof Error ? error.message : String(error)}), retrying every round`);
         }

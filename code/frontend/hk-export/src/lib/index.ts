@@ -1,1 +1,1 @@
-export { DEFAULT_HK_API_BASE, getHkApiBase } from './api/hkApi.js';
+export { DEFAULT_HK_API_BASE, getHkApiBase, fetchRestockOrders } from './api/hkApi.js';

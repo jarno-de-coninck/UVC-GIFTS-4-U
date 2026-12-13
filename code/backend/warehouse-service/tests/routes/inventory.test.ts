@@ -17,6 +17,7 @@ describe('inventory routes', () => {
   });
 
   beforeEach(async () => {
+    await prisma.stockMovement.deleteMany();
     await prisma.stockReservation.deleteMany();
     await prisma.seasonalThreshold.deleteMany();
     await prisma.inventoryItem.deleteMany();
@@ -99,5 +100,38 @@ describe('inventory routes', () => {
 
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('NOT_FOUND');
+  });
+
+  it('GET /inventory/:sku/movements returns saved movements with type, quantity, reason and time', async () => {
+    const { recordRestockDelivery, recordBlanksShipped } = await import(
+      '../../src/services/stockMovementService.js'
+    );
+    await recordRestockDelivery(
+      { sku: 'MUG-001', quantity: 30, restockOrderId: 'rst-1', idempotencyKey: 'route-k1' },
+      prisma,
+    );
+    await recordBlanksShipped(
+      { sku: 'MUG-001', quantity: 12, orderId: 'ord-1', idempotencyKey: 'route-k2' },
+      prisma,
+    );
+
+    const res = await request(app).get('/inventory/MUG-001/movements');
+
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(2);
+    expect(res.body.data).toHaveLength(2);
+    expect(res.body.data[0]).toEqual(
+      expect.objectContaining({
+        sku: 'MUG-001',
+        movement_type: expect.any(String),
+        quantity_delta: expect.any(Number),
+        reason: expect.any(String),
+        created_at: expect.any(String),
+      }),
+    );
+
+    const missing = await request(app).get('/inventory/NOPE-999/movements');
+    expect(missing.status).toBe(404);
+    expect(missing.body.error.code).toBe('NOT_FOUND');
   });
 });

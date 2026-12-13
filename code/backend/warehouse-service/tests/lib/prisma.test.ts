@@ -128,4 +128,45 @@ describe('warehouse database schema', () => {
       code: 'P2002',
     });
   });
+
+  it('US-WH-04 AC3: refuses negative stock values written directly to the database', async () => {
+    await expect(
+      prisma.$executeRaw`
+        INSERT INTO inventory_item (
+          sku, product_name, quantity_on_hand, default_reorder_point,
+          default_batch_size, physical_store_stock, physical_store_min_stock, updated_at
+        ) VALUES ('NEG-001', 'Invalid', -1, 10, 50, 5, 2, CURRENT_TIMESTAMP)
+      `,
+    ).rejects.toThrow(/CHECK constraint failed/i);
+
+    await prisma.inventoryItem.create({
+      data: {
+        sku: 'MUG-001',
+        productName: 'Mug',
+        quantityOnHand: 2,
+        defaultReorderPoint: 10,
+        defaultBatchSize: 50,
+        physicalStoreStock: 5,
+        physicalStoreMinStock: 2,
+      },
+    });
+
+    await expect(
+      prisma.$executeRaw`UPDATE inventory_item SET quantity_on_hand = -1 WHERE sku = 'MUG-001'`,
+    ).rejects.toThrow(/CHECK constraint failed/i);
+
+    await expect(
+      prisma.inventoryItem.update({
+        where: { sku: 'MUG-001' },
+        data: { quantityOnHand: -3 },
+      }),
+    ).rejects.toThrow(/CHECK constraint failed/i);
+
+    // Zero stock is still allowed
+    const zeroed = await prisma.inventoryItem.update({
+      where: { sku: 'MUG-001' },
+      data: { quantityOnHand: 0 },
+    });
+    expect(zeroed.quantityOnHand).toBe(0);
+  });
 });

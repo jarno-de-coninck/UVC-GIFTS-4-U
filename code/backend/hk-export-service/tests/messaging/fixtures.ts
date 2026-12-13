@@ -23,7 +23,7 @@ export const restockOrdered = () => ({
   producer: 'WAREHOUSE',
   data: {
     restock_order_id: RESTOCK_ORDER_ID,
-    sku: 'MUG-001',
+    sku: 'MUG-WHT-330ML-001',
     quantity_ordered: 50,
     trigger_type: 'AUTOMATIC',
     requested_delivery_date: '2026-12-16T10:00:00Z',
@@ -34,7 +34,7 @@ export const restockConfirmed = () => ({
   ...envelope('restock.confirmed'),
   data: {
     restock_order_id: RESTOCK_ORDER_ID,
-    sku: 'MUG-001',
+    sku: 'MUG-WHT-330ML-001',
     quantity_ordered: 50,
     expected_delivery_date: '2026-12-16T10:00:00Z',
   },
@@ -44,7 +44,7 @@ export const restockDispatched = () => ({
   ...envelope('restock.dispatched'),
   data: {
     restock_order_id: RESTOCK_ORDER_ID,
-    sku: 'MUG-001',
+    sku: 'MUG-WHT-330ML-001',
     quantity_ordered: 50,
     quantity_dispatched: 30,
     is_partial: true,
@@ -56,7 +56,7 @@ export const restockDelayed = () => ({
   ...envelope('restock.delayed'),
   data: {
     restock_order_id: RESTOCK_ORDER_ID,
-    sku: 'MUG-001',
+    sku: 'MUG-WHT-330ML-001',
     exception: {
       exception_type: 'DISPATCH_DELAY',
       problem_dimension: 'TIME',
