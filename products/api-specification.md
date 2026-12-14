@@ -377,7 +377,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 
 | Resource | Based on | Notes |
 |---|---|---|
-| TrackedOrder | `TRACKED_ORDER`, `TRACKED_ORDER_ITEM`, `ORDER_EXCEPTION` | See below |
+| TrackedOrder | `TRACKED_ORDER`, `TRACKED_ORDER_ITEM`, `ORDER_EXCEPTION`, `ORDER_RETURN` | See below |
 | OrderEvent | `ORDER_EVENT` | `partner_id` is returned as the partner name in `producer` |
 | OrderException | `ORDER_EXCEPTION` | |
 | Notification | `NOTIFICATION` | |
@@ -401,6 +401,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | `promised_delivery_date` | timestamp | |
 | `responsible_partner` | Partner | |
 | `open_exceptions` | OrderException[] | Exceptions that are not resolved |
+| `latest_return` | OrderReturn \| null | The newest return of the order: `return_id` and `step` (`REQUESTED`, `ASSESSED` or `RECEIVED`); null when the order has no return |
 | `is_flagged` | boolean | |
 | `last_updated_at` | timestamp | |
 

@@ -10,13 +10,15 @@ import type { OrderFilters, Page, Pagination, TrackedOrder } from '../types/inde
 
 /**
  * What is loaded with every order: the id, SKU and quantity of each of its items, the name of its responsible partner,
- * and its exceptions that are not resolved, oldest first.
+ * its exceptions that are not resolved, oldest first, and its newest return.
  */
 const include = {
   items: { select: { id: true, sku: true, quantity: true } },
   responsiblePartner: { select: { name: true } },
   // The follow-up status, not resolved_at: PATCH /exceptions changes the follow-up status (api-specification.md)
   exceptions: { where: { followUpStatus: { not: 'RESOLVED' } }, orderBy: { createdAt: 'asc' } },
+  // Only the newest: the overview shows one return label per order (US-CT-12)
+  returns: { orderBy: { requestedAt: 'desc' }, take: 1 },
 } satisfies Prisma.TrackedOrderInclude;
 
 /** A tracked order row as loaded with {@link include}. */
@@ -38,6 +40,7 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
     exception_type: exception.exceptionType,
     revised_delivery_date: exception.revisedDeliveryDate?.toISOString() ?? null,
   })),
+  latest_return: order.returns[0] ? { return_id: order.returns[0].returnId, step: order.returns[0].step } : null,
 });
 
 /** An order is open until it is delivered: the overview only lists open orders. */
