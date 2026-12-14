@@ -340,6 +340,20 @@ describe('GET /orders/:orderId', () => {
     ]);
   });
 
+  it('US-CT-09 AC3: always lists two issues reported at the same moment in the same order', async () => {
+    // The higher id is saved first, so the order of saving can't pass the test
+    const issue = { orderId: ORDER_ID, exceptionType: 'PRINT_FAILED', reason: 'Test', createdAt: new Date(OCCURRED_AT) } as const;
+    await prisma.orderException.create({ data: { ...issue, exceptionId: 'b0000000-0000-4000-8000-000000000002' } });
+    await prisma.orderException.create({ data: { ...issue, exceptionId: 'a0000000-0000-4000-8000-000000000001' } });
+
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.body.open_exceptions.map((exception: { exception_id: string }) => exception.exception_id)).toEqual([
+      'a0000000-0000-4000-8000-000000000001',
+      'b0000000-0000-4000-8000-000000000002',
+    ]);
+  });
+
   it('answers 404 NOT_FOUND for an unknown order', async () => {
     const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
 
