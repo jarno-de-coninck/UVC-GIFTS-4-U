@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
-import { envelope, orderReceived, ORDER_ID } from './helpers/events.js';
+import { envelope, exceptionInfo, orderReceived, ORDER_ID } from './helpers/events.js';
 import type { EventEnvelope } from '../src/events.js';
 // Only the enum values, not the client, so this import can come before the test database exists
 import { OrderStatus } from '../src/generated/prisma/enums.js';
@@ -55,6 +55,22 @@ describe('happy flow', () => {
 
       expect(await statusOfOrder()).toBe(status);
     }
+  });
+
+  it.each([
+    ['print.completed, the "printed" event', envelope('print.completed', { order_id: ORDER_ID }, 'PRINTZ')],
+    ['shipment.registered', envelope('shipment.registered', { order_id: ORDER_ID, leg: 'PRINTZ_TO_CUSTOMER' }, 'DHL')],
+    [
+      'an issue (print.delayed)',
+      envelope('print.delayed', { order_id: ORDER_ID, print_job_id: '4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09', is_reprint: false, ...exceptionInfo('MACHINE_BREAKDOWN', 'TIME') }, 'PRINTZ'),
+    ],
+  ])('AC4: %s keeps the status', async (_name, event) => {
+    // Printing, so an event that wrongly moves the order on to ready to ship or in transit fails
+    await handleEvent(envelope('print.started', { order_id: ORDER_ID }, 'PRINTZ'));
+
+    await handleEvent(event);
+
+    expect(await statusOfOrder()).toBe('PRINTING');
   });
 
   it('AC3: the statuses are declared in happy flow order, which setStatus relies on', () => {
