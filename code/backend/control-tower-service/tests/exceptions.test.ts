@@ -28,6 +28,17 @@ const report = (eventType: string, producer: EventEnvelope['producer'], exceptio
 /** The fields of a print.delayed besides its exception, as described in products/api-message-design.md. */
 const printJob = { print_job_id: '4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09', is_reprint: false };
 
+/** The fields of a shipment event besides its exception (ShipmentBase in products/api-message-design.md), on the leg to the customer. */
+const shipment = {
+  shipment_id: '6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d',
+  tracking_number: 'JVGL0612345678',
+  request_id: '1f2e3d4c-5b6a-4987-8a6b-5c4d3e2f1a0b',
+  leg: 'PRINTZ_TO_CUSTOMER',
+  reference_type: 'ORDER',
+  reference_id: ORDER_ID,
+  is_redelivery: false,
+};
+
 beforeEach(async () => {
   await clearOrders(prisma);
   await handleEvent(envelope('order.received', orderReceived));
@@ -56,6 +67,25 @@ describe('US-CT-08 register exceptions', () => {
 
     expect((await exceptionsOfOrder()).map((issue) => issue.exceptionType)).toEqual(['CUSTOMS_DELAY']);
   });
+
+  // Every message with the dimension and fields of products/api-message-design.md; a delay also has its revised_date
+  it.each([
+    { ac: 'AC3', eventType: 'print.delayed', producer: 'PRINTZ', exception: exceptionInfo('MACHINE_BREAKDOWN', 'TIME', '2026-12-03T12:00:00Z'), data: printJob },
+    { ac: 'AC4', eventType: 'shipment.delayed', producer: 'DHL', exception: exceptionInfo('VEHICLE_SHORTAGE', 'QUANTITY', '2026-12-04T12:00:00Z'), data: shipment },
+    { ac: 'AC5', eventType: 'shipment.delayed', producer: 'DHL', exception: exceptionInfo('STAFF_UNAVAILABLE', 'QUANTITY', '2026-12-04T12:00:00Z'), data: shipment },
+    { ac: 'AC6', eventType: 'shipment.failed', producer: 'DHL', exception: exceptionInfo('FAILED_DELIVERY', 'TIME'), data: shipment },
+    { ac: 'AC7', eventType: 'shipment.failed', producer: 'DHL', exception: exceptionInfo('LOST_PACKAGE', 'QUANTITY'), data: shipment },
+    { ac: 'AC8', eventType: 'shipment.failed', producer: 'DHL', exception: exceptionInfo('WRONG_ADDRESS', 'QUALITY'), data: shipment },
+  ] as const)(
+    '$ac: $eventType from $producer saves a $exception.exception.exception_type issue on the order',
+    async ({ eventType, producer, exception, data }) => {
+      await report(eventType, producer, exception, data);
+
+      expect(await exceptionsOfOrder()).toEqual([
+        expect.objectContaining({ exceptionType: exception.exception.exception_type, reason: exception.exception.reason, followUpStatus: 'OPEN' }),
+      ]);
+    },
+  );
 });
 
 /** Tests for US-CT-17: a PRINTZ delay gives its orders a revised delivery date. */
@@ -90,13 +120,8 @@ const customsDelay = (leg: 'WAREHOUSE_TO_PRINTZ' | 'PRINTZ_TO_CUSTOMER') =>
   envelope(
     'shipment.delayed',
     {
-      shipment_id: '6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d',
-      tracking_number: 'JVGL0612345678',
-      request_id: '1f2e3d4c-5b6a-4987-8a6b-5c4d3e2f1a0b',
+      ...shipment,
       leg,
-      reference_type: 'ORDER',
-      reference_id: ORDER_ID,
-      is_redelivery: false,
       exception: { exception_type: 'CUSTOMS_DELAY', problem_dimension: 'TIME', reason: 'Customs', revised_date: '2026-12-09T12:00:00Z' },
     },
     'DHL',
