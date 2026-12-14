@@ -221,7 +221,7 @@ describe('GET /orders', () => {
     expect(res.body).toMatchObject({ page: 1, page_size: 25, total: 1 });
   });
 
-  it('returns the asked page, sorted by order number, with the total of all orders', async () => {
+  it('returns the asked page, sorted by order number between orders with the same priority and date, with the total of all orders', async () => {
     await receiveOrder(orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000125'));
     await receiveOrder(orderReceived('9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', 'G4U-2026-000124'));
 
