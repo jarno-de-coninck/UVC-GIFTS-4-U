@@ -5,7 +5,7 @@
  *
  * @module tests/exceptions
  */
-import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
 import { envelope, exceptionInfo, orderReceived, ORDER_ID } from './helpers/events.js';
 import type { EventEnvelope, ExceptionEvent } from '../src/events.js';
@@ -86,6 +86,30 @@ describe('US-CT-08 register exceptions', () => {
       ]);
     },
   );
+
+  it('AC9: an issue does not change the happy flow status of the order', async () => {
+    await handleEvent(envelope('print.requested', { order_id: ORDER_ID }, 'WAREHOUSE'));
+
+    await report('print.delayed', 'PRINTZ', exceptionInfo('MACHINE_BREAKDOWN', 'TIME', '2026-12-03T12:00:00Z'), printJob);
+
+    expect(await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } })).toMatchObject({ currentStatus: 'SENT_TO_PRINT' });
+    expect(await exceptionsOfOrder()).toHaveLength(1);
+  });
+
+  it('AC10: an issue for an unknown order saves no issue and no order, and logs a warning', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    try {
+      await handleEvent(envelope('shipment.failed', { ...shipment, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL', unknownOrderId));
+
+      expect(await prisma.orderException.count()).toBe(0);
+      // Only the order from beforeEach
+      expect(await prisma.trackedOrder.count()).toBe(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(unknownOrderId));
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 /** Tests for US-CT-17: a PRINTZ delay gives its orders a revised delivery date. */
