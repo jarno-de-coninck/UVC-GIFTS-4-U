@@ -5,10 +5,10 @@
  *
  * @module tests/routes/orders/orderPage
  */
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Page from '../../../src/routes/orders/[orderId]/+page.svelte';
-import { fetchOrder, fetchOrderEvents } from '../../../src/lib/api.js';
+import { fetchOrder, fetchOrderEvents, setPriority } from '../../../src/lib/api.js';
 import { order, orderEvent } from '../../helpers/testData.js';
 import type { OrderEvent } from '../../../src/lib/types.js';
 
@@ -21,7 +21,8 @@ vi.mock('../../../src/lib/api.js', () => ({
   subscribeToOrders: vi.fn((onChange: () => void) => {
     live.sendUpdate = onChange;
     return live.close;
-  })
+  }),
+  setPriority: vi.fn()
 }));
 
 /** Tests for US-CT-21: the detail page of one order. */
@@ -107,5 +108,22 @@ describe('order detail page', () => {
     render(Page, { props: { data: { orderId: '1' } } });
 
     expect(screen.getByRole('link', { name: '← All orders' })).toHaveAttribute('href', '/');
+  });
+
+  it('US-CT-16 AC1: marks the order as a priority order right after the employee saves it', async () => {
+    const normal = order({ order_id: '1', customer_type: 'B2C', is_priority: false });
+    vi.mocked(fetchOrder).mockResolvedValue(normal);
+    vi.mocked(setPriority).mockResolvedValueOnce({ ...normal, is_priority: true });
+    render(Page, { props: { data: { orderId: '1' } } });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Change priority' }));
+
+    await fireEvent.click(screen.getByRole('radio', { name: 'Priority' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Priority saved');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // The yellow B2C badge with the star, and its text for screen readers
+    expect(screen.getByText('B2C').parentElement).toHaveClass('bg-yellow');
+    expect(screen.getByText('Priority order')).toBeInTheDocument();
   });
 });
