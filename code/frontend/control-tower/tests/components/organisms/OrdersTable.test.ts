@@ -203,6 +203,8 @@ describe('OrdersTable', () => {
     expect(badge).toHaveClass('bg-yellow');
     // The star too, so the priority never relies on the colour of the label alone
     expect(badge).toHaveTextContent('star');
+    // The star is hidden from screen readers, so they get the priority as text
+    expect(screen.getByText('Priority order')).toBeInTheDocument();
   });
 
   it('US-CT-14 AC1: does not mark an order that is not a priority order', () => {
@@ -211,5 +213,6 @@ describe('OrdersTable', () => {
     const badge = screen.getByText('B2C').parentElement;
     expect(badge).not.toHaveClass('bg-yellow');
     expect(badge).not.toHaveTextContent('star');
+    expect(screen.queryByText('Priority order')).not.toBeInTheDocument();
   });
 });

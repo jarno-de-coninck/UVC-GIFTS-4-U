@@ -32,6 +32,8 @@
       icon={order.is_priority ? 'star' : undefined}
       tone={order.is_priority ? 'warning' : 'default'}
     />
+    <!-- The star is hidden from screen readers, so they hear the priority here (US-CT-20) -->
+    {#if order.is_priority}<span class="sr-only">Priority order</span>{/if}
   </td>
   <!-- An order can have several products -->
   <td class="border-b border-gray-300 p-2">{order.skus.join(', ')}</td>
