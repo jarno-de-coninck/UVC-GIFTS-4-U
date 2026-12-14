@@ -1,5 +1,6 @@
 /**
- * Unit tests for the schema of `transport.requested` (US-DHL-01 AC4).
+ * Unit tests for the schemas of `transport.requested` (US-DHL-01 AC4) and
+ * `shipment.registered` (US-DHL-02 AC3).
  *
  * Every test copies a valid request and breaks a single field, so each test
  * shows exactly which field makes a request invalid.
@@ -7,7 +8,8 @@
  * @module tests/messaging/schemas
  */
 import { describe, it, expect } from '@jest/globals';
-import { TransportRequestedEvent } from '../../src/messaging/schemas.js';
+import { DhlEvent, TransportRequestedEvent } from '../../src/messaging/schemas.js';
+import { shipmentRegistered } from './fixtures.js';
 
 const ORDER_ID = 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21';
 
@@ -170,5 +172,40 @@ describe('TransportRequestedEvent envelope', () => {
 
   it('rejects a producer that does not ask DHL for transport', () => {
     expect(isValid({ ...transportRequested(), producer: 'DHL' })).toBe(false);
+  });
+});
+
+describe('ShipmentRegisteredEvent', () => {
+  const isValidEvent = (event: unknown) => DhlEvent.safeParse(event).success;
+  const withEventData = (data: Record<string, unknown>) => ({ ...shipmentRegistered(), data: { ...shipmentRegistered().data, ...data } });
+
+  it('accepts a valid shipment.registered', () => {
+    expect(isValidEvent(shipmentRegistered())).toBe(true);
+  });
+
+  it.each(['shipment_id', 'tracking_number', 'request_id', 'leg', 'reference_type', 'reference_id', 'is_redelivery', 'expected_delivery_date', 'van_type', 'van_count'])(
+    'rejects an event without %s',
+    (field) => {
+      const data: Record<string, unknown> = { ...shipmentRegistered().data };
+      delete data[field];
+
+      expect(isValidEvent({ ...shipmentRegistered(), data })).toBe(false);
+    },
+  );
+
+  it('rejects a tracking number in another format', () => {
+    expect(isValidEvent(withEventData({ tracking_number: '12345' }))).toBe(false);
+  });
+
+  it.each([0, 1.5])('rejects a van_count of %s', (vanCount) => {
+    expect(isValidEvent(withEventData({ van_count: vanCount }))).toBe(false);
+  });
+
+  it('rejects a producer other than DHL', () => {
+    expect(isValidEvent({ ...shipmentRegistered(), producer: 'PRINTZ' })).toBe(false);
+  });
+
+  it('rejects an event type DHL does not publish', () => {
+    expect(isValidEvent({ ...shipmentRegistered(), event_type: 'transport.requested' })).toBe(false);
   });
 });

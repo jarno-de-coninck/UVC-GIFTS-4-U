@@ -1,5 +1,6 @@
 /**
- * Tests for {@link TransportRequestConsumer} (US-DHL-01 AC1-AC4, US-DHL-02 AC1 + AC2).
+ * Tests for {@link TransportRequestConsumer} (US-DHL-01 AC1-AC4, US-DHL-02 AC1-AC3,
+ * US-DHL-03, US-DHL-13 AC1).
  *
  * Uses a real, migrated SQLite test database, so the tests prove the
  * shipment really ends up in the DHL database.
@@ -12,7 +13,7 @@ import { createTestDatabase } from '../helpers/testDatabase.js';
 import type { PrismaClient, ReferenceType, TransportLeg } from '../../src/generated/prisma/client.js';
 import { TransportRequestConsumer } from '../../src/consumers/TransportRequestConsumer.js';
 import { consume } from '../../src/messaging/consume.js';
-import type { TransportRequestedEvent } from '../../src/messaging/schemas.js';
+import { ShipmentRegisteredEvent, type TransportRequestedEvent } from '../../src/messaging/schemas.js';
 import { TRACKING_NUMBER_PATTERN } from '../../src/shipments/trackingNumber.js';
 import { fakeChannel, message } from '../helpers/fakeChannel.js';
 
@@ -70,7 +71,21 @@ beforeAll(async () => {
   consumer = new TransportRequestConsumer(prisma);
 });
 
+/** The `shipment.registered` events in the outbox, parsed. */
+async function outboxEvents() {
+  const rows = await prisma.outboxEvent.findMany({ orderBy: { createdAt: 'asc' } });
+  return rows.map((row) => ({ ...row, event: JSON.parse(row.payload) as ShipmentRegisteredEvent }));
+}
+
+/** The one event in the outbox; fails when there is not exactly one. */
+async function onlyOutboxEvent() {
+  const events = await outboxEvents();
+  expect(events).toHaveLength(1);
+  return events[0]!.event;
+}
+
 beforeEach(async () => {
+  await prisma.outboxEvent.deleteMany();
   await prisma.shipmentEvent.deleteMany();
   await prisma.shipment.deleteMany();
   jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -179,6 +194,8 @@ describe('TransportRequestConsumer', () => {
 
     expect(second.trackingNumber).toBe('DHL-BBBBBBBBBB');
     expect(await prisma.shipment.count()).toBe(2);
+    // The failed attempt was rolled back as a whole, so no event for a shipment that does not exist
+    expect((await outboxEvents()).map(({ event }) => event.data.tracking_number)).toEqual(['DHL-AAAAAAAAAA', 'DHL-BBBBBBBBBB']);
   });
 
   it('gives up after three taken tracking numbers, so the message is retried later', async () => {
@@ -189,6 +206,63 @@ describe('TransportRequestConsumer', () => {
       code: 'P2002',
     });
     expect(await prisma.shipment.count()).toBe(1);
+    expect(await prisma.outboxEvent.count()).toBe(1);
+  });
+});
+
+describe('TransportRequestConsumer shipment.registered', () => {
+  it('puts exactly one shipment.registered in the outbox, with the tracking number and the order (US-DHL-02 AC3, US-DHL-13 AC1)', async () => {
+    const request = transportRequested('PRINTZ_TO_CUSTOMER', 'ORDER', PRINTZ, CUSTOMER);
+
+    const shipment = await register(request);
+
+    const events = await outboxEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ eventType: 'shipment.registered', correlationId: request.correlation_id, publishedAt: null });
+    expect(events[0]!.event).toMatchObject({
+      event_type: 'shipment.registered',
+      producer: 'DHL',
+      correlation_id: request.correlation_id,
+      causation_id: request.event_id,
+      data: {
+        shipment_id: shipment.shipmentId,
+        tracking_number: shipment.trackingNumber,
+        request_id: request.data.request_id,
+        leg: 'PRINTZ_TO_CUSTOMER',
+        reference_type: 'ORDER',
+        reference_id: request.data.reference_id,
+        is_redelivery: false,
+        expected_delivery_date: '2026-12-14T14:00:00.000Z',
+        van_type: 'SMALL_VAN',
+        van_count: 1,
+      },
+    });
+  });
+
+  it('links the event of a restock shipment to the restock order (US-DHL-02 AC3)', async () => {
+    const request = transportRequested('SUPPLIER_TO_WAREHOUSE', 'RESTOCK_ORDER', HONG_KONG, WAREHOUSE);
+
+    await register(request);
+
+    const event = await onlyOutboxEvent();
+    expect(event.data).toMatchObject({ reference_type: 'RESTOCK_ORDER', reference_id: request.data.reference_id });
+  });
+
+  it('puts a valid event in the outbox, so the relay will publish it', async () => {
+    await register(transportRequested('WAREHOUSE_TO_PRINTZ', 'ORDER', WAREHOUSE, PRINTZ));
+
+    const event = await onlyOutboxEvent();
+    expect(ShipmentRegisteredEvent.safeParse(event).success).toBe(true);
+  });
+
+  it('sends the van estimate from the van capacity table (US-DHL-03)', async () => {
+    const heavy = transportRequested('SUPPLIER_TO_WAREHOUSE', 'RESTOCK_ORDER', HONG_KONG, WAREHOUSE);
+    heavy.data.parcel = { weight_kg: 4000, volume_cm3: 12000 };
+
+    await register(heavy);
+
+    const event = await onlyOutboxEvent();
+    expect(event.data).toMatchObject({ van_type: 'LARGE_VAN', van_count: 3 });
   });
 });
 
@@ -209,6 +283,7 @@ describe('TransportRequestConsumer with an invalid request (US-DHL-01 AC4)', () 
 
     expect(result).toBeNull();
     expect(await prisma.shipment.count()).toBe(0);
+    expect(await prisma.outboxEvent.count()).toBe(0);
     expect(error).toHaveBeenCalledTimes(1);
     const logged = String(error.mock.calls[0][0]);
     expect(logged).toContain(`request_id ${request.data.request_id}`);
