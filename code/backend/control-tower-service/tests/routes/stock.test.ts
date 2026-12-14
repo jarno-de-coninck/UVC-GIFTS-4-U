@@ -181,6 +181,18 @@ describe('GET /stock/:sku/affected-orders', () => {
     expect(res.body).toMatchObject({ data: [], total: 0 });
   });
 
+  it('AC2: returns the order number, customer type and promised delivery date of every order', async () => {
+    await receiveOrder(MUG_ORDER_ID, 'G4U-2026-000123', ['MUG-WHT-330ML-001']);
+
+    const res = await request(app).get('/stock/MUG-WHT-330ML-001/affected-orders');
+
+    expect(res.body.data[0]).toMatchObject({
+      order_number: 'G4U-2026-000123',
+      customer_type: 'B2C',
+      promised_delivery_date: '2026-12-02T17:00:00.000Z',
+    });
+  });
+
   it('returns the asked page, sorted by order number, with the total of all affected orders', async () => {
     await receiveOrder(MUG_ORDER_ID, 'G4U-2026-000125', ['MUG-WHT-330ML-001']);
     await receiveOrder('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124', ['MUG-WHT-330ML-001']);
