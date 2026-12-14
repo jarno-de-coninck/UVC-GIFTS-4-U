@@ -11,6 +11,7 @@ import { orderEvent } from '../helpers/testData.js';
 import { fetchOrders } from '../../src/lib/api.js';
 import { fetchAffectedOrders } from '../../src/lib/api.js';
 import { order } from '../helpers/testData.js';
+import { fetchOrder } from '../../src/lib/api.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
@@ -37,6 +38,29 @@ describe('fetchOrders', () => {
     await fetchOrders('IN_TRANSIT');
 
     expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\?status=IN_TRANSIT$/));
+  });
+});
+
+/** Tests for loading one order for its detail page. */
+describe('fetchOrder', () => {
+  it('returns the order from GET /orders/:orderId', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(order({ order_id: 'abc' }))));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await fetchOrder('abc')).toEqual(order({ order_id: 'abc' }));
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\/abc$/));
+  });
+
+  it('US-CT-21 AC7: returns null for an order the API does not know', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+
+    expect(await fetchOrder('unknown')).toBeNull();
+  });
+
+  it('US-CT-21 AC7: throws for any other error, so it is never shown as an unknown order', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchOrder('abc')).rejects.toThrow('Could not load the order (500)');
   });
 });
 
