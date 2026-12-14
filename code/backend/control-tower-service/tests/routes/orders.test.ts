@@ -63,9 +63,10 @@ describe('GET /orders', () => {
 
     const res = await request(app).get('/orders');
 
+    // The B2B order first, because it is a priority order (US-CT-14 AC2)
     expect(res.body.data).toEqual([
-      expect.objectContaining({ order_number: 'G4U-2026-000123', customer_type: 'B2C' }),
       expect.objectContaining({ order_number: 'G4U-2026-000124', customer_type: 'B2B' }),
+      expect.objectContaining({ order_number: 'G4U-2026-000123', customer_type: 'B2C' }),
     ]);
   });
 
@@ -301,9 +302,10 @@ describe('GET /orders', () => {
 
     const res = await request(app).get('/orders');
 
+    // The priority order first (US-CT-14 AC2)
     expect(res.body.data).toEqual([
-      expect.objectContaining({ order_number: 'G4U-2026-000123', is_priority: false }),
       expect.objectContaining({ order_number: 'G4U-2026-000124', is_priority: true }),
+      expect.objectContaining({ order_number: 'G4U-2026-000123', is_priority: false }),
     ]);
   });
 });
