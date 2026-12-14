@@ -9,7 +9,8 @@
 
   let { data }: { data: { orderId: string } } = $props();
 
-  let order: TrackedOrder | undefined = $state();
+  /** undefined while it loads, null for an unknown order */
+  let order: TrackedOrder | null | undefined = $state();
   let events: OrderEvent[] = $state([]);
 
   /** Counts the loads, so only the newest one shows its result. */
@@ -33,7 +34,10 @@
 </script>
 
 <p><a class="underline" href={resolve('/')}>← All orders</a></p>
-{#if order}
+{#if order === null}
+  <!-- A heading, so the page still says what it is about (US-CT-21 AC7) -->
+  <h1>Order not found</h1>
+{:else if order}
   <h1>{order.order_number}</h1>
   <StatusBadge status={order.current_status} />
   <!-- Same layout as the overview: the timeline, with the Actions card in the sidebar -->
