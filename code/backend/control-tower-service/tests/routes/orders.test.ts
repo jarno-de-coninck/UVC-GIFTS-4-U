@@ -278,6 +278,17 @@ describe('GET /orders', () => {
     expect(res.body.data[0].latest_return).toEqual({ return_id: newerReturnId, step: 'REQUESTED' });
   });
 
+  it('US-CT-12 AC1: always returns the same return when two were requested at the same moment', async () => {
+    // Both at OCCURRED_AT. This id comes before RETURN_ID, but its return is saved second, so the order of saving can't pass the test
+    const otherReturnId = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+    await handleEvent(envelope('return.requested', { return_id: RETURN_ID, order_id: ORDER_ID, reason: 'WRONG_PRINT' }, 'WEBSHOP'));
+    await handleEvent(envelope('return.requested', { return_id: otherReturnId, order_id: ORDER_ID, reason: 'DAMAGED' }, 'WEBSHOP'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data[0].latest_return).toEqual({ return_id: otherReturnId, step: 'REQUESTED' });
+  });
+
   it('US-CT-12 AC4: returns no return for an order without one', async () => {
     const res = await request(app).get('/orders');
 

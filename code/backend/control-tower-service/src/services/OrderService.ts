@@ -17,8 +17,9 @@ const include = {
   responsiblePartner: { select: { name: true } },
   // The follow-up status, not resolved_at: PATCH /exceptions changes the follow-up status (api-specification.md)
   exceptions: { where: { followUpStatus: { not: 'RESOLVED' } }, orderBy: { createdAt: 'asc' } },
-  // Only the newest: the overview shows one return label per order (US-CT-12)
-  returns: { orderBy: { requestedAt: 'desc' }, take: 1 },
+  // Only the newest: the overview shows one return label per order (US-CT-12).
+  // The id decides between two returns requested at the same moment, so the label never switches between loads
+  returns: { orderBy: [{ requestedAt: 'desc' }, { returnId: 'asc' }], take: 1 },
 } satisfies Prisma.TrackedOrderInclude;
 
 /** A tracked order row as loaded with {@link include}. */
