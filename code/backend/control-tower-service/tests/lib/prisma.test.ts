@@ -41,6 +41,8 @@ describe('tracked_order', () => {
       orderId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
       orderNumber: 'G4U-2026-000123',
       customerType: 'B2C',
+      // Filled by its default: not a priority order
+      isPriority: false,
       currentStatus: 'ORDER_RECEIVED',
       promisedDeliveryDate: new Date('2026-12-02T17:00:00Z'),
       // Filled by its default, the time of saving

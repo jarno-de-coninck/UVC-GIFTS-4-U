@@ -24,6 +24,7 @@ const orderReceived = (orderId: string, orderNumber: string): OrderReceived => (
   order_id: orderId,
   order_number: orderNumber,
   customer_type: 'B2C',
+  is_priority: false,
   items: [],
   promised_delivery_date: '2026-12-02T17:00:00Z',
 });
@@ -58,7 +59,7 @@ describe('GET /orders', () => {
   });
 
   it('AC2: returns the customer type of every order', async () => {
-    await receiveOrder({ ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'), customer_type: 'B2B' });
+    await receiveOrder({ ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'), customer_type: 'B2B', is_priority: true });
 
     const res = await request(app).get('/orders');
 
