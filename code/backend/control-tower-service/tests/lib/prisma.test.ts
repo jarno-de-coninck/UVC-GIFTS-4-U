@@ -8,6 +8,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
+import type { OrderStatus } from '../../src/generated/prisma/enums.js';
 
 createTestDatabase('test-prisma');
 
@@ -61,6 +62,24 @@ describe('tracked_order', () => {
     await expect(
       prisma.trackedOrder.create({ data: { ...order, orderId: '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12' } }),
     ).rejects.toMatchObject({ code: 'P2002' });
+  });
+
+  it('US-CT-07 AC1: rejects a status outside the happy flow and saves nothing', async () => {
+    // TypeScript already refuses this status, so it goes in as a plain string: the test checks that Prisma refuses it too
+    const unknownStatus: string = 'CANCELLED';
+
+    await expect(
+      prisma.trackedOrder.create({
+        data: {
+          orderId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
+          orderNumber: 'G4U-2026-000123',
+          customerType: 'B2C',
+          currentStatus: unknownStatus as OrderStatus,
+          promisedDeliveryDate: new Date('2026-12-02T17:00:00Z'),
+        },
+      }),
+    ).rejects.toThrow(/currentStatus/);
+    expect(await prisma.trackedOrder.count()).toBe(0);
   });
 
   it('links an order to its responsible partner by name', async () => {
