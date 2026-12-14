@@ -1,15 +1,15 @@
 /**
  * Component test for the overview page.
  *
- * `fetchOrders`, `fetchStock` and `subscribeToOrders` are mocked, so the test doesn't need the API gateway.
+ * `fetchOrders`, `fetchStock`, `fetchRestockOrders` and `subscribeToOrders` are mocked, so the test doesn't need the API gateway.
  *
  * @module tests/routes/page
  */
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
-import { fetchOrders, fetchStock } from '../../src/lib/api.js';
-import { order, stockItem } from '../helpers/testData.js';
+import { fetchOrders, fetchRestockOrders, fetchStock } from '../../src/lib/api.js';
+import { order, restockOverview, stockItem } from '../helpers/testData.js';
 import type { TrackedOrder } from '../../src/lib/types.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
@@ -21,6 +21,7 @@ vi.mock('../../src/lib/api.js', async () => {
   return {
     fetchOrders: vi.fn().mockResolvedValue([order()]),
     fetchStock: vi.fn().mockResolvedValue([]),
+    fetchRestockOrders: vi.fn().mockResolvedValue([]),
     subscribeToOrders: vi.fn((onChange: () => void) => {
       live.sendUpdate = onChange;
       return live.close;
@@ -38,8 +39,16 @@ const selectStatus = (value: string) => fireEvent.change(screen.getByLabelText('
 const printing = order({ order_id: '1', order_number: 'G4U-1', current_status: 'PRINTING' });
 const inTransit = order({ order_id: '2', order_number: 'G4U-2', current_status: 'IN_TRANSIT' });
 
+/** The key the page saves the status filter under. */
+const FILTER_KEY = 'control-tower.status-filter';
+
 /** Tests for the overview page. */
 describe('overview page', () => {
+  beforeEach(() => {
+    // The page saves the selected status, so a test must not start with the filter of the test before it
+    localStorage.clear();
+  });
+
   it('shows the Orders heading', () => {
     render(Page);
 
@@ -126,7 +135,8 @@ describe('overview page', () => {
 
     await selectStatus('IN_TRANSIT');
 
-    expect(await screen.findByText('No open orders')).toBeInTheDocument();
+    // A filter is active, so the message names it (US-CT-13 AC3)
+    expect(await screen.findByText('No open orders with this status')).toBeInTheDocument();
     expect(screen.queryByText('G4U-1')).not.toBeInTheDocument();
   });
 
@@ -145,6 +155,102 @@ describe('overview page', () => {
     expect(await screen.findByText('G4U-2')).toBeInTheDocument();
   });
 
+  it('US-CT-13 AC2: shows all open orders again with "All statuses"', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce([printing, inTransit])
+      .mockResolvedValueOnce([inTransit])
+      .mockResolvedValueOnce([printing, inTransit]);
+    render(Page);
+    await screen.findByText('G4U-1');
+    await selectStatus('IN_TRANSIT');
+    await screen.findByText('G4U-2');
+
+    await selectStatus('');
+
+    expect(await screen.findByText('G4U-1')).toBeInTheDocument();
+    expect(screen.getByText('G4U-2')).toBeInTheDocument();
+    expect(fetchOrders).toHaveBeenLastCalledWith('');
+  });
+
+  it('US-CT-13 AC3: shows "No open orders with this status" when no order has the selected status', async () => {
+    vi.mocked(fetchOrders).mockResolvedValueOnce([printing]).mockResolvedValueOnce([]);
+    render(Page);
+    await screen.findByText('G4U-1');
+
+    await selectStatus('STOCK_RESERVED');
+
+    expect(await screen.findByText('No open orders with this status')).toBeInTheDocument();
+  });
+
+  it('US-CT-13 AC4: removes an order from the filtered list when it moves to another status, without a reload', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce([printing, inTransit])
+      .mockResolvedValueOnce([printing])
+      // The order is ready to ship now, so the API no longer returns it for PRINTING
+      .mockResolvedValueOnce([]);
+    render(Page);
+    await screen.findByText('G4U-1');
+    await selectStatus('PRINTING');
+    await screen.findByText('G4U-1');
+
+    live.sendUpdate();
+
+    expect(await screen.findByText('No open orders with this status')).toBeInTheDocument();
+    expect(screen.queryByText('G4U-1')).not.toBeInTheDocument();
+  });
+
+  it('US-CT-13 AC5: opens with the filter that was selected before the reload', async () => {
+    localStorage.setItem(FILTER_KEY, 'IN_TRANSIT');
+    vi.mocked(fetchOrders).mockResolvedValueOnce([inTransit]);
+
+    render(Page);
+
+    expect(await screen.findByText('G4U-2')).toBeInTheDocument();
+    expect(screen.getByLabelText('Status')).toHaveValue('IN_TRANSIT');
+    expect(fetchOrders).toHaveBeenLastCalledWith('IN_TRANSIT');
+  });
+
+  it('US-CT-13 AC5: saves every selected filter, also "All statuses"', async () => {
+    render(Page);
+
+    await selectStatus('PRINTING');
+    expect(localStorage.getItem(FILTER_KEY)).toBe('PRINTING');
+
+    await selectStatus('');
+    expect(localStorage.getItem(FILTER_KEY)).toBe('');
+  });
+
+  it('still shows and filters the orders when the browser blocks storage', async () => {
+    const blocked = () => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    };
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+    // Also when the test fails, so the tests after it get a working localStorage
+    onTestFinished(() => {
+      getItem.mockRestore();
+      setItem.mockRestore();
+    });
+    vi.mocked(fetchOrders).mockResolvedValueOnce([printing, inTransit]).mockResolvedValueOnce([inTransit]);
+    render(Page);
+    await screen.findByText('G4U-1');
+
+    await selectStatus('IN_TRANSIT');
+
+    expect(await screen.findByText('G4U-2')).toBeInTheDocument();
+    expect(screen.queryByText('G4U-1')).not.toBeInTheDocument();
+  });
+
+  it('opens with all statuses when the saved filter is no status of the overview', async () => {
+    // Delivered orders are never in the overview, so it is not in the dropdown either
+    localStorage.setItem(FILTER_KEY, 'DELIVERED');
+
+    render(Page);
+
+    expect(screen.getByLabelText('Status')).toHaveValue('');
+    expect(fetchOrders).toHaveBeenLastCalledWith('');
+  });
+
   it('US-CT-22 AC1: shows the stock it loaded from the API next to the orders', async () => {
     vi.mocked(fetchStock).mockResolvedValueOnce([stockItem({ product_name: 'Mug', current_stock: 48 })]);
 
@@ -160,5 +266,39 @@ describe('overview page', () => {
     render(Page);
 
     expect(await screen.findByText('G4U-2026-000123')).toBeInTheDocument();
+  });
+
+  it('US-CT-24 AC6: shows the open restock orders it loaded from the API, named after the stock', async () => {
+    vi.mocked(fetchStock).mockResolvedValueOnce([stockItem({ sku: 'MUG-WHT-330ML-001', product_name: 'Mug' })]);
+    vi.mocked(fetchRestockOrders).mockResolvedValueOnce([restockOverview({ sku: 'MUG-WHT-330ML-001', quantity_ordered: 500 })]);
+
+    render(Page);
+
+    expect(await screen.findByText('Mug ×500')).toBeInTheDocument();
+    expect(screen.getByText('Expected delivery 10 Dec')).toBeInTheDocument();
+  });
+
+  it('US-CT-24 AC3: shows a new delay of a restock order after a live update, without a reload', async () => {
+    vi.mocked(fetchRestockOrders)
+      .mockResolvedValueOnce([restockOverview()])
+      .mockResolvedValueOnce([restockOverview({ delay_reason: 'Stuck in customs', expected_delivery_date: '2026-12-17T12:00:00.000Z' })]);
+    render(Page);
+    await screen.findByText('Expected delivery 10 Dec');
+
+    live.sendUpdate();
+
+    expect(await screen.findByText('Stuck in customs')).toBeInTheDocument();
+    expect(screen.getByText('New expected delivery 17 Dec')).toBeInTheDocument();
+  });
+
+  it('US-CT-24 AC6: still shows the orders and stock when the restock orders fail to load', async () => {
+    vi.mocked(fetchStock).mockResolvedValueOnce([stockItem({ product_name: 'Mug', current_stock: 48 })]);
+    vi.mocked(fetchRestockOrders).mockRejectedValueOnce(new Error('Could not load the restock orders (500)'));
+
+    render(Page);
+
+    expect(await screen.findByText('G4U-2026-000123')).toBeInTheDocument();
+    expect(screen.getByText(/^48 \//)).toBeInTheDocument();
+    expect(screen.getByText('No open restock orders')).toBeInTheDocument();
   });
 });

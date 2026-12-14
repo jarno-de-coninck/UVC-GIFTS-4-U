@@ -1,6 +1,6 @@
 /** Calls to the Control Tower API, through the API gateway. */
 import { ConflictError } from './errors';
-import type { ActionRequest, OrderEvent, StockItem, StockTrend, TrackedOrder } from './types';
+import type { ActionRequest, OrderEvent, RestockOverview, StockItem, StockTrend, TrackedOrder } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
 
@@ -77,6 +77,13 @@ export async function fetchTrends(): Promise<StockTrend[]> {
 export async function fetchStock(): Promise<StockItem[]> {
   const res = await fetch(`${API_URL}/stock`);
   if (!res.ok) throw new Error(`Could not load the stock (${res.status})`);
+  return (await res.json()).data;
+}
+
+/** The open restock orders at Hong Kong Novelty Goods, the first to arrive first, for the restock card of the overview. */
+export async function fetchRestockOrders(): Promise<RestockOverview[]> {
+  const res = await fetch(`${API_URL}/restock-orders`);
+  if (!res.ok) throw new Error(`Could not load the restock orders (${res.status})`);
   return (await res.json()).data;
 }
 

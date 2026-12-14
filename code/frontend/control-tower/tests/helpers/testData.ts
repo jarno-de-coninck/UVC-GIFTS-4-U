@@ -3,7 +3,7 @@
  *
  * @module tests/helpers/testData
  */
-import type { OrderEvent, OrderException, OrderReturn, StockItem, TrackedOrder } from '../../src/lib/types.js';
+import type { OrderEvent, OrderException, OrderReturn, RestockOverview, StockItem, TrackedOrder } from '../../src/lib/types.js';
 
 /** An open OrderException as the API returns it, for component tests: a lost package, so without a revised date. */
 export const orderException = (overrides: Partial<OrderException> = {}): OrderException => ({
@@ -43,6 +43,18 @@ export const stockItem = (overrides: Partial<StockItem> = {}): StockItem => ({
 export const orderReturn = (overrides: Partial<OrderReturn> = {}): OrderReturn => ({
   return_id: '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e',
   step: 'ASSESSED',
+  ...overrides
+});
+
+/** A confirmed RestockOverview without a delay, as the API returns it, for component tests. */
+export const restockOverview = (overrides: Partial<RestockOverview> = {}): RestockOverview => ({
+  restock_order_id: '8d3f2b1a-6c4e-4a9b-b7d2-3e5f7a9c1b24',
+  sku: 'MUG-WHT-330ML-001',
+  quantity_ordered: 500,
+  status: 'CONFIRMED',
+  expected_delivery_date: '2026-12-10T12:00:00.000Z',
+  delay_reason: null,
+  last_updated_at: '2026-11-26T15:03:00.000Z',
   ...overrides
 });
 

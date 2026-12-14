@@ -63,5 +63,7 @@ export async function handleException(event: EventEnvelope): Promise<void> {
     },
   });
   // After saving, so no email goes out for an issue that wasn't saved. One problem (type and reason) is one email
-  if (order.customerType === 'B2B') queueB2bAlert(`${exception.exception_type}: ${exception.reason}`, order.orderNumber);
+  if (order.customerType === 'B2B') {
+    queueB2bAlert(`${exception.exception_type}: ${exception.reason}`, order.orderNumber, order.promisedDeliveryDate);
+  }
 }
