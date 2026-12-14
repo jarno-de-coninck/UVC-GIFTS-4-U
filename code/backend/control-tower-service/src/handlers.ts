@@ -8,7 +8,13 @@ import { handleOrderReceived } from './handleOrderReceived.js';
 import { handleStockLevelChanged } from './handleStockLevelChanged.js';
 import { handleException } from './handleException.js';
 import { handleReturnReceived, handleReturnRequested, handleReturnResolved } from './handleReturn.js';
-import { handleRestockConfirmed, handleRestockDelayed, handleRestockOrdered } from './handleRestock.js';
+import {
+  handleRestockConfirmed,
+  handleRestockDelayed,
+  handleRestockOrdered,
+  handleRestockShipmentProblem,
+  setRestockStatus,
+} from './handleRestock.js';
 import { prisma } from './lib/prisma.js';
 import { OrderStatus } from './generated/prisma/enums.js';
 
@@ -46,14 +52,16 @@ function setStatus(status: OrderStatus, partner?: EventEnvelope['producer']): Ha
 }
 
 /**
- * Wraps a handler so it only runs for the DHL leg from PRINTZ to the customer (decorator).
- * Shipments on the other legs (restocks, Warehouse → PRINTZ, returns) are only saved in the event log.
+ * Picks the handler for the DHL leg of a shipment event (Strategy per leg): the leg to the customer changes
+ * the customer order, the leg from Hong Kong to the Warehouse changes the restock order (US-CT-24).
+ * A leg without a handler uses `fallback`, or is only saved in the event log (e.g. Warehouse → PRINTZ, returns).
  *
- * @param handler - What to do for a shipment to the customer.
+ * @param handlersPerLeg - What to do per TransportLeg of products/api-message-design.md.
+ * @param fallback - What to do for the other legs.
  */
-function customerLegOnly(handler: Handler): Handler {
+function byLeg(handlersPerLeg: Record<string, Handler>, fallback?: Handler): Handler {
   return async (event) => {
-    if (event.data.leg === 'PRINTZ_TO_CUSTOMER') await handler(event);
+    await (handlersPerLeg[String(event.data.leg)] ?? fallback)?.(event);
   };
 }
 
@@ -68,15 +76,16 @@ export const handlers: Record<string, Handler> = {
   'print.started': setStatus('PRINTING'),
   'print.ready_to_ship': setStatus('READY_TO_SHIP', 'DHL'),
   // The Control Tower has no "picked up" status: once DHL has the parcel, it is on its way (products/api-message-design.md)
-  'shipment.picked_up': customerLegOnly(setStatus('IN_TRANSIT')),
-  'shipment.in_transit': customerLegOnly(setStatus('IN_TRANSIT')),
-  'shipment.delivered': customerLegOnly(setStatus('DELIVERED')),
+  'shipment.picked_up': byLeg({ PRINTZ_TO_CUSTOMER: setStatus('IN_TRANSIT'), SUPPLIER_TO_WAREHOUSE: setRestockStatus('IN_TRANSIT') }),
+  'shipment.in_transit': byLeg({ PRINTZ_TO_CUSTOMER: setStatus('IN_TRANSIT'), SUPPLIER_TO_WAREHOUSE: setRestockStatus('IN_TRANSIT') }),
+  'shipment.delivered': byLeg({ PRINTZ_TO_CUSTOMER: setStatus('DELIVERED'), SUPPLIER_TO_WAREHOUSE: setRestockStatus('DELIVERED') }),
   // Problem events add an exception to the order and keep its status
   'stock.out_of_stock': handleException,
   'print.delayed': handleException,
   'print.failed': handleException,
-  'shipment.delayed': handleException,
-  'shipment.failed': handleException,
+  // Problems on the restock leg belong to the restock order, every other leg to the customer order
+  'shipment.delayed': byLeg({ SUPPLIER_TO_WAREHOUSE: handleRestockShipmentProblem }, handleException),
+  'shipment.failed': byLeg({ SUPPLIER_TO_WAREHOUSE: handleRestockShipmentProblem }, handleException),
   // Return events follow the return of an order and keep its happy flow status
   'return.requested': handleReturnRequested,
   'return.resolved': handleReturnResolved,
