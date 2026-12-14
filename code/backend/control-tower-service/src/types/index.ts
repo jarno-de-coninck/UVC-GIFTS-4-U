@@ -3,7 +3,7 @@
  *
  * @module types
  */
-import type { ActionStatus, ActionType, ExceptionType, OrderStatus, RestockStatus } from '../generated/prisma/enums.js';
+import type { ActionStatus, ActionType, ExceptionType, OrderStatus, RestockStatus, ReturnStep } from '../generated/prisma/enums.js';
 
 /** The OrderException resource: a problem a partner reported on an order. More fields are added per acceptance criterion. */
 export interface OrderException {
@@ -43,6 +43,15 @@ export interface TrackedOrder {
   responsible_partner: string | null;
   /** The exceptions that are not resolved, oldest first; empty for an order without problems */
   open_exceptions: OrderException[];
+  /** The newest return of the order (US-CT-12); null for an order without a return */
+  latest_return: OrderReturn | null;
+}
+
+/** The newest return of an order, as part of a TrackedOrder. More fields are added per acceptance criterion. */
+export interface OrderReturn {
+  return_id: string;
+  /** How far the return is: REQUESTED, ASSESSED or RECEIVED */
+  step: ReturnStep;
 }
 
 /** The filters of `GET /orders`; a filter that is left out filters nothing. */

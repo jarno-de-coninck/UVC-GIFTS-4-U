@@ -31,6 +31,9 @@ const orderReceived = (orderId: string, orderNumber: string): OrderReceived => (
 /** Saves an order as if its order.received event happened at the time of every test event. */
 const receiveOrder = (order: OrderReceived) => handleOrderReceived(order, new Date(OCCURRED_AT));
 
+/** A return of the order from beforeEach, for the US-CT-12 tests. */
+const RETURN_ID = '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e';
+
 beforeEach(async () => {
   // Also clears the event log, which the AC6 test writes to
   await clearOrders(prisma);
@@ -250,6 +253,47 @@ describe('GET /orders', () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringMatching(/^status must be one of ORDER_RECEIVED, /) });
   });
+
+  it('US-CT-12 AC1: returns the current step of the return of an order', async () => {
+    await handleEvent(envelope('return.requested', { return_id: RETURN_ID, order_id: ORDER_ID, reason: 'WRONG_PRINT' }, 'WEBSHOP'));
+    await handleEvent(envelope('return.resolved', { return_id: RETURN_ID, order_id: ORDER_ID, resolution: 'REPRINT' }, 'WEBSHOP'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([expect.objectContaining({ latest_return: { return_id: RETURN_ID, step: 'ASSESSED' } })]);
+  });
+
+  it('US-CT-12 AC1: returns the newest return when an order has two', async () => {
+    const newerReturnId = '3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f';
+    await handleEvent(envelope('return.requested', { return_id: RETURN_ID, order_id: ORDER_ID, reason: 'WRONG_PRINT' }, 'WEBSHOP'));
+    await handleEvent(envelope('return.resolved', { return_id: RETURN_ID, order_id: ORDER_ID, resolution: 'REPRINT' }, 'WEBSHOP'));
+    // The customer returns the reprint too, a day later
+    await handleEvent({
+      ...envelope('return.requested', { return_id: newerReturnId, order_id: ORDER_ID, reason: 'DAMAGED' }, 'WEBSHOP'),
+      occurred_at: '2026-11-27T10:00:00Z',
+    });
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data[0].latest_return).toEqual({ return_id: newerReturnId, step: 'REQUESTED' });
+  });
+
+  it('US-CT-12 AC1: always returns the same return when two were requested at the same moment', async () => {
+    // Both at OCCURRED_AT. This id comes before RETURN_ID, but its return is saved second, so the order of saving can't pass the test
+    const otherReturnId = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+    await handleEvent(envelope('return.requested', { return_id: RETURN_ID, order_id: ORDER_ID, reason: 'WRONG_PRINT' }, 'WEBSHOP'));
+    await handleEvent(envelope('return.requested', { return_id: otherReturnId, order_id: ORDER_ID, reason: 'DAMAGED' }, 'WEBSHOP'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data[0].latest_return).toEqual({ return_id: otherReturnId, step: 'REQUESTED' });
+  });
+
+  it('US-CT-12 AC4: returns no return for an order without one', async () => {
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([expect.objectContaining({ latest_return: null })]);
+  });
 });
 
 /** Tests for US-CT-21: the order detail page gets its order from GET /orders/:orderId. */
@@ -271,6 +315,14 @@ describe('GET /orders/:orderId', () => {
     const res = await request(app).get(`/orders/${orderId}`);
 
     expect(res.body.items).toEqual([{ order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001', quantity: 3 }]);
+  });
+
+  it('US-CT-12 AC1: returns the return of the order too', async () => {
+    await handleEvent(envelope('return.requested', { return_id: RETURN_ID, order_id: ORDER_ID, reason: 'WRONG_PRINT' }, 'WEBSHOP'));
+
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.body.latest_return).toEqual({ return_id: RETURN_ID, step: 'REQUESTED' });
   });
 
   it('answers 404 NOT_FOUND for an unknown order', async () => {

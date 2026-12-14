@@ -6,7 +6,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
 import OrdersTable from '../../../src/lib/components/organisms/OrdersTable.svelte';
-import { order, orderException } from '../../helpers/testData.js';
+import { order, orderException, orderReturn } from '../../helpers/testData.js';
 
 /** Tests for US-CT-01: the overview shows the open orders. */
 describe('OrdersTable', () => {
@@ -170,5 +170,29 @@ describe('OrdersTable', () => {
     });
 
     expect(screen.queryByText('Not within 6 days')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['REQUESTED', 'Return requested', 'assignment_return'],
+    ['ASSESSED', 'Return assessed', 'fact_check'],
+    ['RECEIVED', 'Return received', 'move_to_inbox']
+  ] as const)('US-CT-12 AC1: shows return step %s as the label "%s" with an icon', (step, label, icon) => {
+    render(OrdersTable, { props: { orders: [order({ latest_return: orderReturn({ step }) })] } });
+
+    // The icon too, so the step never relies on the colour of the label alone
+    expect(screen.getByText(label).parentElement).toHaveTextContent(icon);
+  });
+
+  it('US-CT-12 AC1: shows the return next to the issues of the order, not instead of them', () => {
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: [orderException()], latest_return: orderReturn() })] } });
+
+    expect(screen.getByText('Lost package')).toBeInTheDocument();
+    expect(screen.getByText('Return assessed')).toBeInTheDocument();
+  });
+
+  it('US-CT-12 AC4: shows no return label for an order without a return', () => {
+    render(OrdersTable, { props: { orders: [order({ latest_return: null })] } });
+
+    expect(screen.queryByText(/^Return /)).not.toBeInTheDocument();
   });
 });
