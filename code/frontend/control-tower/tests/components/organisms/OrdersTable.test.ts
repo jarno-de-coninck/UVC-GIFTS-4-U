@@ -190,6 +190,14 @@ describe('OrdersTable', () => {
     expect(screen.getByText('Return assessed')).toBeInTheDocument();
   });
 
+  it('US-CT-12: shows only the step of a return, the reason and outcome are on the order detail page', () => {
+    render(OrdersTable, { props: { orders: [order({ latest_return: orderReturn({ reason: 'DAMAGED', outcome: 'REPLACEMENT' }) })] } });
+
+    expect(screen.getByText('Return assessed')).toBeInTheDocument();
+    expect(screen.queryByText('Damaged')).not.toBeInTheDocument();
+    expect(screen.queryByText('Replacement agreed')).not.toBeInTheDocument();
+  });
+
   it('US-CT-12 AC4: shows no return label for an order without a return', () => {
     render(OrdersTable, { props: { orders: [order({ latest_return: null })] } });
 
