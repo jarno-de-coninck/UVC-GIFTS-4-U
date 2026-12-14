@@ -40,9 +40,9 @@ const priorityOrder = (orderId: string, orderNumber: string, promisedDeliveryDat
   promised_delivery_date: promisedDeliveryDate,
 });
 
-/** The order numbers on the first page of GET /orders, in the order the overview lists them. */
-const listedOrderNumbers = async (): Promise<string[]> => {
-  const res = await request(app).get('/orders');
+/** The order numbers on the first page of GET /orders, with an optional filter like `?status=…`, in the order the overview lists them. */
+const listedOrderNumbers = async (query = ''): Promise<string[]> => {
+  const res = await request(app).get(`/orders${query}`);
   return res.body.data.map((order: { order_number: string }) => order.order_number);
 };
 
@@ -346,6 +346,17 @@ describe('GET /orders', () => {
 
     expect(await listedOrderNumbers()).toEqual(['G4U-2026-000124', 'G4U-2026-000126', 'G4U-2026-000125', 'G4U-2026-000123']);
   });
+
+  it('US-CT-14 AC4: keeps priority orders first when the overview is filtered on a status', async () => {
+    const reservedPriorityOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await receiveOrder(priorityOrder(reservedPriorityOrderId, 'G4U-2026-000124', '2026-12-10T17:00:00Z'));
+    // A priority order with another status, which the filter leaves out
+    await receiveOrder(priorityOrder('9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', 'G4U-2026-000125', '2026-12-01T17:00:00Z'));
+    await handleEvent(envelope('stock.reserved', {}, 'WAREHOUSE', reservedPriorityOrderId));
+    await handleEvent(envelope('stock.reserved', {}, 'WAREHOUSE'));
+
+    expect(await listedOrderNumbers('?status=STOCK_RESERVED')).toEqual(['G4U-2026-000124', 'G4U-2026-000123']);
+  });
 });
 
 /** Tests for US-CT-21: the order detail page gets its order from GET /orders/:orderId. */
@@ -428,6 +439,25 @@ describe('PATCH /orders/:orderId', () => {
     const payloads = (await prisma.outboxEvent.findMany()).map((event) => event.payload);
     expect(payloads).toHaveLength(2);
     expect(payloads).toEqual(expect.arrayContaining([{ order_id: ORDER_ID, is_priority: false }]));
+  });
+
+  it('US-CT-16 AC2: lists an order made priority above the normal orders', async () => {
+    // Promised earlier than the order from beforeEach, so only its new priority can move the order from beforeEach above this one
+    await receiveOrder({ ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'), promised_delivery_date: '2026-11-30T17:00:00Z' });
+
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    expect(await listedOrderNumbers()).toEqual(['G4U-2026-000123', 'G4U-2026-000124']);
+  });
+
+  it('US-CT-16 AC3: lists an order without priority among the normal orders again', async () => {
+    const formerPriorityOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    // Promised later than the order from beforeEach, so it stays above it only as long as it is a priority order
+    await receiveOrder(priorityOrder(formerPriorityOrderId, 'G4U-2026-000124', '2026-12-10T17:00:00Z'));
+
+    await request(app).patch(`/orders/${formerPriorityOrderId}`).send({ is_priority: false });
+
+    expect(await listedOrderNumbers()).toEqual(['G4U-2026-000123', 'G4U-2026-000124']);
   });
 
   it('sends nothing to the partners when the priority stays the same', async () => {
