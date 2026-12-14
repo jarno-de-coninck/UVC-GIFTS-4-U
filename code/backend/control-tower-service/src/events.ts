@@ -5,7 +5,7 @@
  * @module events
  */
 import { z } from 'zod';
-import { ExceptionType, ReturnReason } from './generated/prisma/enums.js';
+import { ExceptionType, ReturnReason, ReturnResolution } from './generated/prisma/enums.js';
 
 /** The envelope around every message. `data` is checked per event type in handlers.ts. */
 export const envelopeSchema = z.object({
@@ -99,6 +99,8 @@ export const shipmentSchema = z.object({
 /** The parts of the `return.resolved` data the Control Tower uses so far. Other fields are allowed and ignored. */
 export const returnResolvedSchema = z.object({
   return_id: z.uuid(),
+  // The Prisma enum, so the message and the database accept the same outcomes
+  resolution: z.enum(ReturnResolution),
 });
 
 /** The parts of the `return.received` data the Control Tower uses so far. Other fields are allowed and ignored. */

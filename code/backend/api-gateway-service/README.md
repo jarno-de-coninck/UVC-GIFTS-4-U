@@ -64,7 +64,8 @@ src/
 ├── routes/
 │   ├── auth.ts             # /auth → auth-service
 │   ├── cars.ts             # /cars → car-service
-│   └── hkExport.ts         # /api/hk-export → hk-export-service
+│   ├── hkExport.ts         # /api/hk-export → hk-export-service
+│   └── dhl.ts              # /api/dhl → dhl-service
 └── validation/
     └── schemas.ts          # Placeholder for gateway-level request validation
 
@@ -86,6 +87,7 @@ This service uses native ESM, so relative imports end in `.js` (TypeScript resol
 | `/auth` | `auth-service` (`AUTH_SERVICE_URL`) | No — must stay reachable so anyone can register/log in |
 | `/cars` | `car-service` (`CAR_SERVICE_URL`) | No |
 | `/api/hk-export` | `hk-export-service` (`HK_EXPORT_SERVICE_URL`), without the `/api/hk-export` prefix | No |
+| `/api/dhl` | `dhl-service` (`DHL_SERVICE_URL`), without the `/api/dhl` prefix, so `/api/dhl/health` becomes `/health` | No |
 | `/health` | handled locally, reports gateway status and configured upstreams | No |
 
 Requests to any other path receive a `404`.
@@ -127,6 +129,7 @@ AUTH_SERVICE_URL=http://localhost:4001
 WAREHOUSE_SERVICE_URL=http://localhost:4003
 CONTROL_TOWER_SERVICE_URL=http://localhost:4007
 HK_EXPORT_SERVICE_URL=http://localhost:4006
+DHL_SERVICE_URL=http://localhost:4005
 ```
 
 | Variable | Description | Default if unset |
@@ -136,6 +139,7 @@ HK_EXPORT_SERVICE_URL=http://localhost:4006
 | `CAR_SERVICE_URL` | Base URL of `car-service` | `http://localhost:4000` |
 | `AUTH_SERVICE_URL` | Base URL of `auth-service` | `http://localhost:4001` |
 | `HK_EXPORT_SERVICE_URL` | Base URL of `hk-export-service` | `http://localhost:4006` |
+| `DHL_SERVICE_URL` | Base URL of `dhl-service` | `http://localhost:4005` |
 
 When you add a new variable, add it to `.env.example` too (with a safe placeholder value, never a real secret) so others know it exists.
 
@@ -166,7 +170,7 @@ npm run dev           # Start dev server with hot reload (tsx watch)
 npm run build         # Compile TypeScript
 npm start             # Run compiled build
 npm run type-check    # TypeScript check without building
-npm run test:api      # Smoke-test the gateway (car-service and auth-service must be running)
+npm run test:api      # Smoke-test the gateway (car-service, auth-service and dhl-service must be running)
 ```
 
 ---

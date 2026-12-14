@@ -41,28 +41,50 @@ enum ProblemDimension {
 model PrintJob {
   // Taken from the warehouse's print.requested command, not generated here,
   // so the same print job can never be stored twice
-  printJobId              String              @id @map("print_job_id")
-  orderId                 String              @map("order_id")
+  printJobId        String         @id @map("print_job_id")
+  orderId           String         @map("order_id")
+  orderNumber       String         @map("order_number")
+  isPriority        Boolean        @default(false) @map("is_priority")
+  // A reprint is a print job like any other (print.requested with is_reprint true), so there is no separate table
+  isReprint         Boolean        @default(false) @map("is_reprint")
+  // The Control Tower action that asked for the reprint; only set when isReprint is true
+  actionId          String?        @map("action_id")
+  // Delivery address from print.requested, needed to request DHL transport to the customer
+  shipToStreet      String         @map("ship_to_street")
+  shipToPostalCode  String         @map("ship_to_postal_code")
+  shipToCity        String         @map("ship_to_city")
+  shipToCountry     String         @map("ship_to_country")
+  status            PrintJobStatus @default(WAITING_FOR_BLANKS)
+  // Optional until the job is planned on a day with free capacity
+  scheduledDate     DateTime?      @map("scheduled_date")
+  // The required_ready_date from print.requested
+  expectedReadyDate DateTime       @map("expected_ready_date")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  completedAt       DateTime?      @map("completed_at")
+
+  dailyCapacity   DailyCapacity?   @relation(fields: [scheduledDate], references: [capacityDate])
+  items           PrintJobItem[]
+  printExceptions PrintException[]
+
+  @@index([orderId])
+  @@map("print_job")
+}
+
+// One order line of a print job: print.requested has a list of items per print_job_id
+model PrintJobItem {
+  printJobId              String              @map("print_job_id")
+  orderItemId             String              @map("order_item_id")
   sku                     String
   quantity                Int
   personalisationType     PersonalisationType @map("personalisation_type")
   personalisationText     String?             @map("personalisation_text")
   personalisationAssetUrl String?             @map("personalisation_asset_url")
-  isPriority              Boolean             @default(false) @map("is_priority")
-  // A reprint is a print job like any other (print.requested with is_reprint true), so there is no separate table
-  isReprint               Boolean             @default(false) @map("is_reprint")
-  status                  PrintJobStatus      @default(WAITING_FOR_BLANKS)
-  // Optional until the job is planned on a day with free capacity
-  scheduledDate           DateTime?           @map("scheduled_date")
-  expectedReadyDate       DateTime            @map("expected_ready_date")
-  createdAt               DateTime            @default(now()) @map("created_at")
-  completedAt             DateTime?           @map("completed_at")
 
-  dailyCapacity   DailyCapacity?   @relation(fields: [scheduledDate], references: [capacityDate])
-  printExceptions PrintException[]
+  printJob PrintJob @relation(fields: [printJobId], references: [printJobId])
 
-  @@index([orderId])
-  @@map("print_job")
+  // Not order_item_id alone: a reprint is a new print job for the same order item
+  @@id([printJobId, orderItemId])
+  @@map("print_job_item")
 }
 
 model PrintException {
