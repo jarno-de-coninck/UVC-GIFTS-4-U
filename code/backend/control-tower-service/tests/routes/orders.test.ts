@@ -325,6 +325,21 @@ describe('GET /orders/:orderId', () => {
     expect(res.body.latest_return).toEqual({ return_id: RETURN_ID, step: 'REQUESTED' });
   });
 
+  it('US-CT-09 AC3: returns when every open issue was reported by the partner', async () => {
+    await handleEvent({
+      ...envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'),
+      occurred_at: '2026-11-29T09:00:00Z',
+    });
+    // A later event moves the last update of the order on, so only the time of the issue itself can pass the test
+    await handleEvent({ ...envelope('stock.reserved', { order_id: ORDER_ID }, 'WAREHOUSE'), occurred_at: '2026-11-30T08:00:00Z' });
+
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.body.open_exceptions).toEqual([
+      expect.objectContaining({ exception_type: 'LOST_PACKAGE', created_at: '2026-11-29T09:00:00.000Z' }),
+    ]);
+  });
+
   it('answers 404 NOT_FOUND for an unknown order', async () => {
     const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
 
