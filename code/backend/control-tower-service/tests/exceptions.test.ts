@@ -100,7 +100,10 @@ describe('US-CT-08 register exceptions', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
     try {
-      await handleEvent(envelope('shipment.failed', { ...shipment, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL', unknownOrderId));
+      // reference_id too, so every field of the message is about the unknown order
+      await handleEvent(
+        envelope('shipment.failed', { ...shipment, reference_id: unknownOrderId, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL', unknownOrderId),
+      );
 
       expect(await prisma.orderException.count()).toBe(0);
       // Only the order from beforeEach
