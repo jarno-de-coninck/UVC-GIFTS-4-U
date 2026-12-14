@@ -26,7 +26,7 @@
 >
   {#each steps as step, index (step.label)}
     {#if index > 0}
-      <span class={['h-0.5 w-1', index <= current ? 'bg-ink' : 'bg-gray-400']}></span>
+      <span class={['h-0.5 w-1', index <= current ? 'bg-ink' : 'bg-ink opacity-50']}></span>
     {/if}
     <!-- title: a mouse user sees the name of the step on hover -->
     {@const issueHere = index === current && hasIssue}
@@ -36,7 +36,8 @@
         'inline-flex size-6 items-center justify-center [&_.material-icons]:text-base',
         index < current && 'bg-ink text-white',
         index === current && (hasIssue ? 'border-3 border-magenta bg-white text-magenta' : 'border-3 border-ink bg-white'),
-        index > current && 'border border-dashed border-gray-400 text-gray-400'
+        // Faded ink, the same grey as a stock item that is not restocked
+        index > current && 'border border-dashed border-ink opacity-50'
       ]}
     >
       <!-- The error icon, so the issue doesn't rely on the magenta alone -->
