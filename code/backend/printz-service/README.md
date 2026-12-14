@@ -2,7 +2,7 @@
 
 The service for PRINTZ Middelburg, the print company that personalises the products. It will receive print orders from the warehouse, print B2B orders first, report every print step and request DHL transport to the customer when a product is ready. See the PRINTZ section of [products/api-specification.md](../../../products/api-specification.md) for the planned endpoints and events.
 
-> For now the service has a health endpoint, a RabbitMQ connection and its own database, declares its exchange and queues, and runs in Docker. The print job features are added in later issues.
+> For now the service has a health endpoint, a RabbitMQ connection and its own database, declares its exchange and queues, runs in Docker and saves the print orders it receives from the warehouse. The other print job features are added in later issues.
 
 ## Quick Start
 
@@ -54,12 +54,17 @@ src/
 ├── app.ts                  # Express app with /health, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
+├── consumers/
+│   ├── PrintRequestConsumer.ts # Validates print.requested messages and saves them as print jobs with their order lines
+│   └── index.ts                # The consumer instances, wired to the PRINTZ database
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
-│   ├── rabbitmq.ts             # The shared connection instance, declares the topology on connect
+│   ├── rabbitmq.ts             # The shared connection instance; on connect declares the topology and starts consuming
 │   └── prisma.ts               # The shared Prisma client for the PRINTZ database
 └── messaging/
-    └── topology.ts         # All exchange, queue and routing key names, and declareTopology()
+    ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
+    ├── consume.ts          # Reads a queue, acks each message only after it is handled and requeues a failed one once after 2 seconds
+    └── incomingSchemas.ts  # zod schemas of the messages PRINTZ receives (the shared event contract)
 prisma/
 ├── schema.prisma           # Database models, see "Database" below
 ├── migrations/             # SQL migrations, applied with prisma migrate
@@ -67,14 +72,19 @@ prisma/
 tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── noHttpClients.test.ts   # Fails when an HTTP client is added to package.json (PZ-TR004)
+├── consumers/
+│   └── PrintRequestConsumer.test.ts # Saving print orders, duplicates and acks, on a real test database
 ├── helpers/
-│   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
+│   ├── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
+│   └── fakeChannel.ts      # A fake RabbitMQ channel, so tests can deliver messages without RabbitMQ
 ├── lib/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 │   ├── prisma.test.ts      # Tests that the migrations create the tables from the PRINTZ ERD
 │   └── ownDatabase.test.ts # Tests that PRINTZ only uses its own database
 ├── messaging/
-│   └── topology.test.ts    # Declare tests with a mocked channel
+│   ├── topology.test.ts    # Declare tests with a mocked channel
+│   ├── consume.test.ts     # Ack, requeue and drop tests with a fake channel
+│   └── fixtures.ts         # A valid print.requested, for the tests to change
 └── prisma/
     └── seed.test.ts        # Seed tests on a fresh, migrated SQLite file
 
@@ -115,6 +125,38 @@ Following the RabbitMQ setup in the API Message Design ([products/api-message-de
 
 PRINTZ declares the exchange, its queues and the bindings after every (re)connect. Declaring is safe to repeat: it only creates what is missing, so the topology comes back after RabbitMQ restarts without its data.
 
+### Receiving print orders
+
+PRINTZ consumes `print.requested` from its queue `printz.print-requests` (US-PZ-01). A reprint arrives the same way: the Control Tower sends `reprint.requested` to the warehouse, which reserves a new blank and sends a `print.requested` with `is_reprint` true and the `action_id` of the Control Tower action.
+
+`PrintRequestConsumer` first checks every message against `PrintRequestedEvent` in [src/messaging/incomingSchemas.ts](src/messaging/incomingSchemas.ts), the contract from the API Message Design. For a valid message it saves, in one transaction:
+
+- a `print_job` with status `WAITING_FOR_BLANKS`, `is_priority` (B2B first), `is_reprint`, `action_id`, the delivery address `ship_to` (for the transport to the customer later) and `required_ready_date` as `expected_ready_date`
+- a `print_job_item` for every order line, with its SKU, quantity and personalisation
+
+The job is not `QUEUED` yet: PRINTZ can only print it once DHL has delivered the blanks (`shipment.delivered`, leg `WAREHOUSE_TO_PRINTZ`), as the API Message Design describes. A message that does not match the contract is not saved: PRINTZ logs its `event_id`, `print_job_id` and what is wrong.
+
+The message is acknowledged only after it is saved, so it is not lost when PRINTZ stops halfway; RabbitMQ then delivers it again. A print order that arrives twice is ignored and logged as a duplicate: `print_job_id` is the primary key (US-PZ-01 AC3).
+
+| What happens | What PRINTZ does with the message |
+| --- | --- |
+| Saved | Acknowledged |
+| Already saved (duplicate) | Logged and acknowledged, nothing is saved again |
+| Invalid (breaks the contract) | Logged and acknowledged: it would fail the same way every time |
+| Not JSON | Logged and dropped without requeueing, for the same reason |
+| Saving fails, e.g. the database is briefly unavailable | Requeued once after 2 seconds; dropped when it fails again on that redelivery, so it can never loop |
+| PRINTZ crashes before the ack | Delivered again after the restart: saved then, or ignored as a duplicate |
+
+**Try it yourself.** The warehouse does not publish `print.requested` yet (#141), so publish one by hand. Start PRINTZ and RabbitMQ (`docker compose up --build printz-service` in `code/backend`), then:
+
+```bash
+docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routing_key=print.requested \
+  payload='{"event_id":"5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11","event_type":"print.requested","event_version":1,"occurred_at":"2026-12-11T10:00:00Z","producer":"WAREHOUSE","correlation_id":"8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e","data":{"print_job_id":"3c9a1f2e-7b4d-4e8a-9f1c-2d3e4f5a6b7c","order_id":"8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e","order_number":"G4U-2026-000123","is_priority":true,"is_reprint":false,"items":[{"order_item_id":"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d","sku":"MUG-WHT-330ML-001","quantity":2,"personalisation":{"type":"TEXT","text":"Happy birthday!"}}],"ship_to":{"street":"Edisonweg 4","postal_code":"4382 NW","city":"Vlissingen","country":"NL"},"required_ready_date":"2026-12-16T00:00:00Z"}}'
+docker compose logs printz-service
+```
+
+The log shows `Print job 3c9a1f2e-... saved as WAITING_FOR_BLANKS (order G4U-2026-000123, 1 item(s))`. Publish it again to see the duplicate being ignored. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `print.requested`.
+
 ---
 
 ## Startup and RabbitMQ
@@ -123,7 +165,7 @@ PRINTZ starts without any other service running (US-PZ-14). The HTTP server star
 
 - When RabbitMQ is not reachable yet, PRINTZ does not crash but retries with a growing wait: 1s, 2s, 4s, ... up to 30s between attempts.
 - When an open connection is lost, PRINTZ starts reconnecting the same way.
-- After connecting, PRINTZ declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)). If that fails, the attempt counts as failed and PRINTZ retries.
+- After connecting, PRINTZ declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)) and starts consuming `printz.print-requests`. If that fails, the attempt counts as failed and PRINTZ retries.
 - `/health` keeps responding the whole time and shows the connection in `broker`.
 
 RabbitMQ can take around 30 seconds to start, so a few failed attempts in the log right after `docker compose up` are normal.
