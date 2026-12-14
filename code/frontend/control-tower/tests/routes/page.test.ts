@@ -113,6 +113,21 @@ describe('overview page', () => {
     expect(await screen.findByText('G4U-2')).toBeInTheDocument();
   });
 
+  it('US-CT-02 AC3: removes a delivered order after a live update, without a reload, and keeps the other orders', async () => {
+    const stillOpen = order({ order_id: '2', order_number: 'G4U-2' });
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce([order({ order_id: '1', order_number: 'G4U-1' }), stillOpen])
+      // GET /orders leaves out a delivered order
+      .mockResolvedValueOnce([stillOpen]);
+    render(Page);
+    await screen.findByText('G4U-1');
+
+    live.sendUpdate();
+
+    await vi.waitFor(() => expect(screen.queryByText('G4U-1')).not.toBeInTheDocument());
+    expect(screen.getByText('G4U-2')).toBeInTheDocument();
+  });
+
   it('US-CT-13 AC1: shows only the orders of the selected status', async () => {
     vi.mocked(fetchOrders).mockResolvedValueOnce([printing, inTransit]).mockResolvedValueOnce([inTransit]);
     render(Page);
