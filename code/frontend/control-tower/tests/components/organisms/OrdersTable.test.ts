@@ -195,4 +195,18 @@ describe('OrdersTable', () => {
 
     expect(screen.queryByText(/^Return /)).not.toBeInTheDocument();
   });
+
+  it('US-CT-14 AC1: marks a B2B priority order with the label "Priority" and an icon, next to its customer type', () => {
+    render(OrdersTable, { props: { orders: [order({ customer_type: 'B2B', is_priority: true })] } });
+
+    expect(screen.getByText('B2B')).toBeInTheDocument();
+    // The icon too, so the priority never relies on the colour of the label alone
+    expect(screen.getByText('Priority').parentElement).toHaveTextContent('star');
+  });
+
+  it('US-CT-14 AC1: does not mark an order that is not a priority order', () => {
+    render(OrdersTable, { props: { orders: [order({ is_priority: false })] } });
+
+    expect(screen.queryByText('Priority')).not.toBeInTheDocument();
+  });
 });
