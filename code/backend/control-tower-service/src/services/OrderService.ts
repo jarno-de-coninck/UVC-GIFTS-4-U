@@ -81,4 +81,24 @@ export class OrderService {
     if (!order) throw new NotFoundError(`Order ${orderId} not found.`);
     return toTrackedOrder(order);
   }
+
+  /**
+   * Changes the priority of an order and tells the Warehouse and PRINTZ with `order.priority_changed` (US-CT-16).
+   * The change and the message are saved in one transaction (outbox pattern, products/api-message-design.md):
+   * the background job sends the message, also when RabbitMQ is down right now.
+   *
+   * @param orderId - The id of the order.
+   * @param isPriority - True makes it a priority order, false a normal one.
+   * @throws {NotFoundError} When the Control Tower doesn't know the order.
+   */
+  async setPriority(orderId: string, isPriority: boolean): Promise<TrackedOrder> {
+    if (!(await prisma.trackedOrder.findUnique({ where: { orderId } }))) throw new NotFoundError(`Order ${orderId} not found.`);
+    const [order] = await prisma.$transaction([
+      prisma.trackedOrder.update({ where: { orderId }, data: { isPriority }, include }),
+      prisma.outboxEvent.create({
+        data: { eventType: 'order.priority_changed', correlationId: orderId, payload: { order_id: orderId, is_priority: isPriority } },
+      }),
+    ]);
+    return toTrackedOrder(order);
+  }
 }
