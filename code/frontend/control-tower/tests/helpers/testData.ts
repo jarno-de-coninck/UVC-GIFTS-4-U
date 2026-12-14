@@ -3,7 +3,7 @@
  *
  * @module tests/helpers/testData
  */
-import type { OrderEvent, OrderException, StockItem, TrackedOrder } from '../../src/lib/types.js';
+import type { OrderEvent, OrderException, OrderReturn, StockItem, TrackedOrder } from '../../src/lib/types.js';
 
 /** An open OrderException as the API returns it, for component tests: a lost package, so without a revised date. */
 export const orderException = (overrides: Partial<OrderException> = {}): OrderException => ({
@@ -36,6 +36,13 @@ export const stockItem = (overrides: Partial<StockItem> = {}): StockItem => ({
   current_stock: 48,
   reorder_point: 20,
   is_stock_risk: false,
+  ...overrides
+});
+
+/** The newest return of an order as the API returns it, for component tests: assessed, as in the example of US-CT-12 AC1. */
+export const orderReturn = (overrides: Partial<OrderReturn> = {}): OrderReturn => ({
+  return_id: '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e',
+  step: 'ASSESSED',
   ...overrides
 });
 
