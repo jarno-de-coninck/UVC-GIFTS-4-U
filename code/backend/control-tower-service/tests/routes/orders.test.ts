@@ -32,6 +32,20 @@ const orderReceived = (orderId: string, orderNumber: string): OrderReceived => (
 /** Saves an order as if its order.received event happened at the time of every test event. */
 const receiveOrder = (order: OrderReceived) => handleOrderReceived(order, new Date(OCCURRED_AT));
 
+/** A B2B order, which is a priority order by default, with its own promised delivery date. */
+const priorityOrder = (orderId: string, orderNumber: string, promisedDeliveryDate: string): OrderReceived => ({
+  ...orderReceived(orderId, orderNumber),
+  customer_type: 'B2B',
+  is_priority: true,
+  promised_delivery_date: promisedDeliveryDate,
+});
+
+/** The order numbers on the first page of GET /orders, in the order the overview lists them. */
+const listedOrderNumbers = async (): Promise<string[]> => {
+  const res = await request(app).get('/orders');
+  return res.body.data.map((order: { order_number: string }) => order.order_number);
+};
+
 /** A return of the order from beforeEach, for the US-CT-12 tests. */
 const RETURN_ID = '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e';
 
@@ -307,6 +321,30 @@ describe('GET /orders', () => {
       expect.objectContaining({ order_number: 'G4U-2026-000124', is_priority: true }),
       expect.objectContaining({ order_number: 'G4U-2026-000123', is_priority: false }),
     ]);
+  });
+
+  it('US-CT-14 AC2: lists a priority order above a normal order, even when it is promised later', async () => {
+    await receiveOrder(priorityOrder('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124', '2026-12-10T17:00:00Z'));
+
+    expect(await listedOrderNumbers()).toEqual(['G4U-2026-000124', 'G4U-2026-000123']);
+  });
+
+  it('US-CT-14 AC3: lists the earliest promised delivery date first, among the priority orders and among the normal orders', async () => {
+    await receiveOrder(priorityOrder('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124', '2026-12-05T17:00:00Z'));
+    await receiveOrder(priorityOrder('9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', 'G4U-2026-000125', '2026-12-03T17:00:00Z'));
+    await receiveOrder({ ...orderReceived('4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a', 'G4U-2026-000126'), promised_delivery_date: '2026-11-30T17:00:00Z' });
+
+    expect(await listedOrderNumbers()).toEqual(['G4U-2026-000125', 'G4U-2026-000124', 'G4U-2026-000126', 'G4U-2026-000123']);
+  });
+
+  it('US-CT-14 AC5: lists a new B2B order among the other priority orders by its promised delivery date', async () => {
+    await receiveOrder(priorityOrder('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124', '2026-12-01T17:00:00Z'));
+    await receiveOrder(priorityOrder('9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', 'G4U-2026-000125', '2026-12-05T17:00:00Z'));
+
+    // Received last, but promised between the other two
+    await receiveOrder(priorityOrder('4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a', 'G4U-2026-000126', '2026-12-03T17:00:00Z'));
+
+    expect(await listedOrderNumbers()).toEqual(['G4U-2026-000124', 'G4U-2026-000126', 'G4U-2026-000125', 'G4U-2026-000123']);
   });
 });
 
