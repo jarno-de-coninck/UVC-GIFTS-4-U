@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { setPriority } from '#lib/api.js';
+  import { ConflictError } from '#lib/errors.js';
   import { button } from '#lib/styles.js';
   import type { TrackedOrder } from '#lib/types.js';
 
@@ -33,8 +34,9 @@
     saving = true;
     try {
       onsaved(await setPriority(order.order_id, isPriority));
-    } catch {
-      error = 'The priority could not be saved. Try again.';
+    } catch (err) {
+      // A conflict won't go away by trying again, so the employee reads why
+      error = err instanceof ConflictError ? err.message : 'The priority could not be saved. Try again.';
     } finally {
       saving = false;
     }

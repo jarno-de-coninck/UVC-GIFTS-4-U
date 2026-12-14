@@ -9,6 +9,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PriorityDialog from '../../../src/lib/components/organisms/PriorityDialog.svelte';
 import { setPriority } from '../../../src/lib/api.js';
+import { ConflictError } from '../../../src/lib/errors.js';
 import { order } from '../../helpers/testData.js';
 
 vi.mock('../../../src/lib/api.js', () => ({ setPriority: vi.fn() }));
@@ -74,6 +75,16 @@ describe('PriorityDialog', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The priority could not be saved. Try again.');
     expect(screen.getByRole('radio', { name: 'Priority' })).toBeChecked();
     expect(onsaved).not.toHaveBeenCalled();
+  });
+
+  it('shows the message of the API when the order was delivered in the meantime', async () => {
+    vi.mocked(setPriority).mockRejectedValueOnce(new ConflictError('Order G4U-1 is already delivered.'));
+    renderDialog();
+
+    await fireEvent.click(screen.getByRole('radio', { name: 'Priority' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Order G4U-1 is already delivered.');
   });
 
   it('sends one change when Save is clicked twice', async () => {

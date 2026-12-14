@@ -411,7 +411,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `is_priority` | boolean | yes | Sends `order.priority_changed` |
+| `is_priority` | boolean | yes | Sends `order.priority_changed`, only when the priority changes |
 
 **POST /orders/{order_id}/flag**
 
@@ -474,5 +474,6 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | `POST /actions` | 400 | The `quantity` of a `REPRINT` is higher than the ordered quantity of the item |
 | `POST /actions` | 404 | Unknown order item (`REPRINT`), order (`REDELIVERY`) or SKU (`EXTRA_RESTOCK`) |
 | `POST /actions` | 409 | `REDELIVERY` for an order that is not `IN_TRANSIT`: not picked up yet, or already delivered |
+| `PATCH /orders/{order_id}` | 409 | The order is already delivered |
 | `GET /trends` | 400 | `from` or `to` is not a date as `YYYY-MM-DD`, or `from` is after `to` (today when not given) |
 | `GET /trends` | 400 | The period is longer than 104 weeks |

@@ -62,6 +62,8 @@ ordersRouter.get('/:orderId', async (req, res) => {
  * { "error": { "code": "VALIDATION_FAILED", "message": "is_priority: Invalid input: expected boolean, received string" } }
  * // Response 404
  * { "error": { "code": "NOT_FOUND", "message": "Order … not found." } }
+ * // Response 409
+ * { "error": { "code": "CONFLICT", "message": "Order G4U-2026-000123 is already delivered." } }
  */
 ordersRouter.patch('/:orderId', async (req, res) => {
   const { is_priority } = parsePriorityRequest(req.body);

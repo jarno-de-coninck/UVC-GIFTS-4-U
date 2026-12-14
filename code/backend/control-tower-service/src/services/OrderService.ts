@@ -4,7 +4,7 @@
  * @module services/OrderService
  */
 import { prisma } from '../lib/prisma.js';
-import { NotFoundError } from '../lib/errors.js';
+import { ConflictError, NotFoundError } from '../lib/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { OrderFilters, Page, Pagination, TrackedOrder } from '../types/index.js';
 
@@ -87,12 +87,18 @@ export class OrderService {
    * The change and the message are saved in one transaction (outbox pattern, products/api-message-design.md):
    * the background job sends the message, also when RabbitMQ is down right now.
    *
+   * Nothing is saved or sent when the priority stays the same, so the partners only hear about real changes.
+   *
    * @param orderId - The id of the order.
    * @param isPriority - True makes it a priority order, false a normal one.
    * @throws {NotFoundError} When the Control Tower doesn't know the order.
+   * @throws {ConflictError} When the order is delivered: the partners are done with it (US-CT-16 AC1: an open order).
    */
   async setPriority(orderId: string, isPriority: boolean): Promise<TrackedOrder> {
-    if (!(await prisma.trackedOrder.findUnique({ where: { orderId } }))) throw new NotFoundError(`Order ${orderId} not found.`);
+    const current = await prisma.trackedOrder.findUnique({ where: { orderId } });
+    if (!current) throw new NotFoundError(`Order ${orderId} not found.`);
+    if (current.currentStatus === 'DELIVERED') throw new ConflictError(`Order ${current.orderNumber} is already delivered.`);
+    if (current.isPriority === isPriority) return this.getOrder(orderId);
     const [order] = await prisma.$transaction([
       prisma.trackedOrder.update({ where: { orderId }, data: { isPriority }, include }),
       prisma.outboxEvent.create({

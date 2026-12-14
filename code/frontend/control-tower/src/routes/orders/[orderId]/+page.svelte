@@ -25,9 +25,16 @@
     changingPriority = true;
   }
 
+  /** Only an open order can change its priority: the partners are done with a delivered one (US-CT-16 AC1) */
+  let delivered = $derived(order?.current_status === 'DELIVERED');
+  /** Unique per page, so the disabled button is described by its own hint */
+  const priorityHintId = $props.id();
+
   /** Shows the order with its new priority right away, closes the dialog and says it was saved. */
   function prioritySaved(saved: TrackedOrder) {
     order = saved;
+    // A load that started before the save would show the old priority; this newer one wins
+    load();
     changingPriority = false;
     priorityStatus = 'Priority saved';
   }
@@ -64,7 +71,18 @@
       </div>
     </div>
     <div class="w-48">
-      <button class="{button} bg-page" onclick={openPriorityDialog}>Change priority</button>
+      <button
+        class="{button} bg-page"
+        disabled={delivered}
+        aria-describedby={delivered ? priorityHintId : undefined}
+        onclick={openPriorityDialog}
+      >
+        Change priority
+      </button>
+      {#if delivered}
+        <!-- Says why the button is disabled, so it doesn't look broken -->
+        <p id={priorityHintId} class="mt-1 text-sm">Only possible for an open order.</p>
+      {/if}
       {#if priorityStatus}
         <p role="status" class="mt-2 font-semibold">{priorityStatus}</p>
       {/if}

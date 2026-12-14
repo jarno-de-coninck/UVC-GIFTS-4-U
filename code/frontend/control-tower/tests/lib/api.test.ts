@@ -176,4 +176,11 @@ describe('setPriority', () => {
 
     await expect(setPriority('order-1', true)).rejects.toThrow('Could not change the priority (404)');
   });
+
+  it('throws a ConflictError with the message of the API when the order is already delivered', async () => {
+    const body = { error: { code: 'CONFLICT', message: 'Order G4U-2026-000123 is already delivered.' } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 409 })));
+
+    await expect(setPriority('order-1', true)).rejects.toEqual(new ConflictError(body.error.message));
+  });
 });

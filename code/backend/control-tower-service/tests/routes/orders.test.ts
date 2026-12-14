@@ -390,6 +390,26 @@ describe('PATCH /orders/:orderId', () => {
     expect(payloads).toEqual(expect.arrayContaining([{ order_id: ORDER_ID, is_priority: false }]));
   });
 
+  it('sends nothing to the partners when the priority stays the same', async () => {
+    // The order from beforeEach is already a normal order
+    const res = await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: false });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ order_id: ORDER_ID, is_priority: false });
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('US-CT-16 AC1: answers 409 CONFLICT and sends nothing for a delivered order, because only an open order can change', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    const res = await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: { code: 'CONFLICT', message: 'Order G4U-2026-000123 is already delivered.' } });
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.is_priority).toBe(false);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
   it('answers 400 VALIDATION_FAILED and changes nothing when is_priority is not a boolean', async () => {
     const res = await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: 'yes' });
 
