@@ -1,52 +1,77 @@
-/**
- * Unit tests for {@link OrderConsumer}.
- *
- * Because the subscriber is injected through the constructor, these tests just
- * pass in a fake subscriber. No module mocking or RabbitMQ needed.
- *
- * @module tests/consumers/OrderConsumer
- */
-import { jest, describe, it, expect, beforeEach } from '@jest/globals';
-import { OrderConsumer, ORDERS_EXCHANGE, ORDERS_QUEUE } from '../../src/consumers/OrderConsumer.js';
-import type { MessageHandler, MessageSubscriber, Order } from '../../src/types/index.js';
+import { randomUUID } from 'node:crypto';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, jest } from '@jest/globals';
+import { createTestDatabase } from '../helpers/testDatabase.js';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { RoutingKey } from '../../src/messaging/topology.js';
 
-/** Fake subscriber that records the subscription instead of connecting anywhere. */
-const subscriber = { subscribe: jest.fn<MessageSubscriber['subscribe']>(async () => {}) };
+describe('OrderConsumer', () => {
+  let prisma: PrismaClient;
+  let OrderConsumer: typeof import('../../src/consumers/OrderConsumer.js').OrderConsumer;
 
-/** A sample order as the webshop would publish it. */
-const order: Order = { id: '123', product: 'Printed mug', quantity: 2, createdAt: '2026-11-18T12:00:00.000Z' };
-
-beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, 'log').mockImplementation(() => {});
-});
-
-/** Tests for starting the consumer. */
-describe('OrderConsumer.start', () => {
-  it('subscribes to the orders exchange with the warehouse queue', async () => {
-    await new OrderConsumer(subscriber).start();
-
-    expect(subscriber.subscribe).toHaveBeenCalledWith(ORDERS_EXCHANGE, ORDERS_QUEUE, expect.any(Function));
+  beforeAll(async () => {
+    createTestDatabase('test-order-consumer');
+    const prismaMod = await import('../../src/lib/prisma.js');
+    const consumerMod = await import('../../src/consumers/OrderConsumer.js');
+    prisma = prismaMod.prisma;
+    OrderConsumer = consumerMod.OrderConsumer;
   });
 
-  it('routes every delivered message to handle()', async () => {
-    const consumer = new OrderConsumer(subscriber);
-    const handle = jest.spyOn(consumer, 'handle');
-    await consumer.start();
-
-    // Simulate the subscriber delivering a message to the registered handler
-    const deliver = subscriber.subscribe.mock.calls[0][2] as MessageHandler;
-    deliver(order);
-
-    expect(handle).toHaveBeenCalledWith(order);
+  beforeEach(async () => {
+    await prisma.outboxEvent.deleteMany();
+    await prisma.stockReservation.deleteMany();
+    await prisma.seasonalThreshold.deleteMany();
+    await prisma.inventoryItem.deleteMany();
+    const { seedInventory } = await import('../../prisma/seed.js');
+    await seedInventory(prisma);
   });
-});
 
-/** Tests for processing a single order. */
-describe('OrderConsumer.handle', () => {
-  it('logs the received order', () => {
-    new OrderConsumer(subscriber).handle(order);
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
 
-    expect(console.log).toHaveBeenCalledWith('Received order:', order);
+  it('reserves stock and saves stock.reserved in the outbox for a valid order.received event', async () => {
+    const orderId = randomUUID();
+    const consumer = new OrderConsumer(prisma);
+
+    const result = await consumer.handle({
+      event_id: randomUUID(),
+      event_type: RoutingKey.ORDER_RECEIVED,
+      event_version: 1,
+      occurred_at: '2026-12-09T13:05:00Z',
+      producer: 'WEBSHOP',
+      correlation_id: orderId,
+      data: {
+        order_id: orderId,
+        order_number: 'G4U-2026-000777',
+        customer_id: randomUUID(),
+        customer_type: 'B2C',
+        is_priority: false,
+        items: [{ order_item_id: randomUUID(), sku: 'MUG-001', quantity: 2 }],
+        delivery_address: {
+          street: 'Kerkstraat 1',
+          postal_code: '4331 AA',
+          city: 'Middelburg',
+          country: 'NL',
+        },
+        promised_delivery_date: '2026-12-15T17:00:00Z',
+        placed_at: '2026-12-09T13:05:00Z',
+      },
+    });
+
+    expect(result?.status).toBe('RESERVED');
+    expect(await prisma.stockReservation.count({ where: { orderId } })).toBe(1);
+    expect(await prisma.outboxEvent.count({ where: { eventType: RoutingKey.STOCK_RESERVED } })).toBe(1);
+  });
+
+  it('logs and ignores invalid order.received messages', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const consumer = new OrderConsumer(prisma);
+
+    const result = await consumer.handle({ event_type: 'order.received', data: {} });
+
+    expect(result).toBeNull();
+    expect(errorSpy).toHaveBeenCalled();
+    expect(await prisma.outboxEvent.count()).toBe(0);
+    errorSpy.mockRestore();
   });
 });

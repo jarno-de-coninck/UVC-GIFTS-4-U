@@ -15,6 +15,7 @@ jobs:
       matrix:
         service:
           - api-gateway-service
+          - auth-service
           - control-tower-service
           - dhl-service
           - hk-export-service
@@ -27,14 +28,14 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check for code
         run: if [ -f "$SERVICE_DIR/package.json" ]; then echo "HAS_CODE=true" >> "$GITHUB_ENV"; fi
 
       - name: Set up Node.js
         if: env.HAS_CODE == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -44,6 +45,13 @@ jobs:
         if: env.HAS_CODE == 'true'
         working-directory: ${{ env.SERVICE_DIR }}
         run: npm ci
+        env:
+          DATABASE_URL: file:./data/ci.sqlite # prisma generate needs it set; no DB is touched
+
+      - name: Lint
+        if: env.HAS_CODE == 'true'
+        working-directory: ${{ env.SERVICE_DIR }}
+        run: npm run lint --if-present
 
       - name: Build
         if: env.HAS_CODE == 'true'
@@ -72,3 +80,169 @@ jobs:
           else
             npx jest
           fi
+
+  control-tower-frontend:
+    runs-on: ubuntu-latest
+    name: control-tower-frontend
+    defaults:
+      run:
+        working-directory: code/frontend/control-tower
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: code/frontend/control-tower/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      # svelte-check: types and Svelte 5 warnings of every component
+      - name: Check
+        run: npm run check
+
+      - name: Run Vitest tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  warehouse-frontend:
+    runs-on: ubuntu-latest
+    name: warehouse-frontend
+    defaults:
+      run:
+        working-directory: code/frontend/warehouse
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: code/frontend/warehouse/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check
+        run: npm run check
+
+      - name: Run Vitest tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  hk-export-frontend:
+    runs-on: ubuntu-latest
+    name: hk-export-frontend
+    defaults:
+      run:
+        working-directory: code/frontend/hk-export
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: code/frontend/hk-export/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check
+        run: npm run check
+
+      - name: Run Vitest tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  printz-frontend:
+    runs-on: ubuntu-latest
+    name: printz-frontend
+    defaults:
+      run:
+        working-directory: code/frontend/printz
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: code/frontend/printz/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check
+        run: npm run check
+
+      - name: Run Vitest tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  webshop-frontend:
+    runs-on: ubuntu-latest
+    name: webshop-frontend
+    defaults:
+      run:
+        working-directory: code/frontend/webshop
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: code/frontend/webshop/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check
+        run: npm run check
+
+      - name: Run Vitest tests
+        run: npm test
+
+      - name: Build
+        run: npm run build

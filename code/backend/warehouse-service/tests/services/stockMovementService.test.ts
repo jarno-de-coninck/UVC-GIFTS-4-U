@@ -1,0 +1,229 @@
+import { describe, it, expect, beforeAll, beforeEach, afterAll, jest } from '@jest/globals';
+import { createTestDatabase } from '../helpers/testDatabase.js';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { MovementType, ReservationStatus } from '../../src/generated/prisma/client.js';
+import { BusinessRuleError, NotFoundError, ValidationError } from '../../src/lib/errors.js';
+
+describe('stockMovementService', () => {
+  let prisma: PrismaClient;
+  let recordRestockDelivery: typeof import('../../src/services/stockMovementService.js').recordRestockDelivery;
+  let recordBlanksShipped: typeof import('../../src/services/stockMovementService.js').recordBlanksShipped;
+  let recordReturnReceipt: typeof import('../../src/services/stockMovementService.js').recordReturnReceipt;
+  let listStockMovements: typeof import('../../src/services/stockMovementService.js').listStockMovements;
+
+  beforeAll(async () => {
+    createTestDatabase('test-stock-movements');
+    const prismaMod = await import('../../src/lib/prisma.js');
+    const serviceMod = await import('../../src/services/stockMovementService.js');
+    prisma = prismaMod.prisma;
+    recordRestockDelivery = serviceMod.recordRestockDelivery;
+    recordBlanksShipped = serviceMod.recordBlanksShipped;
+    recordReturnReceipt = serviceMod.recordReturnReceipt;
+    listStockMovements = serviceMod.listStockMovements;
+  });
+
+  beforeEach(async () => {
+    await prisma.stockMovement.deleteMany();
+    await prisma.stockReservation.deleteMany();
+    await prisma.seasonalThreshold.deleteMany();
+    await prisma.inventoryItem.deleteMany();
+    const { seedInventory } = await import('../../prisma/seed.js');
+    await seedInventory(prisma);
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  it('AC1: increases stock and saves a movement when a restock delivery is booked', async () => {
+    const before = await prisma.inventoryItem.findUniqueOrThrow({ where: { sku: 'MUG-001' } });
+
+    const result = await recordRestockDelivery(
+      {
+        sku: 'MUG-001',
+        quantity: 75,
+        restockOrderId: 'restock-001',
+        idempotencyKey: 'restock:restock-001:1',
+      },
+      prisma,
+    );
+
+    expect(result.applied).toBe(true);
+    expect(result.quantity_on_hand).toBe(before.quantityOnHand + 75);
+    expect(result.movement).toMatchObject({
+      sku: 'MUG-001',
+      movement_type: MovementType.RESTOCK_RECEIPT,
+      quantity_delta: 75,
+      reference_id: 'restock-001',
+      reason: 'Restock delivery (restock-001)',
+    });
+
+    const after = await prisma.inventoryItem.findUniqueOrThrow({ where: { sku: 'MUG-001' } });
+    expect(after.quantityOnHand).toBe(before.quantityOnHand + 75);
+  });
+
+  it('AC2: decreases stock, marks active reservation dispatched, and saves a movement when blanks ship to PRINTZ', async () => {
+    const before = await prisma.inventoryItem.findUniqueOrThrow({ where: { sku: 'TSH-001' } });
+    await prisma.stockReservation.create({
+      data: {
+        reservationId: '11111111-1111-4111-8111-111111111111',
+        orderId: 'order-123',
+        sku: 'TSH-001',
+        quantity: 25,
+        priorityTier: 'B2B',
+        status: ReservationStatus.ACTIVE,
+      },
+    });
+
+    const result = await recordBlanksShipped(
+      {
+        sku: 'TSH-001',
+        quantity: 25,
+        orderId: 'order-123',
+        idempotencyKey: 'ship:order-123:TSH-001',
+      },
+      prisma,
+    );
+
+    expect(result.applied).toBe(true);
+    expect(result.quantity_on_hand).toBe(before.quantityOnHand - 25);
+    expect(result.movement).toMatchObject({
+      sku: 'TSH-001',
+      movement_type: MovementType.ORDER_RESERVATION,
+      quantity_delta: -25,
+      reference_id: 'order-123',
+      reason: 'Shipped to PRINTZ (order-123)',
+    });
+
+    const reservation = await prisma.stockReservation.findUniqueOrThrow({
+      where: { reservationId: '11111111-1111-4111-8111-111111111111' },
+    });
+    expect(reservation.status).toBe(ReservationStatus.DISPATCHED);
+
+    const { getInventoryBySku } = await import('../../src/services/inventoryService.js');
+    const inventory = await getInventoryBySku('TSH-001');
+    expect(inventory.quantity_reserved).toBe(0);
+    expect(inventory.quantity_available).toBe(before.quantityOnHand - 25);
+  });
+
+  it('AC3: increases stock and saves a movement when a returned product is registered', async () => {
+    const before = await prisma.inventoryItem.findUniqueOrThrow({ where: { sku: 'PHC-001' } });
+
+    const result = await recordReturnReceipt(
+      {
+        sku: 'PHC-001',
+        quantity: 3,
+        returnId: 'return-456',
+        idempotencyKey: 'return:return-456',
+      },
+      prisma,
+    );
+
+    expect(result.applied).toBe(true);
+    expect(result.quantity_on_hand).toBe(before.quantityOnHand + 3);
+    expect(result.movement).toMatchObject({
+      sku: 'PHC-001',
+      movement_type: MovementType.RETURN_RECEIPT,
+      quantity_delta: 3,
+      reference_id: 'return-456',
+      reason: 'Return received (return-456)',
+    });
+  });
+
+  it('skips duplicate movements with the same idempotency key without changing stock twice', async () => {
+    const before = await prisma.inventoryItem.findUniqueOrThrow({ where: { sku: 'MUG-001' } });
+
+    const first = await recordRestockDelivery(
+      {
+        sku: 'MUG-001',
+        quantity: 40,
+        restockOrderId: 'restock-dup',
+        idempotencyKey: 'restock:dup-key',
+      },
+      prisma,
+    );
+    const second = await recordRestockDelivery(
+      {
+        sku: 'MUG-001',
+        quantity: 40,
+        restockOrderId: 'restock-dup',
+        idempotencyKey: 'restock:dup-key',
+      },
+      prisma,
+    );
+
+    expect(first.applied).toBe(true);
+    expect(second.applied).toBe(false);
+    expect(second.quantity_on_hand).toBe(before.quantityOnHand + 40);
+    expect(await prisma.stockMovement.count({ where: { sku: 'MUG-001' } })).toBe(1);
+  });
+
+  it('AC4: lists movements for a SKU with type, quantity, reason and time', async () => {
+    await recordRestockDelivery(
+      {
+        sku: 'MUG-001',
+        quantity: 50,
+        restockOrderId: 'restock-10',
+        idempotencyKey: 'k1',
+      },
+      prisma,
+    );
+    await recordBlanksShipped(
+      {
+        sku: 'MUG-001',
+        quantity: 10,
+        orderId: 'order-10',
+        idempotencyKey: 'k2',
+      },
+      prisma,
+    );
+
+    const listed = await listStockMovements('MUG-001', { page: 1, pageSize: 25 }, prisma);
+
+    expect(listed.total).toBe(2);
+    expect(listed.data).toHaveLength(2);
+    for (const entry of listed.data) {
+      expect(entry.movement_type).toBeDefined();
+      expect(typeof entry.quantity_delta).toBe('number');
+      expect(entry.reason).toContain(entry.reference_id);
+      expect(Number.isNaN(Date.parse(entry.created_at))).toBe(false);
+    }
+  });
+
+  it('rejects unknown SKUs and non-positive quantities', async () => {
+    await expect(
+      recordRestockDelivery(
+        { sku: 'NOPE-999', quantity: 5, restockOrderId: 'r1', idempotencyKey: 'k-nope' },
+        prisma,
+      ),
+    ).rejects.toThrow(NotFoundError);
+
+    expect(() =>
+      recordBlanksShipped(
+        { sku: 'MUG-001', quantity: 0, orderId: 'o1', idempotencyKey: 'k-zero' },
+        prisma,
+      ),
+    ).toThrow(ValidationError);
+  });
+
+  it('refuses movements that would make stock negative, keeps stock unchanged, and logs the reason', async () => {
+    await prisma.inventoryItem.update({
+      where: { sku: 'MUG-001' },
+      data: { quantityOnHand: 2 },
+    });
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(
+      recordBlanksShipped(
+        { sku: 'MUG-001', quantity: 3, orderId: 'ord-neg', idempotencyKey: 'k-neg' },
+        prisma,
+      ),
+    ).rejects.toThrow(BusinessRuleError);
+
+    const after = await prisma.inventoryItem.findUniqueOrThrow({ where: { sku: 'MUG-001' } });
+    expect(after.quantityOnHand).toBe(2);
+    expect(await prisma.stockMovement.count({ where: { sku: 'MUG-001' } })).toBe(0);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('MUG-001'));
+    warnSpy.mockRestore();
+  });
+});

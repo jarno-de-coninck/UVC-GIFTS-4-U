@@ -1,0 +1,130 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum PriorityTier {
+  PHYSICAL_STORE
+  B2B
+  B2C
+}
+
+enum ReservationStatus {
+  ACTIVE
+  DISPATCHED
+  RELEASED
+}
+
+enum RestockTrigger {
+  AUTOMATIC
+  MANUAL
+}
+
+enum RestockStatus {
+  ORDERED
+  CONFIRMED
+  DELAYED
+  PARTIALLY_RECEIVED
+  RECEIVED
+}
+
+enum MovementType {
+  ORDER_RESERVATION
+  PHYSICAL_STORE_RESTOCK
+  RESTOCK_RECEIPT
+  RETURN_RECEIPT
+  ADJUSTMENT
+}
+
+model InventoryItem {
+  sku                   String   @id
+  productName           String   @map("product_name")
+  quantityOnHand        Int      @map("quantity_on_hand")
+  defaultReorderPoint   Int      @map("default_reorder_point")
+  defaultBatchSize      Int      @map("default_batch_size")
+  physicalStoreStock    Int      @map("physical_store_stock")
+  physicalStoreMinStock Int      @map("physical_store_min_stock")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  seasonalThresholds SeasonalThreshold[]
+  stockReservations  StockReservation[]
+  restockOrders      RestockOrder[]
+  stockMovements     StockMovement[]
+
+  @@map("inventory_item")
+}
+
+model SeasonalThreshold {
+  thresholdId   String   @id @default(uuid()) @map("threshold_id")
+  sku           String
+  label         String
+  minStockLevel Int      @map("min_stock_level")
+  batchSize     Int      @map("batch_size")
+  startDate     DateTime @map("start_date")
+  endDate       DateTime @map("end_date")
+
+  inventoryItem InventoryItem @relation(fields: [sku], references: [sku])
+
+  @@map("seasonal_threshold")
+}
+
+model StockReservation {
+  reservationId String            @id @default(uuid()) @map("reservation_id")
+  orderId       String            @map("order_id")
+  sku           String
+  quantity      Int
+  priorityTier  PriorityTier      @map("priority_tier")
+  status        ReservationStatus @default(ACTIVE)
+  createdAt     DateTime          @default(now()) @map("created_at")
+
+  inventoryItem InventoryItem @relation(fields: [sku], references: [sku])
+
+  @@map("stock_reservation")
+}
+
+model RestockOrder {
+  restockOrderId       String         @id @default(uuid()) @map("restock_order_id")
+  sku                  String
+  quantityOrdered      Int            @map("quantity_ordered")
+  quantityReceived     Int            @default(0) @map("quantity_received")
+  triggerType          RestockTrigger @map("trigger_type")
+  status               RestockStatus  @default(ORDERED)
+  expectedDeliveryDate DateTime?      @map("expected_delivery_date")
+  createdAt            DateTime       @default(now()) @map("created_at")
+  receivedAt           DateTime?      @map("received_at")
+
+  inventoryItem InventoryItem @relation(fields: [sku], references: [sku])
+
+  @@map("restock_order")
+}
+
+model StockMovement {
+  movementId     String       @id @default(uuid()) @map("movement_id")
+  sku            String
+  movementType   MovementType @map("movement_type")
+  quantityDelta  Int          @map("quantity_delta")
+  referenceId    String       @map("reference_id")
+  idempotencyKey String       @unique @map("idempotency_key")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  inventoryItem InventoryItem @relation(fields: [sku], references: [sku])
+
+  @@map("stock_movement")
+}
+
+model OutboxEvent {
+  eventId       String    @id @default(uuid()) @map("event_id")
+  eventType     String    @map("event_type")
+  correlationId String    @map("correlation_id")
+  payload       String
+  publishedAt   DateTime? @map("published_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@map("outbox_event")
+}

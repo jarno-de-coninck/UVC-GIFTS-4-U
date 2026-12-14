@@ -1,14 +1,26 @@
-/**
- * The service-wide RabbitMQ subscriber instance.
- *
- * Kept in its own module so the consumers can use it, while tests can
- * construct their own instances instead.
- *
- * @module lib/rabbitmq
- */
-import { RabbitMQSubscriber } from './RabbitMQSubscriber.js';
+import type { ChannelModel } from 'amqplib';
+import { RabbitMQConnection } from './RabbitMQConnection.js';
+import { prisma } from './prisma.js';
+import { ChannelSender } from '../messaging/ChannelSender.js';
+import { EventPublisher } from '../messaging/EventPublisher.js';
+import { consumeQueue } from '../messaging/consume.js';
+import { WAREHOUSE_ORDERS_QUEUE, declareTopology } from '../messaging/topology.js';
+import { OrderConsumer } from '../consumers/index.js';
 
-/** Shared subscriber, connecting to the broker in `RABBITMQ_URL`. */
-export const rabbitMQSubscriber = new RabbitMQSubscriber(
-  process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672',
-);
+const rabbitMqUrl = process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672';
+
+const channelSender = new ChannelSender();
+export const eventPublisher = new EventPublisher(channelSender);
+const orderConsumer = new OrderConsumer(prisma);
+
+async function setupMessaging(connection: ChannelModel): Promise<void> {
+  await declareTopology(connection);
+  await channelSender.open(connection);
+  await consumeQueue(connection, WAREHOUSE_ORDERS_QUEUE, async (message) => {
+    await orderConsumer.handle(message);
+  });
+}
+
+export const rabbitMQConnection = new RabbitMQConnection(rabbitMqUrl, {
+  onConnect: setupMessaging,
+});

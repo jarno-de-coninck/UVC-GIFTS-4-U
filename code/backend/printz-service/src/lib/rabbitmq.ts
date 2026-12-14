@@ -1,0 +1,30 @@
+/**
+ * The service-wide RabbitMQ connection instance.
+ *
+ * Kept in its own module so the app and server can share it, while tests can
+ * construct their own instances instead. Creating it does not connect yet:
+ * `server.ts` calls `connect()` on startup.
+ *
+ * @module lib/rabbitmq
+ */
+import type { ChannelModel } from 'amqplib';
+import { RabbitMQConnection } from './RabbitMQConnection.js';
+import { PRINT_REQUESTS_QUEUE, declareTopology } from '../messaging/topology.js';
+import { consume } from '../messaging/consume.js';
+import { printRequestConsumer } from '../consumers/index.js';
+
+/**
+ * Runs on every (re)connect: declares PRINTZ's exchange and queues first,
+ * because RabbitMQ may have restarted without them, then starts consuming,
+ * because that needs the queue to exist.
+ */
+async function setUpBroker(connection: ChannelModel): Promise<void> {
+  await declareTopology(connection);
+  await consume(connection, PRINT_REQUESTS_QUEUE, (message) => printRequestConsumer.handle(message));
+}
+
+/** Shared connection to the broker in `RABBITMQ_URL`. */
+export const rabbitMQConnection = new RabbitMQConnection(
+  process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672',
+  { onConnect: setUpBroker },
+);

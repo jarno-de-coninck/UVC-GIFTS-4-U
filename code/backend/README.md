@@ -1,23 +1,27 @@
-# car-auction-starter
+# GIFTS-4-U backend
 
-Starter monorepo for a car auction platform, made up of independent microservices.
+The backend of the GIFTS-4-U supply chain platform: one microservice per partner, connected through RabbitMQ. The target architecture is described in [products/component-diagram.md](../../products/component-diagram.md) and the endpoints and messages in [products/api-specification.md](../../products/api-specification.md).
 
 ## Services
 
-| Service | Port | Description |
-| --- | --- | --- |
-| [car-service](car-service/) | 4000 | Express + Prisma/SQLite API. Exposes `GET /cars`, listing cars from a `Car` table. See [car-service/README.md](car-service/README.md). |
-| [auth-service](auth-service/) | 4001 | JWT auth API — register/login/me. See [auth-service/README.md](auth-service/README.md). |
-| [api-gateway-service](api-gateway-service/) | 3000 | Proxies `/cars` to `car-service` and `/auth` to `auth-service`. See [api-gateway-service/README.md](api-gateway-service/README.md). |
+| Service | Port | Status | Description |
+| --- | --- | --- | --- |
+| [api-gateway-service](api-gateway-service/) | 3000 | From the starter | Single entry point. Proxies `/cars` to `car-service`, `/auth` to `auth-service` and `/api/control-tower` to `control-tower-service`. See [api-gateway-service/README.md](api-gateway-service/README.md) |
+| [car-service](car-service/) | 4000 | From the starter | Example Express + Prisma/SQLite API with `GET /cars`. See [car-service/README.md](car-service/README.md) |
+| [auth-service](auth-service/) | 4001 | From the starter | JWT auth API: register, login and me. See [auth-service/README.md](auth-service/README.md) |
+| [webshop-service](webshop-service/) | 4002 | In progress | The product catalogue (`GET /products`). `POST /orders` is still a proof of concept that publishes the order to the `orders` exchange in RabbitMQ. See [webshop-service/README.md](webshop-service/README.md) |
+| [warehouse-service](warehouse-service/) | 4003 | Proof of concept | Consumes orders from the `orders` exchange (queue `warehouse.orders`) |
+| [control-tower-service](control-tower-service/) | 4007 | In progress | Saves orders from the `orders` exchange (queue `control-tower.orders`) |
+| [printz-service](printz-service/) | 4004 | In progress | Print jobs at PRINTZ. See [printz-service/README.md](printz-service/README.md) |
+| [dhl-service](dhl-service/) | 4005 | In progress | Shipments and deliveries by DHL. See [dhl-service/README.md](dhl-service/README.md) |
+| [hk-export-service](hk-export-service/) | 4006 | In progress | Restock orders at Hong Kong Novelty Goods |
 
-Every service follows the same setup, and is self-contained so it can be taken out of this repo on its own:
+Every service follows the same setup and is self-contained, so it can be taken out of this repo on its own:
 
 - Node.js 24, TypeScript, native ESM (`"type": "module"`, `moduleResolution: NodeNext`), `tsx` for hot reload
-- Its own `package.json` + `package-lock.json`, `tsconfig.json`, `.env.example`, `.gitignore`, `.dockerignore` and `Dockerfile`
-- The same npm scripts: `dev`, `build`, `start`, `type-check` and `test:api` (plus `prisma:*` for services with a database)
+- Its own `package.json` + `package-lock.json`, `tsconfig.json`, `.env.example`, `eslint.config.js`, `.gitignore`, `.dockerignore` and `Dockerfile`
+- The same npm scripts: `dev`, `build`, `start`, `type-check` and `lint`, plus `test` (Jest) or `test:api`, and `prisma:*` for services with a database. `car-service` is the exception: it has no linting and is not part of CI
 - Services with a database generate their Prisma client into `src/generated/prisma` on `npm install` and keep their SQLite file in `data/`
-
-The repository root only holds this README and the `docker-compose.yml` that runs the services together.
 
 ## Getting started
 
@@ -27,35 +31,43 @@ The repository root only holds this README and the `docker-compose.yml` that run
 docker compose up --build
 ```
 
-The gateway is then available at `http://localhost:3000` — try `GET /cars` or `POST /auth/register`. Databases live in named Docker volumes; `docker compose down -v` removes them. On every start (`SEED_DATABASE` in `docker-compose.yml`), `car-service` is reset to the sample cars and `auth-service` creates the demo users below.
+This starts RabbitMQ, all services in [docker-compose.yml](docker-compose.yml) and the Control Tower and webshop frontends.
+
+| URL | What |
+| --- | --- |
+| `http://localhost:3000` | API gateway, try `GET /cars` or `POST /auth/register` |
+| `http://localhost:3000/api/control-tower/health` | Control Tower service, through the gateway |
+| `http://localhost:8080` | Control Tower frontend |
+| `http://localhost:8081` | Webshop frontend |
+| `http://localhost:4002` | Webshop service, try `POST /orders` |
+| `http://localhost:15672` | RabbitMQ management UI (`guest` / `guest`) |
+
+Every service also has a `GET /health` endpoint.
+
+Databases live in named Docker volumes; `docker compose down -v` removes them. On every start (`SEED_DATABASE` in `docker-compose.yml`), `car-service` is reset to the sample cars and `auth-service` creates the demo users below. `control-tower-service` and `webshop-service` create their tables with `prisma migrate deploy` on every start, so an empty volume works too (the webshop migrations also insert the six products).
+
+To see a message travel from the webshop to the warehouse:
+
+```bash
+curl -X POST http://localhost:4002/orders -H 'Content-Type: application/json' \
+  -d '{"product":"Printed mug","quantity":2}'
+docker compose logs warehouse-service
+```
+
+The warehouse logs `Received order:` followed by the order.
 
 ### Locally with npm
 
-Run each service in its own terminal:
+Docker is the recommended way. To run a single service on its own, use its own terminal:
 
 ```bash
-# car-service (port 4000)
-cd car-service
+cd webshop-service
 cp .env.example .env
-npm install            # also generates the Prisma client
-npm run prisma:migrate
-npm run prisma:seed
-npm run dev
-
-# auth-service (port 4001)
-cd auth-service
-cp .env.example .env
-npm install            # also generates the Prisma client
-npm run prisma:migrate
-npm run prisma:seed    # creates the demo users
-npm run dev
-
-# api-gateway-service (port 3000)
-cd api-gateway-service
-cp .env.example .env
-npm install
+npm install            # for Prisma services this also generates the client
 npm run dev
 ```
+
+Services with a database (`car-service`, `auth-service`) also need `npm run prisma:migrate` and `npm run prisma:seed` before `npm run dev`. The webshop and warehouse services need a running RabbitMQ, for example `docker compose up rabbitmq`.
 
 ### Demo users
 
@@ -73,6 +85,23 @@ curl -X POST http://localhost:3000/auth/login -H 'Content-Type: application/json
 
 Any other email has to be registered first with `POST /auth/register`.
 
-### Checking the stack
+## Testing
 
-Check everything end to end with `npm run test:api` in `api-gateway-service` (each service also has its own `npm run test:api`).
+Run the tests inside the service folder (after `npm install`):
+
+| Service | Command | What it does |
+| --- | --- | --- |
+| `webshop-service`, `warehouse-service` | `npm test` | Jest unit tests in `tests/`, no RabbitMQ needed |
+| `car-service`, `auth-service`, `api-gateway-service` | `npm run test:api` | Calls the running API. In `api-gateway-service` this checks the whole stack end to end |
+
+## Linting
+
+Each service has its own `eslint.config.js`. Run ESLint inside the service folder (after `npm install`):
+
+```bash
+cd warehouse-service
+npm run lint              # report problems
+npx eslint . --fix        # also fix what can be fixed automatically
+```
+
+CI runs `npm run lint` on pushes to `develop` and on pull requests. Services without a `lint` script are skipped. When you start a new service, copy `eslint.config.js` from another service, add the dev dependencies (`npm install -D eslint @eslint/js typescript-eslint`), and add `"lint": "eslint ."` to the `package.json` scripts.

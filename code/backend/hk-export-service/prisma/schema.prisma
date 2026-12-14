@@ -1,0 +1,71 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// Restock orders are confirmed automatically on arrival, so there is no "new" status.
+// A dispatch delay is a DispatchException row, not a status: a delayed order can still be dispatched.
+enum SupplierRestockStatus {
+  CONFIRMED
+  PARTIALLY_DISPATCHED
+  DISPATCHED
+}
+
+// DISPATCH_DELAY is the only exception HK can cause (shared ExceptionType enum in the API Message Design)
+enum ExceptionType {
+  DISPATCH_DELAY
+}
+
+enum ProblemDimension {
+  QUANTITY
+  QUALITY
+  TIME
+}
+
+model SupplierRestockOrder {
+  // Taken from the warehouse's restock.ordered event, not generated here,
+  // so the same restock order can never be stored twice
+  restockOrderId       String                @id @map("restock_order_id")
+  sku                  String
+  quantityOrdered      Int                   @map("quantity_ordered")
+  quantityDispatched   Int                   @default(0) @map("quantity_dispatched")
+  status               SupplierRestockStatus @default(CONFIRMED)
+  expectedDeliveryDate DateTime              @map("expected_delivery_date")
+  createdAt            DateTime              @default(now()) @map("created_at")
+  dispatchedAt         DateTime?             @map("dispatched_at")
+
+  dispatchExceptions DispatchException[]
+
+  @@map("supplier_restock_order")
+}
+
+model DispatchException {
+  exceptionId         String           @id @default(uuid()) @map("exception_id")
+  restockOrderId      String           @map("restock_order_id")
+  exceptionType       ExceptionType    @default(DISPATCH_DELAY) @map("exception_type")
+  problemDimension    ProblemDimension @map("problem_dimension")
+  reason              String
+  revisedDeliveryDate DateTime         @map("revised_delivery_date")
+  createdAt           DateTime         @default(now()) @map("created_at")
+
+  supplierRestockOrder SupplierRestockOrder @relation(fields: [restockOrderId], references: [restockOrderId])
+
+  @@map("dispatch_exception")
+}
+
+model OutboxEvent {
+  eventId       String    @id @default(uuid()) @map("event_id")
+  eventType     String    @map("event_type")
+  correlationId String    @map("correlation_id")
+  payload       String
+  publishedAt   DateTime? @map("published_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@map("outbox_event")
+}

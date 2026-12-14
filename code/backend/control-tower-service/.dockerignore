@@ -1,0 +1,7 @@
+node_modules
+dist
+data
+.env
+tests
+# Generated in the image by npm ci; a local copy can be from another branch
+src/generated
