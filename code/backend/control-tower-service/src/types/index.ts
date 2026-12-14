@@ -12,6 +12,8 @@ export interface OrderException {
   exception_type: ExceptionType;
   /** ISO 8601 timestamp of the new expected delivery date of a delay; null for other exceptions */
   revised_delivery_date: string | null;
+  /** ISO 8601 timestamp of when the partner reported it: occurred_at of its event (US-CT-09 AC3) */
+  created_at: string;
 }
 
 /** One item of a TrackedOrder, from TRACKED_ORDER_ITEM. */
