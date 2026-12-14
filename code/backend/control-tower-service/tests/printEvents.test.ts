@@ -62,16 +62,15 @@ describe('print events', () => {
     expect(await findOrder()).toMatchObject({ currentStatus: 'READY_TO_SHIP', responsiblePartner: { name: 'DHL' } });
   });
 
-  it('AC4: a print event for an unknown order creates no order and logs a warning', async () => {
+  it.each([
+    ['print.started', { expected_ready_date: '2026-11-28T12:00:00Z' }],
+    ['print.completed', { quantity_printed: 25 }],
+    ['print.ready_to_ship', { parcel: { weight_kg: 4.2, volume_cm3: 12000 }, ready_at: '2026-11-28T12:00:00Z' }],
+  ])('AC4: %s for an unknown order creates no order and logs a warning', async (eventType, fields) => {
     // mockImplementation keeps the warning out of the test output
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
-    const event = envelope(
-      'print.started',
-      { ...printJob, order_id: unknownOrderId, expected_ready_date: '2026-11-28T12:00:00Z' },
-      'PRINTZ',
-      unknownOrderId,
-    );
+    const event = envelope(eventType, { ...printJob, order_id: unknownOrderId, ...fields }, 'PRINTZ', unknownOrderId);
 
     await handleEvent(event);
 

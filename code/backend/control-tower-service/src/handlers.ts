@@ -52,6 +52,15 @@ function setStatus(status: OrderStatus, partner?: EventEnvelope['producer']): Ha
 }
 
 /**
+ * Handler for an event that is only saved in the event log, such as print.completed (US-CT-05 AC2).
+ * It changes no order, but still logs a warning when the Control Tower doesn't know the order (US-CT-05 AC4).
+ */
+const logOnly: Handler = async (event) => {
+  const order = await prisma.trackedOrder.findUnique({ where: { orderId: event.correlation_id } });
+  if (!order) console.warn(`Unknown order ${event.correlation_id}: ${event.event_type} not applied`);
+};
+
+/**
  * Picks the handler for the DHL leg of a shipment event (Strategy per leg): the leg to the customer changes
  * the customer order, the leg from Hong Kong to the Warehouse changes the restock order (US-CT-24).
  * A leg without a handler uses `fallback`, or is only saved in the event log (e.g. Warehouse → PRINTZ, returns).
@@ -74,6 +83,7 @@ export const handlers: Record<string, Handler> = {
     handleStockLevelChanged(stockLevelChangedSchema.parse(event.data), new Date(event.occurred_at)),
   'print.requested': setStatus('SENT_TO_PRINT', 'PRINTZ'),
   'print.started': setStatus('PRINTING'),
+  'print.completed': logOnly,
   'print.ready_to_ship': setStatus('READY_TO_SHIP', 'DHL'),
   // The Control Tower has no "picked up" status: once DHL has the parcel, it is on its way (products/api-message-design.md)
   'shipment.picked_up': byLeg({ PRINTZ_TO_CUSTOMER: setStatus('IN_TRANSIT'), SUPPLIER_TO_WAREHOUSE: setRestockStatus('IN_TRANSIT') }),
