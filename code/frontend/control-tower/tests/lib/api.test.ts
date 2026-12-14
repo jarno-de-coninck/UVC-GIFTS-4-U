@@ -11,12 +11,72 @@ import { orderEvent } from '../helpers/testData.js';
 import { fetchOrders } from '../../src/lib/api.js';
 import { fetchAffectedOrders } from '../../src/lib/api.js';
 import { order } from '../helpers/testData.js';
+import { subscribeToOrders } from '../../src/lib/api.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
 
+/** Stands in for the browser's EventSource: the test opens the connection, sends a message or checks that it was closed. */
+class FakeEventSource {
+  /** The stream the code under test opened last. */
+  static last: FakeEventSource;
+  onmessage: (() => void) | null = null;
+  onopen: (() => void) | null = null;
+  close = vi.fn();
+
+  constructor(readonly url: string) {
+    FakeEventSource.last = this;
+  }
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+/** Tests for the live updates of the orders (US-CT-02). */
+describe('subscribeToOrders', () => {
+  it('calls back for every change the API sends', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const onChange = vi.fn();
+    subscribeToOrders(onChange);
+
+    FakeEventSource.last.onmessage?.();
+    FakeEventSource.last.onmessage?.();
+
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(FakeEventSource.last.url).toMatch(/\/orders\/stream$/);
+  });
+
+  it('does not call back when the connection opens the first time, because the page loads by itself', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const onChange = vi.fn();
+    subscribeToOrders(onChange);
+
+    FakeEventSource.last.onopen?.();
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('calls back once after a reconnect, so changes made while the connection was down still show up', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const onChange = vi.fn();
+    subscribeToOrders(onChange);
+    FakeEventSource.last.onopen?.();
+
+    // The Control Tower restarted: EventSource opens the same connection again
+    FakeEventSource.last.onopen?.();
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the connection when the page stops listening', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const close = subscribeToOrders(vi.fn());
+
+    close();
+
+    expect(FakeEventSource.last.close).toHaveBeenCalled();
+  });
 });
 
 /** Tests for loading the open orders of the overview. */

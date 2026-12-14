@@ -40,13 +40,19 @@ export async function fetchOrderEvents(orderId: string): Promise<OrderEvent[]> {
 
 /**
  * Calls `onChange` every time an order changed, through the Server-Sent Events of `GET /orders/stream`.
- * EventSource reconnects by itself when the connection drops.
+ * EventSource reconnects by itself when the connection drops; `onChange` is then called once too, for the changes in between.
  *
  * @returns A function that closes the stream.
  */
 export function subscribeToOrders(onChange: () => void): () => void {
   const stream = new EventSource(`${API_URL}/orders/stream`);
   stream.onmessage = onChange;
+  // After a reconnect, changes during the gap were never sent: load once more. Not on the first open, the page loads itself
+  let reconnecting = false;
+  stream.onopen = () => {
+    if (reconnecting) onChange();
+    reconnecting = true;
+  };
   return () => stream.close();
 }
 
