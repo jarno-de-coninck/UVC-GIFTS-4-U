@@ -4,6 +4,7 @@
   import StatusBadge from '#lib/components/molecules/StatusBadge.svelte';
   import Timeline from '#lib/components/organisms/Timeline.svelte';
   import ActionsCard from '#lib/components/organisms/ActionsCard.svelte';
+  import IssuesCard from '#lib/components/organisms/IssuesCard.svelte';
   import { fetchOrder, fetchOrderEvents, subscribeToOrders } from '#lib/api.js';
   import type { OrderEvent, TrackedOrder } from '#lib/types.js';
 
@@ -39,6 +40,12 @@
   <!-- Same layout as the overview: the timeline, with the Actions card in the sidebar -->
   <div class="mt-6 grid items-start gap-6 lg:grid-cols-[2fr_1fr] xl:grid-cols-[1fr_380px]">
     <Timeline {events} />
-    <ActionsCard {order} />
+    <div class="flex flex-col gap-6">
+      <!-- The issues first: they are what the actions below solve -->
+      {#if order.open_exceptions.length}
+        <IssuesCard exceptions={order.open_exceptions} />
+      {/if}
+      <ActionsCard {order} />
+    </div>
   </div>
 {/if}
