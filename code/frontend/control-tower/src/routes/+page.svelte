@@ -2,10 +2,11 @@
   import { onMount } from 'svelte';
   import OrdersTable from '#lib/components/organisms/OrdersTable.svelte';
   import StockCard from '#lib/components/organisms/StockCard.svelte';
+  import RestockCard from '#lib/components/organisms/RestockCard.svelte';
   import StatusFilter from '#lib/components/molecules/StatusFilter.svelte';
-  import { fetchOrders, fetchStock, subscribeToOrders } from '#lib/api.js';
+  import { fetchOrders, fetchRestockOrders, fetchStock, subscribeToOrders } from '#lib/api.js';
   import { STATUS, type OrderStatus } from '#lib/status.js';
-  import type { StockItem, TrackedOrder } from '#lib/types.js';
+  import type { RestockOverview, StockItem, TrackedOrder } from '#lib/types.js';
 
   /** Where the browser keeps the selected status, so a reload shows the same filter (US-CT-13 AC5). */
   const FILTER_KEY = 'control-tower.status-filter';
@@ -27,20 +28,26 @@
 
   let orders: TrackedOrder[] = $state([]);
   let stock: StockItem[] = $state([]);
+  let restocks: RestockOverview[] = $state([]);
   /** The status filter: only the orders with this status, or '' for all open orders. */
   let status: OrderStatus | '' = $state(savedStatus());
 
   /** Counts the loads, so only the newest one shows its result. */
   let latestLoad = 0;
 
-  /** Loads orders and stock side by side. allSettled: when one fails, the other still updates and the failed one keeps its last list */
+  /** Loads orders, stock and restock orders side by side. allSettled: when one fails, the others still update and the failed one keeps its last list */
   async function load() {
     const thisLoad = ++latestLoad;
-    const [ordersResult, stockResult] = await Promise.allSettled([fetchOrders(status), fetchStock()]);
+    const [ordersResult, stockResult, restocksResult] = await Promise.allSettled([
+      fetchOrders(status),
+      fetchStock(),
+      fetchRestockOrders()
+    ]);
     // A burst of events starts several loads that can finish in any order: an older one must not overwrite a newer one
     if (thisLoad !== latestLoad) return;
     if (ordersResult.status === 'fulfilled') orders = ordersResult.value;
     if (stockResult.status === 'fulfilled') stock = stockResult.value;
+    if (restocksResult.status === 'fulfilled') restocks = restocksResult.value;
   }
 
   /** Shows the orders of another status: the API filters, so every page of orders is searched. */
@@ -58,7 +65,7 @@
 
   onMount(() => {
     load();
-    // The API sends a message after every event, so the overview reloads its orders and stock without a page reload
+    // The API sends a message after every event, restock events too, so the overview reloads everything without a page reload
     return subscribeToOrders(load);
   });
 </script>
@@ -74,7 +81,9 @@
     <!-- With a filter, the message says why the list is empty (US-CT-13 AC3) -->
     <OrdersTable {orders} emptyMessage={status ? 'No open orders with this status' : undefined} />
   </div>
-  <aside>
+  <!-- The restock orders under the stock, as in the prototype -->
+  <aside class="flex flex-col gap-6">
     <StockCard {stock} />
+    <RestockCard {restocks} {stock} />
   </aside>
 </div>

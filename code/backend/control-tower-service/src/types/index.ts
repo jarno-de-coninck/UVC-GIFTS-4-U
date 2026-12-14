@@ -3,7 +3,7 @@
  *
  * @module types
  */
-import type { ActionStatus, ActionType, ExceptionType, OrderStatus } from '../generated/prisma/enums.js';
+import type { ActionStatus, ActionType, ExceptionType, OrderStatus, RestockStatus } from '../generated/prisma/enums.js';
 
 /** The OrderException resource: a problem a partner reported on an order. More fields are added per acceptance criterion. */
 export interface OrderException {
@@ -63,6 +63,21 @@ export interface StockItem {
   reorder_point: number;
   /** True when current_stock is below reorder_point (products/api-specification.md, StockItem) */
   is_stock_risk: boolean;
+}
+
+/** The RestockOverview resource: a restock order of the Warehouse at Hong Kong Novelty Goods (RESTOCK_OVERVIEW). */
+export interface RestockOverview {
+  restock_order_id: string;
+  sku: string;
+  quantity_ordered: number;
+  /** ORDERED, CONFIRMED, IN_TRANSIT or DELIVERED */
+  status: RestockStatus;
+  /** ISO 8601 timestamp; the revised date after a delay, null until Hong Kong Novelty Goods confirms */
+  expected_delivery_date: string | null;
+  /** Why the expected delivery date moved; null while the restock order has no delay */
+  delay_reason: string | null;
+  /** ISO 8601 timestamp of the latest event about the restock order */
+  last_updated_at: string;
 }
 
 /** The OrderEvent resource: one event in the timeline of an order. More fields are added per acceptance criterion. */
