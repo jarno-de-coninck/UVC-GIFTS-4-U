@@ -141,6 +141,21 @@ describe('overview page', () => {
     expect(screen.queryByText('26 Nov, 15:03')).not.toBeInTheDocument();
   });
 
+  it('US-CT-02 AC5: shows the new responsible partner after a live update, without a reload', async () => {
+    // The Warehouse sends the print order, so PRINTZ has to act next
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce([order({ responsible_partner: 'WAREHOUSE' })])
+      .mockResolvedValueOnce([order({ responsible_partner: 'PRINTZ' })]);
+    render(Page);
+    // In the table only: other parts of the page can name a partner too
+    await screen.findByText('Warehouse', { selector: 'td' });
+
+    live.sendUpdate();
+
+    expect(await screen.findByText('PRINTZ', { selector: 'td' })).toBeInTheDocument();
+    expect(screen.queryByText('Warehouse', { selector: 'td' })).not.toBeInTheDocument();
+  });
+
   it('US-CT-13 AC1: shows only the orders of the selected status', async () => {
     vi.mocked(fetchOrders).mockResolvedValueOnce([printing, inTransit]).mockResolvedValueOnce([inTransit]);
     render(Page);
