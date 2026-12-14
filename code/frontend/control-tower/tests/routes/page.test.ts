@@ -128,6 +128,19 @@ describe('overview page', () => {
     expect(screen.getByText('G4U-2')).toBeInTheDocument();
   });
 
+  it('US-CT-02 AC4: shows the time of the new event as the last update after a live update, without a reload', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce([order({ last_updated_at: '2026-11-26T14:03:00.000Z' })])
+      .mockResolvedValueOnce([order({ last_updated_at: '2026-11-29T09:00:00.000Z' })]);
+    render(Page);
+    await screen.findByText('26 Nov, 15:03');
+
+    live.sendUpdate();
+
+    expect(await screen.findByText('29 Nov, 10:00')).toBeInTheDocument();
+    expect(screen.queryByText('26 Nov, 15:03')).not.toBeInTheDocument();
+  });
+
   it('US-CT-13 AC1: shows only the orders of the selected status', async () => {
     vi.mocked(fetchOrders).mockResolvedValueOnce([printing, inTransit]).mockResolvedValueOnce([inTransit]);
     render(Page);
