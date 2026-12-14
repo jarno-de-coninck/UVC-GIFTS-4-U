@@ -6,7 +6,7 @@
 import { prisma } from '../lib/prisma.js';
 import { NotFoundError } from '../lib/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import type { OrderFilters, Page, Pagination, TrackedOrder } from '../types/index.js';
+import type { OrderFilters, OrderReturn, Page, Pagination, TrackedOrder } from '../types/index.js';
 
 /**
  * What is loaded with every order: the id, SKU and quantity of each of its items, the name of its responsible partner,
@@ -25,6 +25,12 @@ const include = {
 /** A tracked order row as loaded with {@link include}. */
 type TrackedOrderRow = Prisma.TrackedOrderGetPayload<{ include: typeof include }>;
 
+/** Maps the newest return of an order to the OrderReturn of the API spec; null for an order without a return. */
+const toOrderReturn = (orderReturn: TrackedOrderRow['returns'][number] | undefined): OrderReturn | null =>
+  orderReturn
+    ? { return_id: orderReturn.returnId, step: orderReturn.step, reason: orderReturn.reason, outcome: orderReturn.outcome }
+    : null;
+
 /** Maps a database row to the TrackedOrder resource of the API spec, in snake_case. */
 const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
   order_id: order.orderId,
@@ -41,7 +47,7 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
     exception_type: exception.exceptionType,
     revised_delivery_date: exception.revisedDeliveryDate?.toISOString() ?? null,
   })),
-  latest_return: order.returns[0] ? { return_id: order.returns[0].returnId, step: order.returns[0].step } : null,
+  latest_return: toOrderReturn(order.returns[0]),
 });
 
 /** An order is open until it is delivered: the overview only lists open orders. */

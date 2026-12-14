@@ -3,7 +3,7 @@
  *
  * @module types
  */
-import type { ActionStatus, ActionType, ExceptionType, OrderStatus, RestockStatus, ReturnStep } from '../generated/prisma/enums.js';
+import type { ActionStatus, ActionType, ExceptionType, OrderStatus, RestockStatus, ReturnReason, ReturnResolution, ReturnStep } from '../generated/prisma/enums.js';
 
 /** The OrderException resource: a problem a partner reported on an order. More fields are added per acceptance criterion. */
 export interface OrderException {
@@ -52,6 +52,10 @@ export interface OrderReturn {
   return_id: string;
   /** How far the return is: REQUESTED, ASSESSED or RECEIVED */
   step: ReturnStep;
+  /** ReturnReason from products/api-message-design.md, for example `WRONG_PRINT` (US-CT-12 AC2) */
+  reason: ReturnReason;
+  /** The agreed outcome, ReturnResolution from products/api-message-design.md, for example `REPRINT`; null until it is agreed (US-CT-12 AC3) */
+  outcome: ReturnResolution | null;
 }
 
 /** The filters of `GET /orders`; a filter that is left out filters nothing. */

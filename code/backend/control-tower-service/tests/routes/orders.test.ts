@@ -260,7 +260,7 @@ describe('GET /orders', () => {
 
     const res = await request(app).get('/orders');
 
-    expect(res.body.data).toEqual([expect.objectContaining({ latest_return: { return_id: RETURN_ID, step: 'ASSESSED' } })]);
+    expect(res.body.data).toEqual([expect.objectContaining({ latest_return: expect.objectContaining({ return_id: RETURN_ID, step: 'ASSESSED' }) })]);
   });
 
   it('US-CT-12 AC1: returns the newest return when an order has two', async () => {
@@ -275,7 +275,7 @@ describe('GET /orders', () => {
 
     const res = await request(app).get('/orders');
 
-    expect(res.body.data[0].latest_return).toEqual({ return_id: newerReturnId, step: 'REQUESTED' });
+    expect(res.body.data[0].latest_return).toMatchObject({ return_id: newerReturnId, step: 'REQUESTED' });
   });
 
   it('US-CT-12 AC1: always returns the same return when two were requested at the same moment', async () => {
@@ -286,7 +286,7 @@ describe('GET /orders', () => {
 
     const res = await request(app).get('/orders');
 
-    expect(res.body.data[0].latest_return).toEqual({ return_id: otherReturnId, step: 'REQUESTED' });
+    expect(res.body.data[0].latest_return).toMatchObject({ return_id: otherReturnId, step: 'REQUESTED' });
   });
 
   it('US-CT-12 AC4: returns no return for an order without one', async () => {
@@ -322,7 +322,7 @@ describe('GET /orders/:orderId', () => {
 
     const res = await request(app).get(`/orders/${ORDER_ID}`);
 
-    expect(res.body.latest_return).toEqual({ return_id: RETURN_ID, step: 'REQUESTED' });
+    expect(res.body.latest_return).toMatchObject({ return_id: RETURN_ID, step: 'REQUESTED' });
   });
 
   it('answers 404 NOT_FOUND for an unknown order', async () => {

@@ -401,7 +401,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | `promised_delivery_date` | timestamp | |
 | `responsible_partner` | Partner | |
 | `open_exceptions` | OrderException[] | Exceptions that are not resolved |
-| `latest_return` | OrderReturn \| null | The newest return of the order: `return_id` and `step` (`REQUESTED`, `ASSESSED` or `RECEIVED`); null when the order has no return |
+| `latest_return` | OrderReturn \| null | The newest return of the order: `return_id`, `step` (`REQUESTED`, `ASSESSED` or `RECEIVED`), `reason` (ReturnReason) and `outcome` (ReturnResolution, null until it is agreed); null when the order has no return |
 | `is_flagged` | boolean | |
 | `last_updated_at` | timestamp | |
 
