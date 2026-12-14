@@ -25,14 +25,13 @@
   <td class="border-b border-gray-300 p-2">
     <a class="underline" href={resolve('/orders/[orderId]', { orderId: order.order_id })}>{order.order_number}</a>
   </td>
-  <!-- The priority under the customer type, with an icon so it doesn't rely on colour (US-CT-14) -->
+  <!-- A priority order gets a yellow customer type with a star, so it doesn't rely on colour (US-CT-14) -->
   <td class="border-b border-gray-300 p-2">
-    <div class="flex flex-col items-start gap-1">
-      <Badge label={order.customer_type} />
-      {#if order.is_priority}
-        <Badge label="Priority" icon="star" tone="warning" />
-      {/if}
-    </div>
+    <Badge
+      label={order.customer_type}
+      icon={order.is_priority ? 'star' : undefined}
+      tone={order.is_priority ? 'warning' : 'default'}
+    />
   </td>
   <!-- An order can have several products -->
   <td class="border-b border-gray-300 p-2">{order.skus.join(', ')}</td>
