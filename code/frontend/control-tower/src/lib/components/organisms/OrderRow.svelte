@@ -3,6 +3,7 @@
   import Badge from '../atoms/Badge.svelte';
   import StatusBadge from '../molecules/StatusBadge.svelte';
   import ExceptionBadge from '../molecules/ExceptionBadge.svelte';
+  import ReturnBadge from '../molecules/ReturnBadge.svelte';
   import { formatDate, formatDateTime } from '#lib/format.js';
   import { PARTNER_NAMES } from '#lib/partners.js';
   import { EXCEPTION_LABELS } from '#lib/exceptions.js';
@@ -27,13 +28,16 @@
   <td class="border-b border-gray-300 p-2"><Badge label={order.customer_type} /></td>
   <!-- An order can have several products -->
   <td class="border-b border-gray-300 p-2">{order.skus.join(', ')}</td>
-  <!-- The exceptions under the status, as in the prototype: the status stays visible too -->
+  <!-- The exceptions under the status, as in the prototype: the status stays visible too. The return last (US-CT-12) -->
   <td class="border-b border-gray-300 p-2">
     <div class="flex flex-col items-start gap-1">
       <StatusBadge status={order.current_status} />
       {#each order.open_exceptions as exception (exception.exception_id)}
         <ExceptionBadge {exception} />
       {/each}
+      {#if order.latest_return}
+        <ReturnBadge orderReturn={order.latest_return} />
+      {/if}
     </div>
   </td>
   <!-- A revised date and its reason go under the promised date, which stays visible (US-CT-17, US-CT-18) -->

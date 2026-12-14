@@ -1,6 +1,7 @@
 import type { OrderStatus } from './status.js';
 import type { Partner } from './partners.js';
 import type { ExceptionType } from './exceptions.js';
+import type { ReturnStep } from './returns.js';
 
 /** The OrderException resource of the Control Tower API: a problem a partner reported on an order. */
 export type OrderException = {
@@ -8,6 +9,13 @@ export type OrderException = {
   exception_type: ExceptionType;
   /** ISO 8601 timestamp of the new expected delivery date of a delay; null for other exceptions */
   revised_delivery_date: string | null;
+};
+
+/** The newest return of an order, as part of a TrackedOrder. */
+export type OrderReturn = {
+  return_id: string;
+  /** How far the return is */
+  step: ReturnStep;
 };
 
 /** One item of a TrackedOrder. */
@@ -37,6 +45,8 @@ export type TrackedOrder = {
   responsible_partner: Partner | null;
   /** The exceptions that are not resolved, oldest first */
   open_exceptions: OrderException[];
+  /** The newest return of the order; null for an order without a return */
+  latest_return: OrderReturn | null;
 };
 
 /** The OrderEvent resource of the Control Tower API: one event in the timeline of an order. */

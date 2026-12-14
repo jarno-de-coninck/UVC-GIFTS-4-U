@@ -25,6 +25,7 @@ export const order = (overrides: Partial<TrackedOrder> = {}): TrackedOrder => ({
   last_updated_at: '2026-11-26T14:03:00.000Z',
   responsible_partner: 'PRINTZ',
   open_exceptions: [],
+  latest_return: null,
   ...overrides
 });
 
