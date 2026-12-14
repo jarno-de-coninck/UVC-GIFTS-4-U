@@ -6,20 +6,21 @@
 import { render, screen } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
 import SupplyChain from '../../../src/lib/components/molecules/SupplyChain.svelte';
-import { order } from '../../helpers/testData.js';
+import { order, orderException } from '../../helpers/testData.js';
 
 /** The steps of the supply chain, each with the title a mouse user sees on hover. */
 const steps = (container: HTMLElement) => [...container.querySelectorAll('[title]')];
 
-/** How every step is drawn: filled when passed, a thick border when current, dashed when still to come. */
+/** How every step is drawn: filled when passed, magenta with an issue, a thick border when current, dashed when still to come. */
 const stepStates = (container: HTMLElement) =>
   steps(container).map((step) => {
     if (step.classList.contains('bg-ink')) return 'passed';
+    if (step.classList.contains('border-magenta')) return 'issue';
     if (step.classList.contains('border-3')) return 'current';
     return 'coming';
   });
 
-/** Tests for US-CT-07 AC6: the seven happy flow steps of an order at a glance. */
+/** Tests for US-CT-07 AC6 and AC7: the seven happy flow steps of an order at a glance, with the step that has an issue. */
 describe('SupplyChain', () => {
   it('AC6: shows the seven happy flow steps in order, by their readable names', () => {
     const { container } = render(SupplyChain, { props: { order: order() } });
@@ -57,5 +58,37 @@ describe('SupplyChain', () => {
     render(SupplyChain, { props: { order: order({ current_status: 'READY_TO_SHIP' }) } });
 
     expect(screen.getByRole('img', { name: 'Step 5 of 7: Ready to ship' })).toBeInTheDocument();
+  });
+
+  it('AC7: marks only the current step of an order with an open issue', () => {
+    const { container } = render(SupplyChain, {
+      props: { order: order({ current_status: 'PRINTING', open_exceptions: [orderException()] }) }
+    });
+
+    expect(stepStates(container)).toEqual(['passed', 'passed', 'passed', 'issue', 'coming', 'coming', 'coming']);
+  });
+
+  it('AC7: shows the error icon and name of the issue on the step, so it does not rely on colour alone', () => {
+    const { container } = render(SupplyChain, {
+      props: { order: order({ current_status: 'PRINTING', open_exceptions: [orderException()] }) }
+    });
+
+    const issueSteps = container.querySelectorAll('[title$="has an issue"]');
+    expect(issueSteps).toHaveLength(1);
+    expect(issueSteps[0]).toHaveAttribute('title', 'Printing, has an issue');
+    expect(issueSteps[0]).toHaveTextContent('error');
+  });
+
+  it('AC7: tells a screen reader that the current step has an issue', () => {
+    render(SupplyChain, { props: { order: order({ current_status: 'IN_TRANSIT', open_exceptions: [orderException()] }) } });
+
+    expect(screen.getByRole('img', { name: 'Step 6 of 7: In transit, has an issue' })).toBeInTheDocument();
+  });
+
+  it('AC7: marks no step of an order without an open issue', () => {
+    const { container } = render(SupplyChain, { props: { order: order({ current_status: 'PRINTING', open_exceptions: [] }) } });
+
+    expect(stepStates(container)).not.toContain('issue');
+    expect(container.querySelector('[title$="has an issue"]')).not.toBeInTheDocument();
   });
 });
