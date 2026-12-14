@@ -354,6 +354,61 @@ describe('GET /orders/:orderId', () => {
   });
 });
 
+/** Tests for US-CT-16: the employee changes the priority of an order with PATCH /orders/:orderId. */
+describe('PATCH /orders/:orderId', () => {
+  it('US-CT-16 AC1: makes a normal order a priority order and returns it', async () => {
+    // The order from beforeEach is a B2C order without priority
+    const res = await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ order_id: ORDER_ID, customer_type: 'B2C', is_priority: true });
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.is_priority).toBe(true);
+  });
+
+  it('US-CT-16 AC1: sends order.priority_changed to the partners through the outbox', async () => {
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    expect(await prisma.outboxEvent.findMany()).toEqual([
+      expect.objectContaining({
+        eventType: 'order.priority_changed',
+        correlationId: ORDER_ID,
+        payload: { order_id: ORDER_ID, is_priority: true },
+        publishedAt: null,
+      }),
+    ]);
+  });
+
+  it('takes the priority away again with is_priority false', async () => {
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    const res = await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: false });
+
+    expect(res.body.is_priority).toBe(false);
+    // Both changes are sent; any order, because both can be saved in the same millisecond
+    const payloads = (await prisma.outboxEvent.findMany()).map((event) => event.payload);
+    expect(payloads).toHaveLength(2);
+    expect(payloads).toEqual(expect.arrayContaining([{ order_id: ORDER_ID, is_priority: false }]));
+  });
+
+  it('answers 400 VALIDATION_FAILED and changes nothing when is_priority is not a boolean', async () => {
+    const res = await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: 'yes' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringMatching(/^is_priority: /) });
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('answers 404 NOT_FOUND and sends nothing for an unknown order', async () => {
+    const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+    const res = await request(app).patch(`/orders/${unknownOrderId}`).send({ is_priority: true });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Order ${unknownOrderId} not found.` } });
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+});
+
 /** Tests for US-CT-21: the timeline of the order detail page gets its events from GET /orders/:orderId/events. */
 describe('GET /orders/:orderId/events', () => {
   /** Sends an event about the order from beforeEach, at the given time. */
