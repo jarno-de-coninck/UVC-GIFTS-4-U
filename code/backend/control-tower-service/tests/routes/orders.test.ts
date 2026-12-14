@@ -295,6 +295,17 @@ describe('GET /orders', () => {
 
     expect(res.body.data).toEqual([expect.objectContaining({ latest_return: null })]);
   });
+
+  it('US-CT-14 AC1: returns whether every order is a priority order', async () => {
+    await receiveOrder({ ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'), customer_type: 'B2B', is_priority: true });
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ order_number: 'G4U-2026-000123', is_priority: false }),
+      expect.objectContaining({ order_number: 'G4U-2026-000124', is_priority: true }),
+    ]);
+  });
 });
 
 /** Tests for US-CT-21: the order detail page gets its order from GET /orders/:orderId. */
