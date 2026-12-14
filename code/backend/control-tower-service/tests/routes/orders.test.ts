@@ -289,6 +289,46 @@ describe('GET /orders', () => {
     expect(res.body.data[0].latest_return).toMatchObject({ return_id: otherReturnId, step: 'REQUESTED' });
   });
 
+  it('US-CT-12 AC2: returns the reason of the return', async () => {
+    await handleEvent(envelope('return.requested', { return_id: RETURN_ID, order_id: ORDER_ID, reason: 'DAMAGED' }, 'WEBSHOP'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data[0].latest_return).toMatchObject({ return_id: RETURN_ID, reason: 'DAMAGED' });
+  });
+
+  it('US-CT-12 AC3: returns no outcome while it is not agreed yet', async () => {
+    await handleEvent(envelope('return.requested', { return_id: RETURN_ID, order_id: ORDER_ID, reason: 'WRONG_PRINT' }, 'WEBSHOP'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data[0].latest_return).toMatchObject({ return_id: RETURN_ID, outcome: null });
+  });
+
+  it('US-CT-12 AC3: returns the agreed outcome of the return', async () => {
+    await handleEvent(envelope('return.requested', { return_id: RETURN_ID, order_id: ORDER_ID, reason: 'WRONG_PRINT' }, 'WEBSHOP'));
+    await handleEvent(envelope('return.resolved', { return_id: RETURN_ID, order_id: ORDER_ID, resolution: 'REPLACEMENT' }, 'WEBSHOP'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data[0].latest_return).toMatchObject({ return_id: RETURN_ID, outcome: 'REPLACEMENT' });
+  });
+
+  it('US-CT-12 AC2 and AC3: returns the reason and outcome of the newest return, not of an older one', async () => {
+    const newerReturnId = '3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f';
+    await handleEvent(envelope('return.requested', { return_id: RETURN_ID, order_id: ORDER_ID, reason: 'WRONG_PRINT' }, 'WEBSHOP'));
+    await handleEvent(envelope('return.resolved', { return_id: RETURN_ID, order_id: ORDER_ID, resolution: 'REPRINT' }, 'WEBSHOP'));
+    await handleEvent({
+      ...envelope('return.requested', { return_id: newerReturnId, order_id: ORDER_ID, reason: 'DAMAGED' }, 'WEBSHOP'),
+      occurred_at: '2026-11-27T10:00:00Z',
+    });
+
+    const res = await request(app).get('/orders');
+
+    // Not the agreed reprint of the older return: nothing is agreed for the newer one yet
+    expect(res.body.data[0].latest_return).toEqual({ return_id: newerReturnId, step: 'REQUESTED', reason: 'DAMAGED', outcome: null });
+  });
+
   it('US-CT-12 AC4: returns no return for an order without one', async () => {
     const res = await request(app).get('/orders');
 
