@@ -9,7 +9,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
 import { fetchOrders, fetchRestockOrders, fetchStock } from '../../src/lib/api.js';
-import { order, restockOverview, stockItem } from '../helpers/testData.js';
+import { order, orderException, orderReturn, restockOverview, stockItem } from '../helpers/testData.js';
 import type { TrackedOrder } from '../../src/lib/types.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
@@ -100,6 +100,18 @@ describe('overview page', () => {
     expect(live.close).toHaveBeenCalled();
   });
 
+  it('US-CT-09 AC5: shows a new issue after a live update, without a reload', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce([order({ order_number: 'G4U-1', open_exceptions: [] })])
+      .mockResolvedValueOnce([order({ order_number: 'G4U-1', open_exceptions: [orderException({ exception_type: 'LOST_PACKAGE' })] })]);
+    render(Page);
+    await screen.findByText('G4U-1');
+
+    live.sendUpdate();
+
+    expect(await screen.findByText('Lost package')).toBeInTheDocument();
+  });
+
   it('US-CT-02 AC2: shows a new order after a live update, without a reload', async () => {
     const first = order({ order_id: '1', order_number: 'G4U-1' });
     vi.mocked(fetchOrders)
@@ -154,6 +166,19 @@ describe('overview page', () => {
 
     expect(await screen.findByText('PRINTZ', { selector: 'td' })).toBeInTheDocument();
     expect(screen.queryByText('Warehouse', { selector: 'td' })).not.toBeInTheDocument();
+  });
+
+  it('US-CT-12 AC5: updates the return label after a live update, without a reload', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce([order({ latest_return: orderReturn({ step: 'REQUESTED', outcome: null }) })])
+      .mockResolvedValueOnce([order({ latest_return: orderReturn({ step: 'ASSESSED' }) })]);
+    render(Page);
+    await screen.findByText('Return requested');
+
+    live.sendUpdate();
+
+    expect(await screen.findByText('Return assessed')).toBeInTheDocument();
+    expect(screen.queryByText('Return requested')).not.toBeInTheDocument();
   });
 
   it('US-CT-13 AC1: shows only the orders of the selected status', async () => {

@@ -7,7 +7,8 @@
  */
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
-import { envelope, orderReceived, ORDER_ID } from './helpers/events.js';
+import { envelope, exceptionInfo, orderReceived, ORDER_ID } from './helpers/events.js';
+import type { EventEnvelope } from '../src/events.js';
 // Only the enum values, not the client, so this import can come before the test database exists
 import { OrderStatus } from '../src/generated/prisma/enums.js';
 
@@ -16,6 +17,19 @@ createTestDatabase('test-happy-flow');
 // Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
 const { prisma } = await import('../src/lib/prisma.js');
 const { handleEvent } = await import('../src/handleEvent.js');
+
+/**
+ * The happy flow events after order.received, each with its producer and the status it sets,
+ * as in the status table of products/api-message-design.md.
+ */
+const HAPPY_FLOW: [string, EventEnvelope['producer'], OrderStatus][] = [
+  ['stock.reserved', 'WAREHOUSE', 'STOCK_RESERVED'],
+  ['print.requested', 'WAREHOUSE', 'SENT_TO_PRINT'],
+  ['print.started', 'PRINTZ', 'PRINTING'],
+  ['print.ready_to_ship', 'PRINTZ', 'READY_TO_SHIP'],
+  ['shipment.in_transit', 'DHL', 'IN_TRANSIT'],
+  ['shipment.delivered', 'DHL', 'DELIVERED'],
+];
 
 /** The status of the test order. */
 const statusOfOrder = async () => (await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } }))?.currentStatus;
@@ -31,6 +45,34 @@ afterAll(async () => {
 
 /** Tests for US-CT-07: the status only moves forward through the happy flow. */
 describe('happy flow', () => {
+  it('AC2: each of the seven happy flow events sets the matching status', async () => {
+    // order.received, from beforeEach
+    expect(await statusOfOrder()).toBe('ORDER_RECEIVED');
+
+    for (const [eventType, producer, status] of HAPPY_FLOW) {
+      // The leg is only read by the shipment events
+      await handleEvent(envelope(eventType, { order_id: ORDER_ID, leg: 'PRINTZ_TO_CUSTOMER' }, producer));
+
+      expect(await statusOfOrder()).toBe(status);
+    }
+  });
+
+  it.each([
+    ['print.completed, the "printed" event', envelope('print.completed', { order_id: ORDER_ID }, 'PRINTZ')],
+    ['shipment.registered', envelope('shipment.registered', { order_id: ORDER_ID, leg: 'PRINTZ_TO_CUSTOMER' }, 'DHL')],
+    [
+      'an issue (print.delayed)',
+      envelope('print.delayed', { order_id: ORDER_ID, print_job_id: '4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09', is_reprint: false, ...exceptionInfo('MACHINE_BREAKDOWN', 'TIME') }, 'PRINTZ'),
+    ],
+  ])('AC4: %s keeps the status', async (_name, event) => {
+    // Printing, so an event that wrongly moves the order on to ready to ship or in transit fails
+    await handleEvent(envelope('print.started', { order_id: ORDER_ID }, 'PRINTZ'));
+
+    await handleEvent(event);
+
+    expect(await statusOfOrder()).toBe('PRINTING');
+  });
+
   it('AC3: the statuses are declared in happy flow order, which setStatus relies on', () => {
     // The status table of products/api-message-design.md. A status added in the wrong place in schema.prisma fails here
     expect(Object.values(OrderStatus)).toEqual([

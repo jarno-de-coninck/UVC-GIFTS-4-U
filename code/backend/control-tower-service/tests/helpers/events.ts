@@ -17,6 +17,7 @@ export const orderReceived: OrderReceived = {
   order_id: ORDER_ID,
   order_number: 'G4U-2026-000123',
   customer_type: 'B2B',
+  is_priority: true,
   // SKU format: <product>-<colour>-<size>-<number>
   items: [
     { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001', quantity: 2 },

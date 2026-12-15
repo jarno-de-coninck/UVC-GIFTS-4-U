@@ -190,9 +190,70 @@ describe('OrdersTable', () => {
     expect(screen.getByText('Return assessed')).toBeInTheDocument();
   });
 
+  it('US-CT-09 AC2: shows every issue of an order, not only the latest', () => {
+    const exceptions = [
+      orderException({ exception_id: '1', exception_type: 'OUT_OF_STOCK' }),
+      orderException({ exception_id: '2', exception_type: 'CUSTOMS_DELAY' })
+    ];
+
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: exceptions })] } });
+
+    expect(screen.getByText('Out of stock')).toBeInTheDocument();
+    expect(screen.getByText('Stuck in customs')).toBeInTheDocument();
+  });
+
+  it('US-CT-09 AC4: shows no issue label for an order without issues', () => {
+    const { container } = render(OrdersTable, { props: { orders: [order({ open_exceptions: [] })] } });
+
+    // The error icon belongs to the issue label only
+    expect(container).not.toHaveTextContent('error');
+  });
+
+  it('US-CT-09 AC3: shows only the label of an issue, the time it was reported is on the order detail page', () => {
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: [orderException({ created_at: '2026-11-29T09:00:00.000Z' })] })] } });
+
+    expect(screen.getByText('Lost package')).toBeInTheDocument();
+    expect(screen.queryByText('29 Nov, 10:00')).not.toBeInTheDocument();
+  });
+
+  it('US-CT-12: shows only the step of a return, the reason and outcome are on the order detail page', () => {
+    render(OrdersTable, { props: { orders: [order({ latest_return: orderReturn({ reason: 'DAMAGED', outcome: 'REPLACEMENT' }) })] } });
+
+    expect(screen.getByText('Return assessed')).toBeInTheDocument();
+    expect(screen.queryByText('Damaged')).not.toBeInTheDocument();
+    expect(screen.queryByText('Replacement agreed')).not.toBeInTheDocument();
+  });
+
   it('US-CT-12 AC4: shows no return label for an order without a return', () => {
     render(OrdersTable, { props: { orders: [order({ latest_return: null })] } });
 
     expect(screen.queryByText(/^Return /)).not.toBeInTheDocument();
+  });
+
+  it('US-CT-07 AC6: shows the supply chain of every order', () => {
+    render(OrdersTable, { props: { orders: [order({ current_status: 'SENT_TO_PRINT' }), order({ order_id: 'other', current_status: 'IN_TRANSIT' })] } });
+
+    expect(screen.getByRole('img', { name: 'Step 3 of 7: Sent to print' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Step 6 of 7: In transit' })).toBeInTheDocument();
+  });
+
+  it('US-CT-14 AC1: marks the customer type of a B2B priority order yellow with a star', () => {
+    render(OrdersTable, { props: { orders: [order({ customer_type: 'B2B', is_priority: true })] } });
+
+    const badge = screen.getByText('B2B').parentElement;
+    expect(badge).toHaveClass('bg-yellow');
+    // The star too, so the priority never relies on the colour of the label alone
+    expect(badge).toHaveTextContent('star');
+    // The star is hidden from screen readers, so they get the priority as text
+    expect(screen.getByText('Priority order')).toBeInTheDocument();
+  });
+
+  it('US-CT-14 AC1: does not mark an order that is not a priority order', () => {
+    render(OrdersTable, { props: { orders: [order({ customer_type: 'B2C', is_priority: false })] } });
+
+    const badge = screen.getByText('B2C').parentElement;
+    expect(badge).not.toHaveClass('bg-yellow');
+    expect(badge).not.toHaveTextContent('star');
+    expect(screen.queryByText('Priority order')).not.toBeInTheDocument();
   });
 });

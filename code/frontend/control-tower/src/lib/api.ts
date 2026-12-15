@@ -15,9 +15,11 @@ export async function fetchOrders(status: TrackedOrder['current_status'] | '' = 
   return (await res.json()).data;
 }
 
-/** One order for its detail page. */
-export async function fetchOrder(orderId: string): Promise<TrackedOrder> {
+/** One order for its detail page, or null when the Control Tower doesn't know it (US-CT-21 AC7). */
+export async function fetchOrder(orderId: string): Promise<TrackedOrder | null> {
   const res = await fetch(`${API_URL}/orders/${orderId}`);
+  // Only a 404 means an unknown order: any other error is thrown, so it is never shown as "Order not found"
+  if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Could not load the order (${res.status})`);
   return res.json();
 }
@@ -70,6 +72,24 @@ export async function requestAction(request: ActionRequest): Promise<void> {
   });
   if (res.status === 409) throw new ConflictError((await res.json()).error.message);
   if (!res.ok) throw new Error(`Could not send the request (${res.status})`);
+}
+
+/**
+ * Changes the priority of an order (US-CT-16). The API saves it and tells the Warehouse and PRINTZ through the message broker.
+ *
+ * @returns The order with its new priority.
+ * @throws {ConflictError} With the API's message when the order is already delivered.
+ * @throws When the API refuses the change for another reason, e.g. the order is not known.
+ */
+export async function setPriority(orderId: string, isPriority: boolean): Promise<TrackedOrder> {
+  const res = await fetch(`${API_URL}/orders/${orderId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ is_priority: isPriority })
+  });
+  if (res.status === 409) throw new ConflictError((await res.json()).error.message);
+  if (!res.ok) throw new Error(`Could not change the priority (${res.status})`);
+  return res.json();
 }
 
 /** The numbers per week of the last 12 weeks, oldest first, for the Insights page. */

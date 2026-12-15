@@ -10,6 +10,7 @@ export const orderException = (overrides: Partial<OrderException> = {}): OrderEx
   exception_id: '7d1e4b2a-3c5f-4e6a-9b8c-0d2e4f6a8b1c',
   exception_type: 'LOST_PACKAGE',
   revised_delivery_date: null,
+  created_at: '2026-11-27T08:00:00.000Z',
   ...overrides
 });
 
@@ -18,6 +19,7 @@ export const order = (overrides: Partial<TrackedOrder> = {}): TrackedOrder => ({
   order_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
   order_number: 'G4U-2026-000123',
   customer_type: 'B2C',
+  is_priority: false,
   skus: ['MUG-WHT-330ML-001'],
   items: [{ order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'MUG-WHT-330ML-001', quantity: 1 }],
   current_status: 'PRINTING',
@@ -43,6 +45,8 @@ export const stockItem = (overrides: Partial<StockItem> = {}): StockItem => ({
 export const orderReturn = (overrides: Partial<OrderReturn> = {}): OrderReturn => ({
   return_id: '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e',
   step: 'ASSESSED',
+  reason: 'WRONG_PRINT',
+  outcome: 'REPRINT',
   ...overrides
 });
 
