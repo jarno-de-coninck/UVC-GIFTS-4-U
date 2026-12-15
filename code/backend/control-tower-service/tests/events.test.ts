@@ -44,4 +44,8 @@ describe('orderReceivedSchema', () => {
   it('rejects an unknown customer type', () => {
     expect(orderReceivedSchema.safeParse({ ...orderReceived, customer_type: 'B2X' }).success).toBe(false);
   });
+
+  it('rejects an order without is_priority, as the contract requires it', () => {
+    expect(orderReceivedSchema.safeParse({ ...orderReceived, is_priority: undefined }).success).toBe(false);
+  });
 });

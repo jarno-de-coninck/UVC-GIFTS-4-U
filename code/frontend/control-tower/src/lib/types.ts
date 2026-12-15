@@ -35,6 +35,8 @@ export type TrackedOrder = {
   order_id: string;
   order_number: string;
   customer_type: 'B2B' | 'B2C';
+  /** True for a priority order: every B2B order, until the employee changes it (US-CT-14, US-CT-16) */
+  is_priority: boolean;
   /** The SKU of every product in the order */
   skus: string[];
   /** Every item of the order, so an action such as a reprint can name the item */

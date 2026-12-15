@@ -24,12 +24,27 @@ const orderReceived = (orderId: string, orderNumber: string): OrderReceived => (
   order_id: orderId,
   order_number: orderNumber,
   customer_type: 'B2C',
+  is_priority: false,
   items: [],
   promised_delivery_date: '2026-12-02T17:00:00Z',
 });
 
 /** Saves an order as if its order.received event happened at the time of every test event. */
 const receiveOrder = (order: OrderReceived) => handleOrderReceived(order, new Date(OCCURRED_AT));
+
+/** A B2B order, which is a priority order by default, with its own promised delivery date. */
+const priorityOrder = (orderId: string, orderNumber: string, promisedDeliveryDate: string): OrderReceived => ({
+  ...orderReceived(orderId, orderNumber),
+  customer_type: 'B2B',
+  is_priority: true,
+  promised_delivery_date: promisedDeliveryDate,
+});
+
+/** The order numbers on the first page of GET /orders, with an optional filter like `?status=…`, in the order the overview lists them. */
+const listedOrderNumbers = async (query = ''): Promise<string[]> => {
+  const res = await request(app).get(`/orders${query}`);
+  return res.body.data.map((order: { order_number: string }) => order.order_number);
+};
 
 /** A return of the order from beforeEach, for the US-CT-12 tests. */
 const RETURN_ID = '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e';
@@ -58,13 +73,14 @@ describe('GET /orders', () => {
   });
 
   it('AC2: returns the customer type of every order', async () => {
-    await receiveOrder({ ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'), customer_type: 'B2B' });
+    await receiveOrder({ ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'), customer_type: 'B2B', is_priority: true });
 
     const res = await request(app).get('/orders');
 
+    // The B2B order first, because it is a priority order (US-CT-14 AC2)
     expect(res.body.data).toEqual([
-      expect.objectContaining({ order_number: 'G4U-2026-000123', customer_type: 'B2C' }),
       expect.objectContaining({ order_number: 'G4U-2026-000124', customer_type: 'B2B' }),
+      expect.objectContaining({ order_number: 'G4U-2026-000123', customer_type: 'B2C' }),
     ]);
   });
 
@@ -205,7 +221,7 @@ describe('GET /orders', () => {
     expect(res.body).toMatchObject({ page: 1, page_size: 25, total: 1 });
   });
 
-  it('returns the asked page, sorted by order number, with the total of all orders', async () => {
+  it('returns the asked page, sorted by order number between orders with the same priority and date, with the total of all orders', async () => {
     await receiveOrder(orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000125'));
     await receiveOrder(orderReceived('9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', 'G4U-2026-000124'));
 
@@ -334,6 +350,53 @@ describe('GET /orders', () => {
 
     expect(res.body.data).toEqual([expect.objectContaining({ latest_return: null })]);
   });
+
+  it('US-CT-14 AC1: returns whether every order is a priority order', async () => {
+    await receiveOrder({ ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'), customer_type: 'B2B', is_priority: true });
+
+    const res = await request(app).get('/orders');
+
+    // The priority order first (US-CT-14 AC2)
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ order_number: 'G4U-2026-000124', is_priority: true }),
+      expect.objectContaining({ order_number: 'G4U-2026-000123', is_priority: false }),
+    ]);
+  });
+
+  it('US-CT-14 AC2: lists a priority order above a normal order, even when it is promised later', async () => {
+    await receiveOrder(priorityOrder('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124', '2026-12-10T17:00:00Z'));
+
+    expect(await listedOrderNumbers()).toEqual(['G4U-2026-000124', 'G4U-2026-000123']);
+  });
+
+  it('US-CT-14 AC3: lists the earliest promised delivery date first, among the priority orders and among the normal orders', async () => {
+    await receiveOrder(priorityOrder('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124', '2026-12-05T17:00:00Z'));
+    await receiveOrder(priorityOrder('9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', 'G4U-2026-000125', '2026-12-03T17:00:00Z'));
+    await receiveOrder({ ...orderReceived('4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a', 'G4U-2026-000126'), promised_delivery_date: '2026-11-30T17:00:00Z' });
+
+    expect(await listedOrderNumbers()).toEqual(['G4U-2026-000125', 'G4U-2026-000124', 'G4U-2026-000126', 'G4U-2026-000123']);
+  });
+
+  it('US-CT-14 AC5: lists a new B2B order among the other priority orders by its promised delivery date', async () => {
+    await receiveOrder(priorityOrder('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124', '2026-12-01T17:00:00Z'));
+    await receiveOrder(priorityOrder('9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', 'G4U-2026-000125', '2026-12-05T17:00:00Z'));
+
+    // Received last, but promised between the other two
+    await receiveOrder(priorityOrder('4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a', 'G4U-2026-000126', '2026-12-03T17:00:00Z'));
+
+    expect(await listedOrderNumbers()).toEqual(['G4U-2026-000124', 'G4U-2026-000126', 'G4U-2026-000125', 'G4U-2026-000123']);
+  });
+
+  it('US-CT-14 AC4: keeps priority orders first when the overview is filtered on a status', async () => {
+    const reservedPriorityOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    await receiveOrder(priorityOrder(reservedPriorityOrderId, 'G4U-2026-000124', '2026-12-10T17:00:00Z'));
+    // A priority order with another status, which the filter leaves out
+    await receiveOrder(priorityOrder('9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', 'G4U-2026-000125', '2026-12-01T17:00:00Z'));
+    await handleEvent(envelope('stock.reserved', {}, 'WAREHOUSE', reservedPriorityOrderId));
+    await handleEvent(envelope('stock.reserved', {}, 'WAREHOUSE'));
+
+    expect(await listedOrderNumbers('?status=STOCK_RESERVED')).toEqual(['G4U-2026-000124', 'G4U-2026-000123']);
+  });
 });
 
 /** Tests for US-CT-21: the order detail page gets its order from GET /orders/:orderId. */
@@ -379,6 +442,100 @@ describe('GET /orders/:orderId', () => {
     const res = await request(app).head('/orders/stream');
 
     expect(res.headers['content-type']).toBe('text/event-stream');
+  });
+});
+
+/** Tests for US-CT-16: the employee changes the priority of an order with PATCH /orders/:orderId. */
+describe('PATCH /orders/:orderId', () => {
+  it('US-CT-16 AC1: makes a normal order a priority order and returns it', async () => {
+    // The order from beforeEach is a B2C order without priority
+    const res = await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ order_id: ORDER_ID, customer_type: 'B2C', is_priority: true });
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.is_priority).toBe(true);
+  });
+
+  it('US-CT-16 AC1: sends order.priority_changed to the partners through the outbox', async () => {
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    expect(await prisma.outboxEvent.findMany()).toEqual([
+      expect.objectContaining({
+        eventType: 'order.priority_changed',
+        correlationId: ORDER_ID,
+        payload: { order_id: ORDER_ID, is_priority: true },
+        publishedAt: null,
+      }),
+    ]);
+  });
+
+  it('takes the priority away again with is_priority false', async () => {
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    const res = await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: false });
+
+    expect(res.body.is_priority).toBe(false);
+    // Both changes are sent; any order, because both can be saved in the same millisecond
+    const payloads = (await prisma.outboxEvent.findMany()).map((event) => event.payload);
+    expect(payloads).toHaveLength(2);
+    expect(payloads).toEqual(expect.arrayContaining([{ order_id: ORDER_ID, is_priority: false }]));
+  });
+
+  it('US-CT-16 AC2: lists an order made priority above the normal orders', async () => {
+    // Promised earlier than the order from beforeEach, so only its new priority can move the order from beforeEach above this one
+    await receiveOrder({ ...orderReceived('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124'), promised_delivery_date: '2026-11-30T17:00:00Z' });
+
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    expect(await listedOrderNumbers()).toEqual(['G4U-2026-000123', 'G4U-2026-000124']);
+  });
+
+  it('US-CT-16 AC3: lists an order without priority among the normal orders again', async () => {
+    const formerPriorityOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    // Promised later than the order from beforeEach, so it stays above it only as long as it is a priority order
+    await receiveOrder(priorityOrder(formerPriorityOrderId, 'G4U-2026-000124', '2026-12-10T17:00:00Z'));
+
+    await request(app).patch(`/orders/${formerPriorityOrderId}`).send({ is_priority: false });
+
+    expect(await listedOrderNumbers()).toEqual(['G4U-2026-000123', 'G4U-2026-000124']);
+  });
+
+  it('sends nothing to the partners when the priority stays the same', async () => {
+    // The order from beforeEach is already a normal order
+    const res = await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: false });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ order_id: ORDER_ID, is_priority: false });
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('US-CT-16 AC1: answers 409 CONFLICT and sends nothing for a delivered order, because only an open order can change', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    const res = await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: { code: 'CONFLICT', message: 'Order G4U-2026-000123 is already delivered.' } });
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.is_priority).toBe(false);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('answers 400 VALIDATION_FAILED and changes nothing when is_priority is not a boolean', async () => {
+    const res = await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: 'yes' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringMatching(/^is_priority: /) });
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('answers 404 NOT_FOUND and sends nothing for an unknown order', async () => {
+    const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+    const res = await request(app).patch(`/orders/${unknownOrderId}`).send({ is_priority: true });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Order ${unknownOrderId} not found.` } });
+    expect(await prisma.outboxEvent.count()).toBe(0);
   });
 });
 
