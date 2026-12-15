@@ -196,6 +196,13 @@ describe('OrdersTable', () => {
     expect(screen.queryByText(/^Return /)).not.toBeInTheDocument();
   });
 
+  it('US-CT-07 AC6: shows the supply chain of every order', () => {
+    render(OrdersTable, { props: { orders: [order({ current_status: 'SENT_TO_PRINT' }), order({ order_id: 'other', current_status: 'IN_TRANSIT' })] } });
+
+    expect(screen.getByRole('img', { name: 'Step 3 of 7: Sent to print' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Step 6 of 7: In transit' })).toBeInTheDocument();
+  });
+
   it('US-CT-14 AC1: marks the customer type of a B2B priority order yellow with a star', () => {
     render(OrdersTable, { props: { orders: [order({ customer_type: 'B2B', is_priority: true })] } });
 
