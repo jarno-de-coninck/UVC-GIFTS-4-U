@@ -5,12 +5,12 @@
  *
  * @module tests/routes/orders/orderPage
  */
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Page from '../../../src/routes/orders/[orderId]/+page.svelte';
-import { fetchOrder, fetchOrderEvents } from '../../../src/lib/api.js';
+import { fetchOrder, fetchOrderEvents, setPriority } from '../../../src/lib/api.js';
 import { order, orderEvent } from '../../helpers/testData.js';
-import type { OrderEvent } from '../../../src/lib/types.js';
+import type { OrderEvent, TrackedOrder } from '../../../src/lib/types.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
 const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
@@ -21,7 +21,8 @@ vi.mock('../../../src/lib/api.js', () => ({
   subscribeToOrders: vi.fn((onChange: () => void) => {
     live.sendUpdate = onChange;
     return live.close;
-  })
+  }),
+  setPriority: vi.fn()
 }));
 
 /** Tests for US-CT-21: the detail page of one order. */
@@ -107,5 +108,57 @@ describe('order detail page', () => {
     render(Page, { props: { data: { orderId: '1' } } });
 
     expect(screen.getByRole('link', { name: '← All orders' })).toHaveAttribute('href', '/');
+  });
+
+  it('US-CT-16 AC1: marks the order as a priority order right after the employee saves it', async () => {
+    const normal = order({ order_id: '1', customer_type: 'B2C', is_priority: false });
+    const priority = { ...normal, is_priority: true };
+    // The API returns the saved priority from then on, also to the load after saving
+    vi.mocked(fetchOrder).mockResolvedValueOnce(normal).mockResolvedValue(priority);
+    vi.mocked(setPriority).mockResolvedValueOnce(priority);
+    render(Page, { props: { data: { orderId: '1' } } });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Change priority' }));
+
+    await fireEvent.click(screen.getByRole('radio', { name: 'Priority' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Priority saved');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // The yellow B2C badge with the star, and its text for screen readers
+    expect(screen.getByText('B2C').parentElement).toHaveClass('bg-yellow');
+    expect(screen.getByText('Priority order')).toBeInTheDocument();
+  });
+
+  it('US-CT-16 AC1: keeps the new priority when a load that started before the save finishes after it', async () => {
+    const normal = order({ order_id: '1', customer_type: 'B2C', is_priority: false });
+    const priority = { ...normal, is_priority: true };
+    let finishOlderLoad: (loaded: TrackedOrder) => void = () => {};
+    vi.mocked(fetchOrder)
+      .mockResolvedValueOnce(normal)
+      .mockReturnValueOnce(new Promise((resolve) => (finishOlderLoad = resolve)))
+      .mockResolvedValue(priority);
+    vi.mocked(setPriority).mockResolvedValueOnce(priority);
+    render(Page, { props: { data: { orderId: '1' } } });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Change priority' }));
+
+    // An event arrives while the dialog is open; its load is still on its way when the employee saves
+    live.sendUpdate();
+    await fireEvent.click(screen.getByRole('radio', { name: 'Priority' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('status');
+    finishOlderLoad(normal);
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(screen.getByText('B2C').parentElement).toHaveClass('bg-yellow');
+  });
+
+  it('US-CT-16 AC1: does not let the employee change the priority of a delivered order, and says why', async () => {
+    vi.mocked(fetchOrder).mockResolvedValue(order({ order_id: '1', current_status: 'DELIVERED' }));
+
+    render(Page, { props: { data: { orderId: '1' } } });
+
+    const changePriority = await screen.findByRole('button', { name: 'Change priority' });
+    expect(changePriority).toBeDisabled();
+    expect(changePriority).toHaveAccessibleDescription('Only possible for an open order.');
   });
 });

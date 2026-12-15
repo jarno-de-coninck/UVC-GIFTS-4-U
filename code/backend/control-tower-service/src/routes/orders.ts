@@ -9,6 +9,7 @@ import { Router } from 'express';
 import { eventService, orderService } from '../services/index.js';
 import { parsePagination } from '../lib/pagination.js';
 import { parseOrderFilters } from '../lib/orderFilters.js';
+import { parsePriorityRequest } from '../lib/priorityRequest.js';
 import { subscribe } from '../lib/live.js';
 
 /** Router mounted at `/orders`. */
@@ -46,6 +47,27 @@ ordersRouter.get('/stream', (_req, res) => subscribe(res));
  */
 ordersRouter.get('/:orderId', async (req, res) => {
   res.json(await orderService.getOrder(req.params.orderId));
+});
+
+/**
+ * `PATCH /orders/:orderId` - changes the priority of an order and sends `order.priority_changed` to the partners (US-CT-16).
+ *
+ * @example
+ * // Request
+ * PATCH /orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21
+ * { "is_priority": true }
+ * // Response 200
+ * { "order_id": "a3b1e6d0-…", "order_number": "G4U-2026-000123", "is_priority": true }
+ * // Response 400
+ * { "error": { "code": "VALIDATION_FAILED", "message": "is_priority: Invalid input: expected boolean, received string" } }
+ * // Response 404
+ * { "error": { "code": "NOT_FOUND", "message": "Order … not found." } }
+ * // Response 409
+ * { "error": { "code": "CONFLICT", "message": "Order G4U-2026-000123 is already delivered." } }
+ */
+ordersRouter.patch('/:orderId', async (req, res) => {
+  const { is_priority } = parsePriorityRequest(req.body);
+  res.json(await orderService.setPriority(req.params.orderId, is_priority));
 });
 
 /**
