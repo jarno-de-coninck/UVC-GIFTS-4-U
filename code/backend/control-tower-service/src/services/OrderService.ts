@@ -63,8 +63,12 @@ const toTrackedOrder = (order: TrackedOrderRow, restockDates: RestockDates): Tra
     exception_type: exception.exceptionType,
     revised_delivery_date: exception.revisedDeliveryDate?.toISOString() ?? null,
     sku: exception.sku,
-    // Only an out-of-stock issue has a SKU, so only a shortage waits for a restock
-    expected_restock_date: (exception.sku && restockDates.get(exception.sku)?.toISOString()) ?? null,
+    // Only an out-of-stock issue has a SKU, so only a shortage waits for a restock. And only while the order waits
+    // for stock: once it is reserved the restock no longer matters, even while the issue is still open, as in the overview
+    expected_restock_date:
+      order.currentStatus === 'ORDER_RECEIVED' && exception.sku
+        ? (restockDates.get(exception.sku)?.toISOString() ?? null)
+        : null,
     created_at: exception.createdAt.toISOString(),
   })),
   latest_return: toOrderReturn(order.returns[0]),

@@ -742,6 +742,14 @@ describe('expected restock date', () => {
     expect(await expectedRestockDate()).toBeNull();
   });
 
+  it('AC3: returns null once the stock is reserved, even while the issue is still open', async () => {
+    await orderRestock(SKU, '2026-12-14T12:00:00Z');
+    await reportOutOfStock();
+    await handleEvent(envelope('stock.reserved', { order_id: ORDER_ID }, 'WAREHOUSE'));
+
+    expect(await expectedRestockDate()).toBeNull();
+  });
+
   it('AC3: returns null when only another SKU is restocked', async () => {
     await orderRestock('TSH-WHT-M-001', '2026-12-14T12:00:00Z');
     await reportOutOfStock();
