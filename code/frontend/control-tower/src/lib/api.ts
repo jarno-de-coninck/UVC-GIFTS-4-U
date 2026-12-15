@@ -15,9 +15,11 @@ export async function fetchOrders(status: TrackedOrder['current_status'] | '' = 
   return (await res.json()).data;
 }
 
-/** One order for its detail page. */
-export async function fetchOrder(orderId: string): Promise<TrackedOrder> {
+/** One order for its detail page, or null when the Control Tower doesn't know it (US-CT-21 AC7). */
+export async function fetchOrder(orderId: string): Promise<TrackedOrder | null> {
   const res = await fetch(`${API_URL}/orders/${orderId}`);
+  // Only a 404 means an unknown order: any other error is thrown, so it is never shown as "Order not found"
+  if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Could not load the order (${res.status})`);
   return res.json();
 }
@@ -38,16 +40,39 @@ export async function fetchOrderEvents(orderId: string): Promise<OrderEvent[]> {
   }
 }
 
+/** How long to wait before opening a new stream after the browser gave up, as long as its own retry. */
+const RETRY_MS = 3000;
+
 /**
  * Calls `onChange` every time an order changed, through the Server-Sent Events of `GET /orders/stream`.
- * EventSource reconnects by itself when the connection drops.
+ * EventSource reconnects by itself when the connection drops, but gives up on an HTTP error; then a new stream is opened.
+ * Once the stream is back after an error, `onChange` is called once too, for the changes in between.
  *
  * @returns A function that closes the stream.
  */
 export function subscribeToOrders(onChange: () => void): () => void {
-  const stream = new EventSource(`${API_URL}/orders/stream`);
-  stream.onmessage = onChange;
-  return () => stream.close();
+  let stream: EventSource;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  // After an error, changes during the gap were never sent: load once more when the stream is back
+  let missedChanges = false;
+  const connect = () => {
+    stream = new EventSource(`${API_URL}/orders/stream`);
+    stream.onmessage = onChange;
+    stream.onopen = () => {
+      if (missedChanges) onChange();
+      missedChanges = false;
+    };
+    stream.onerror = () => {
+      missedChanges = true;
+      // On an HTTP error, such as the gateway's 502 while the Control Tower restarts, EventSource gives up for good
+      if (stream.readyState === EventSource.CLOSED) retry = setTimeout(connect, RETRY_MS);
+    };
+  };
+  connect();
+  return () => {
+    clearTimeout(retry);
+    stream.close();
+  };
 }
 
 /**
@@ -64,6 +89,24 @@ export async function requestAction(request: ActionRequest): Promise<void> {
   });
   if (res.status === 409) throw new ConflictError((await res.json()).error.message);
   if (!res.ok) throw new Error(`Could not send the request (${res.status})`);
+}
+
+/**
+ * Changes the priority of an order (US-CT-16). The API saves it and tells the Warehouse and PRINTZ through the message broker.
+ *
+ * @returns The order with its new priority.
+ * @throws {ConflictError} With the API's message when the order is already delivered.
+ * @throws When the API refuses the change for another reason, e.g. the order is not known.
+ */
+export async function setPriority(orderId: string, isPriority: boolean): Promise<TrackedOrder> {
+  const res = await fetch(`${API_URL}/orders/${orderId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ is_priority: isPriority })
+  });
+  if (res.status === 409) throw new ConflictError((await res.json()).error.message);
+  if (!res.ok) throw new Error(`Could not change the priority (${res.status})`);
+  return res.json();
 }
 
 /** The numbers per week of the last 12 weeks, oldest first, for the Insights page. */

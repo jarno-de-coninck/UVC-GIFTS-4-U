@@ -16,6 +16,7 @@ import {
   setRestockStatus,
 } from './handleRestock.js';
 import { prisma } from './lib/prisma.js';
+import { findKnownOrder } from './lib/orders.js';
 import { OrderStatus } from './generated/prisma/enums.js';
 
 /** The statuses in happy flow order: schema.prisma declares them in this order, so keep it that way. */
@@ -28,7 +29,7 @@ export type Handler = (event: EventEnvelope) => Promise<void>;
  * Builds a handler that moves the order of the event to `status` (factory function),
  * and to `partner` when the next step is someone else's job,
  * so every status event is one line in the map below.
- * An event about an order the Control Tower doesn't know only logs a warning; logEvent still saves it, without an order.
+ * An event about an order the Control Tower doesn't know only logs a warning, see {@link findKnownOrder}.
  * A late event for an earlier step changes nothing; logEvent still saves it too.
  *
  * @param status - The status the order gets.
@@ -36,11 +37,8 @@ export type Handler = (event: EventEnvelope) => Promise<void>;
  */
 function setStatus(status: OrderStatus, partner?: EventEnvelope['producer']): Handler {
   return async (event) => {
-    const order = await prisma.trackedOrder.findUnique({ where: { orderId: event.correlation_id } });
-    if (!order) {
-      console.warn(`Unknown order ${event.correlation_id}: ${event.event_type} not applied`);
-      return;
-    }
+    const order = await findKnownOrder(event);
+    if (!order) return;
     // Messages can arrive late (products/api-message-design.md, Reliability): the status never moves back
     if (HAPPY_FLOW.indexOf(status) < HAPPY_FLOW.indexOf(order.currentStatus)) return;
     await prisma.trackedOrder.update({

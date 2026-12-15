@@ -19,6 +19,7 @@ export async function handleOrderReceived(order: OrderReceived, occurredAt: Date
       orderId: order.order_id,
       orderNumber: order.order_number,
       customerType: order.customer_type,
+      isPriority: order.is_priority,
       currentStatus: 'ORDER_RECEIVED',
       promisedDeliveryDate: new Date(order.promised_delivery_date),
       // The event time, not now(): logEvent only moves the last update forward from here

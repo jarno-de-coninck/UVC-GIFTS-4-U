@@ -1,7 +1,7 @@
 import type { OrderStatus } from './status.js';
 import type { Partner } from './partners.js';
 import type { ExceptionType } from './exceptions.js';
-import type { ReturnStep } from './returns.js';
+import type { ReturnOutcome, ReturnReason, ReturnStep } from './returns.js';
 
 /** The OrderException resource of the Control Tower API: a problem a partner reported on an order. */
 export type OrderException = {
@@ -9,6 +9,8 @@ export type OrderException = {
   exception_type: ExceptionType;
   /** ISO 8601 timestamp of the new expected delivery date of a delay; null for other exceptions */
   revised_delivery_date: string | null;
+  /** ISO 8601 timestamp of when the partner reported it */
+  created_at: string;
 };
 
 /** The newest return of an order, as part of a TrackedOrder. */
@@ -16,6 +18,10 @@ export type OrderReturn = {
   return_id: string;
   /** How far the return is */
   step: ReturnStep;
+  /** Why the customer returns it */
+  reason: ReturnReason;
+  /** What the webshop agreed with the customer; null until it is agreed */
+  outcome: ReturnOutcome | null;
 };
 
 /** One item of a TrackedOrder. */
@@ -31,6 +37,8 @@ export type TrackedOrder = {
   order_id: string;
   order_number: string;
   customer_type: 'B2B' | 'B2C';
+  /** True for a priority order: every B2B order, until the employee changes it (US-CT-14, US-CT-16) */
+  is_priority: boolean;
   /** The SKU of every product in the order */
   skus: string[];
   /** Every item of the order, so an action such as a reprint can name the item */
