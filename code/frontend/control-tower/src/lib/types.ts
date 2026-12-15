@@ -68,6 +68,16 @@ export type OrderEvent = {
   producer: Partner;
 };
 
+/** One page of a list endpoint of the Control Tower API, in the list format of the API spec. */
+export type Page<T> = {
+  data: T[];
+  /** The page number, counted from 1 */
+  page: number;
+  page_size: number;
+  /** How many items there are on all pages together */
+  total: number;
+};
+
 /** The body of `POST /actions` for a reprint of one order item. */
 export type ReprintRequest = {
   action_type: 'REPRINT';
