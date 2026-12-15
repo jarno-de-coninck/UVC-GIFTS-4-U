@@ -118,6 +118,18 @@ export type StockTrend = {
   order_count: number;
 };
 
+/** How a KPI is doing: OK is on target, WARNING off target and CRITICAL far off. */
+export type KpiStatus = 'OK' | 'WARNING' | 'CRITICAL';
+
+/** The Kpi resource of the Control Tower API: one number of the KPI overview. More KPIs are added per acceptance criterion. */
+export type Kpi = {
+  name: 'ON_TIME_PERCENTAGE';
+  /** Null when there is no data for it in the period */
+  value: number | null;
+  /** Null together with the value */
+  status: KpiStatus | null;
+};
+
 /** The StockItem resource of the Control Tower API: the last known stock of one SKU. */
 export type StockItem = {
   sku: string;
