@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  // As route, because page is the page of orders shown
+  import { page as route } from '$app/state';
   import OrdersTable from '#lib/components/organisms/OrdersTable.svelte';
   import StockCard from '#lib/components/organisms/StockCard.svelte';
   import RestockCard from '#lib/components/organisms/RestockCard.svelte';
@@ -41,13 +45,21 @@
     }
   }
 
+  /**
+   * The page in the URL, so Back from an order returns to the same page; 1 when there is none or it is no page number.
+   * A page past the last one is fine: the first load moves to the last page.
+   */
+  function pageFromUrl(): number {
+    return Math.max(1, Math.floor(Number(route.url.searchParams.get('page'))) || 1);
+  }
+
   let orders: TrackedOrder[] = $state([]);
   let stock: StockItem[] = $state([]);
   let restocks: RestockOverview[] = $state([]);
   /** The status filter: only the orders with this status, or '' for all open orders. */
   let status: OrderStatus | '' = $state(savedStatus());
   /** The page of orders shown, counted from 1 (US-CT-01 AC1). */
-  let page = $state(1);
+  let page = $state(pageFromUrl());
   let pageSize: PageSize = $state(savedPageSize());
   /** How many open orders there are on all pages together. */
   let total = $state(0);
@@ -86,6 +98,8 @@
     // A failed load must not leave them on screen either
     orders = [];
     total = 0;
+    // Also before the load: an empty list is one page, so Previous must not stay enabled when the load fails
+    page = 1;
     load(1);
   }
 
@@ -110,6 +124,14 @@
     }
     reloadFromFirstPage();
   }
+
+  // Keeps the page shown in the URL. replace: paging adds no history entries, so Back still leaves the overview.
+  // An effect, so it stops when the overview is left: a load that finishes later can't change the URL of another page
+  $effect(() => {
+    const shown = page;
+    // untrack: goto reads the router's state, which must not rerun this effect
+    untrack(() => goto(resolve(shown > 1 ? `/?page=${shown}` : '/'), { shallow: true, replace: true }));
+  });
 
   onMount(() => {
     load();
