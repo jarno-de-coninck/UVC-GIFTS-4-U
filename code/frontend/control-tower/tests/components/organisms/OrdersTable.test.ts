@@ -145,12 +145,12 @@ describe('OrdersTable', () => {
     expect(screen.getAllByText('Lost package')).toHaveLength(1);
   });
 
-  it('US-CT-19 AC1: flags an order that waits for stock as "Not within 6 days"', () => {
+  it('US-CT-19 AC1: flags an order that waits for stock as "Not within 5 days"', () => {
     const outOfStock = orderException({ exception_type: 'OUT_OF_STOCK' });
 
     render(OrdersTable, { props: { orders: [order({ current_status: 'ORDER_RECEIVED', open_exceptions: [outOfStock] })] } });
 
-    expect(screen.getByText('Not within 6 days')).toBeInTheDocument();
+    expect(screen.getByText('Not within 5 days')).toBeInTheDocument();
   });
 
   it('US-CT-19 AC1: stops flagging the order once its stock is reserved, even while the issue is still open', () => {
@@ -158,7 +158,7 @@ describe('OrdersTable', () => {
 
     render(OrdersTable, { props: { orders: [order({ current_status: 'STOCK_RESERVED', open_exceptions: [outOfStock] })] } });
 
-    expect(screen.queryByText('Not within 6 days')).not.toBeInTheDocument();
+    expect(screen.queryByText('Not within 5 days')).not.toBeInTheDocument();
   });
 
   it('US-CT-19 AC2: shows the reason "Out of stock: <SKU>" under the badge', () => {
@@ -198,7 +198,7 @@ describe('OrdersTable', () => {
       props: { orders: [order(waiting), order({ ...waiting, order_id: 'b4c2f7e1-2a5d-4e66-9b9f-1f9d7c3a0e32', open_exceptions: [orderException()] })] }
     });
 
-    expect(screen.queryByText('Not within 6 days')).not.toBeInTheDocument();
+    expect(screen.queryByText('Not within 5 days')).not.toBeInTheDocument();
   });
 
   it.each([

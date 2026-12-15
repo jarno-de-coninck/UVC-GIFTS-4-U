@@ -15,7 +15,7 @@
 
   // The newest open delay decides the revised date and its reason: open exceptions come oldest first
   const delay = $derived(order.open_exceptions.findLast((exception) => exception.revised_delivery_date));
-  // An order that waits for stock can't make the standard delivery time of 6 days (US-CT-19).
+  // An order that waits for stock can't make the promised delivery time of 5 days (US-CT-19, CT-FR028).
   // Once its stock is reserved it no longer waits, even while the issue is still open
   const shortages = $derived(
     order.current_status === 'ORDER_RECEIVED'
@@ -57,7 +57,7 @@
       <div class="text-sm whitespace-normal text-magenta">{EXCEPTION_LABELS[delay.exception_type]}</div>
     {/if}
     {#if shortages.length > 0}
-      <div class="mt-1"><Badge label="Not within 6 days" icon="schedule" tone="warning" /></div>
+      <div class="mt-1"><Badge label="Not within 5 days" icon="schedule" tone="warning" /></div>
       <!-- The reason under the badge; without a known SKU it still says why -->
       <div class="text-sm whitespace-normal">Out of stock{shortSkus.length > 0 ? `: ${shortSkus.join(', ')}` : ''}</div>
     {/if}
