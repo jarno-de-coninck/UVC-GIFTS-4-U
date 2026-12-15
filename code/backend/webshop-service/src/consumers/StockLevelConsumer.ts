@@ -54,15 +54,16 @@ export class StockLevelConsumer {
     const updatedAt = new Date(occurredAt);
 
     const { count } = await this.db.product.updateMany({
-      where: { sku: data.sku },
-      data: { cachedStockLevel: data.quantity_available, stockUpdatedAt: updatedAt },
-    });
-
-    if (count === 1) {
-      console.log(`Stock of ${data.sku} saved: ${data.quantity_available} available (event_id ${eventId})`);
-      return;
-    }
-
-    console.log(`Ignored stock level of ${data.sku} (event_id ${eventId}): not a product in the catalogue`);
-  }
+  where: {
+    sku: data.sku,
+    OR: [
+      { stockUpdatedAt: null },
+      { stockUpdatedAt: { lt: updatedAt } },
+    ],
+  },
+  data: {
+    cachedStockLevel: data.quantity_available,
+    stockUpdatedAt: updatedAt,
+  },
+});
 }
