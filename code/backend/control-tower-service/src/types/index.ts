@@ -14,6 +14,11 @@ export interface OrderException {
   revised_delivery_date: string | null;
   /** The SKU that is short, for example `TSH-WHT-M-001`, for an OUT_OF_STOCK issue (US-CT-19 AC2); null for other exceptions */
   sku: string | null;
+  /**
+   * ISO 8601 timestamp of the earliest expected delivery of an open restock order for that SKU (US-CT-19 AC3);
+   * null for other exceptions and when no restock order with an expected date is open for it
+   */
+  expected_restock_date: string | null;
   /** ISO 8601 timestamp of when the partner reported it: occurred_at of its event (US-CT-09 AC3) */
   created_at: string;
 }

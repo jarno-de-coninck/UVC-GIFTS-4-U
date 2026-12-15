@@ -380,7 +380,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 |---|---|---|
 | TrackedOrder | `TRACKED_ORDER`, `TRACKED_ORDER_ITEM`, `ORDER_EXCEPTION`, `ORDER_RETURN` | See below |
 | OrderEvent | `ORDER_EVENT` | `partner_id` is returned as the partner name in `producer` |
-| OrderException | `ORDER_EXCEPTION` | |
+| OrderException | `ORDER_EXCEPTION` | Adds `expected_restock_date` (timestamp or null): for an out-of-stock exception, the earliest `expected_delivery_date` of a `RESTOCK_OVERVIEW` row for its SKU that is not delivered yet; null otherwise |
 | Notification | `NOTIFICATION` | |
 | StockItem | `STOCK_SNAPSHOT` | Adds `is_stock_risk` (true when `current_stock` is below `reorder_point`) |
 | RestockOverview | `RESTOCK_OVERVIEW` | |

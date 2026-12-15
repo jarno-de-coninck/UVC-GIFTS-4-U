@@ -32,8 +32,22 @@ const toOrderReturn = (orderReturn: TrackedOrderRow['returns'][number] | undefin
     ? { return_id: orderReturn.returnId, step: orderReturn.step, reason: orderReturn.reason, outcome: orderReturn.outcome }
     : null;
 
+/** The expected delivery date per SKU of the open restock orders (US-CT-19 AC3). Only the earliest per SKU. */
+type RestockDates = Map<string, Date>;
+
+/** Loads the {@link RestockDates}: the restock orders that are not delivered yet and have an expected date. */
+async function findRestockDates(): Promise<RestockDates> {
+  const restocks = await prisma.restockOrder.findMany({
+    where: { status: { not: 'DELIVERED' }, expectedDeliveryDate: { not: null } },
+    // Latest first: a Map keeps the last value per key, so the earliest date wins
+    orderBy: { expectedDeliveryDate: 'desc' },
+    select: { sku: true, expectedDeliveryDate: true },
+  });
+  return new Map(restocks.flatMap(({ sku, expectedDeliveryDate }) => (expectedDeliveryDate ? [[sku, expectedDeliveryDate]] : [])));
+}
+
 /** Maps a database row to the TrackedOrder resource of the API spec, in snake_case. */
-const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
+const toTrackedOrder = (order: TrackedOrderRow, restockDates: RestockDates): TrackedOrder => ({
   order_id: order.orderId,
   order_number: order.orderNumber,
   customer_type: order.customerType,
@@ -49,6 +63,8 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
     exception_type: exception.exceptionType,
     revised_delivery_date: exception.revisedDeliveryDate?.toISOString() ?? null,
     sku: exception.sku,
+    // Only an out-of-stock issue has a SKU, so only a shortage waits for a restock
+    expected_restock_date: (exception.sku && restockDates.get(exception.sku)?.toISOString()) ?? null,
     created_at: exception.createdAt.toISOString(),
   })),
   latest_return: toOrderReturn(order.returns[0]),
@@ -91,7 +107,8 @@ export class OrderService {
       prisma.trackedOrder.findMany({ where, include, orderBy: overviewOrder, skip: (page - 1) * pageSize, take: pageSize }),
       prisma.trackedOrder.count({ where }),
     ]);
-    return { data: orders.map(toTrackedOrder), page, page_size: pageSize, total };
+    const restockDates = await findRestockDates();
+    return { data: orders.map((order) => toTrackedOrder(order, restockDates)), page, page_size: pageSize, total };
   }
 
   /**
@@ -103,7 +120,7 @@ export class OrderService {
   async getOrder(orderId: string): Promise<TrackedOrder> {
     const order = await prisma.trackedOrder.findUnique({ where: { orderId }, include });
     if (!order) throw new NotFoundError(`Order ${orderId} not found.`);
-    return toTrackedOrder(order);
+    return toTrackedOrder(order, await findRestockDates());
   }
 
   /**
@@ -129,6 +146,6 @@ export class OrderService {
         data: { eventType: 'order.priority_changed', correlationId: orderId, payload: { order_id: orderId, is_priority: isPriority } },
       }),
     ]);
-    return toTrackedOrder(order);
+    return toTrackedOrder(order, await findRestockDates());
   }
 }
