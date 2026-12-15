@@ -50,20 +50,28 @@ export class StockLevelConsumer {
   }
 
   /** Saves the stock of the product the event is about, when the catalogue has that product. */
-  private async save({ event_id: eventId, occurred_at: occurredAt, data }: StockLevelChangedEvent): Promise<void> {
+    private async save({ event_id: eventId, occurred_at: occurredAt, data }: StockLevelChangedEvent): Promise<void> {
     const updatedAt = new Date(occurredAt);
 
     const { count } = await this.db.product.updateMany({
-  where: {
-    sku: data.sku,
-    OR: [
-      { stockUpdatedAt: null },
-      { stockUpdatedAt: { lt: updatedAt } },
-    ],
-  },
-  data: {
-    cachedStockLevel: data.quantity_available,
-    stockUpdatedAt: updatedAt,
-  },
-});
+      where: {
+        sku: data.sku,
+        OR: [
+          { stockUpdatedAt: null },
+          { stockUpdatedAt: { lt: updatedAt } },
+        ],
+      },
+      data: {
+        cachedStockLevel: data.quantity_available,
+        stockUpdatedAt: updatedAt,
+      },
+    });
+
+    if (count === 1) {
+      console.log(`Stock of ${data.sku} saved: ${data.quantity_available} available (event_id ${eventId})`);
+      return;
+    }
+
+    console.log(`Ignored stock level of ${data.sku} (event_id ${eventId}): product not found or event is not newer than cached stock`);
+  }
 }
