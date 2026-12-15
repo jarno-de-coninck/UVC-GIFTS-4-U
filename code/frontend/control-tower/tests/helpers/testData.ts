@@ -10,6 +10,7 @@ export const orderException = (overrides: Partial<OrderException> = {}): OrderEx
   exception_id: '7d1e4b2a-3c5f-4e6a-9b8c-0d2e4f6a8b1c',
   exception_type: 'LOST_PACKAGE',
   revised_delivery_date: null,
+  sku: null,
   created_at: '2026-11-27T08:00:00.000Z',
   ...overrides
 });
