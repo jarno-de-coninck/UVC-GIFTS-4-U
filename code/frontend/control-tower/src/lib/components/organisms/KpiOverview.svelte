@@ -12,7 +12,8 @@
 </script>
 
 <div class="mb-6 grid gap-6 md:grid-cols-3">
-  {#each kpis as kpi (kpi.name)}
+  <!-- Only the KPIs this frontend knows: a newer backend may already send more -->
+  {#each kpis.filter((kpi) => Object.hasOwn(KPIS, kpi.name)) as kpi (kpi.name)}
     <!-- No data shows "-", not 0 or an error (US-CT-35 AC4) -->
     <KpiCard label={KPIS[kpi.name].label} value={kpi.value === null ? '-' : `${kpi.value}${KPIS[kpi.name].unit}`} status={kpi.status} />
   {/each}
