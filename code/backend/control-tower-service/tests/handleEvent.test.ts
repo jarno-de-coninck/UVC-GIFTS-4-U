@@ -15,7 +15,7 @@ createTestDatabase('test-handle-event');
 
 // Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
 const { prisma } = await import('../src/lib/prisma.js');
-const { handleEvent } = await import('../src/handleEvent.js');
+const { handleEvent, categoryOf } = await import('../src/handleEvent.js');
 
 beforeEach(async () => {
   await clearOrders(prisma);
@@ -79,6 +79,11 @@ describe('handleEvent', () => {
       category: 'RESTOCK',
       payload: data,
     });
+  });
+
+  it('US-CT-30 AC4: gives the reprint command of the Control Tower its own category, its prefix', () => {
+    // The command goes to the Warehouse, not to PRINTZ, so it is no PRINT event
+    expect(categoryOf('reprint.requested')).toBe('REPRINT');
   });
 
   it('rejects an event type whose prefix is not an event category', async () => {

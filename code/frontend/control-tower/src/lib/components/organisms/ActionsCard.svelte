@@ -1,6 +1,7 @@
 <script lang="ts">
   import ActionDialog from '#lib/components/organisms/ActionDialog.svelte';
   import { requestAction } from '#lib/api.js';
+  import { Cooldown } from '#lib/cooldown.svelte.js';
   import { button, field, label } from '#lib/styles.js';
   import type { TrackedOrder } from '#lib/types.js';
 
@@ -33,8 +34,13 @@
     openAction = 'REDELIVERY';
   }
 
-  /** Closes the form and says the request was sent. */
+  /** One per button: only the button that sent a request is disabled, another request is not a double one */
+  const cooldowns = { REPRINT: new Cooldown(), REDELIVERY: new Cooldown() };
+
+  /** Closes the form, says the request was sent and disables its button for 5 seconds (US-CT-30 AC5). */
   function sent() {
+    // A form is open while its request is sent
+    cooldowns[openAction!].start();
     openAction = undefined;
     status = 'Request sent';
   }
@@ -44,10 +50,12 @@
 <section class="border-2 border-ink bg-white p-4 shadow-[4px_4px_0_var(--color-ink)]">
   <h2 class="mb-2 font-display text-[19px] leading-tight">Actions</h2>
   <!-- An order without items has nothing to reprint -->
-  <button class="{button} bg-page" disabled={order.items.length === 0} onclick={openReprint}>Request reprint</button>
+  <button class="{button} bg-page" disabled={order.items.length === 0 || cooldowns.REPRINT.active} onclick={openReprint}>
+    Request reprint
+  </button>
   <button
     class="{button} mt-3 bg-page"
-    disabled={!canRedeliver}
+    disabled={!canRedeliver || cooldowns.REDELIVERY.active}
     aria-describedby={canRedeliver ? undefined : redeliveryHintId}
     onclick={openRedelivery}
   >

@@ -14,6 +14,7 @@ import { order } from '../helpers/testData.js';
 import { subscribeToOrders } from '../../src/lib/api.js';
 import { fetchOrder } from '../../src/lib/api.js';
 import { setPriority } from '../../src/lib/api.js';
+import { fetchStock } from '../../src/lib/api.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
@@ -32,7 +33,7 @@ class FakeEventSource {
     return FakeEventSource.opened.at(-1)!;
   }
   readyState = FakeEventSource.CONNECTING;
-  onmessage: (() => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
   close = vi.fn();
@@ -61,11 +62,21 @@ describe('subscribeToOrders', () => {
     const onChange = vi.fn();
     subscribeToOrders(onChange);
 
-    FakeEventSource.last.onmessage?.();
-    FakeEventSource.last.onmessage?.();
+    FakeEventSource.last.onmessage?.(new MessageEvent('message'));
+    FakeEventSource.last.onmessage?.(new MessageEvent('message'));
 
     expect(onChange).toHaveBeenCalledTimes(2);
     expect(FakeEventSource.last.url).toMatch(/\/orders\/stream$/);
+  });
+
+  it('calls back without the message, so it is never taken as an argument, e.g. as a page number', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const onChange = vi.fn();
+    subscribeToOrders(onChange);
+
+    FakeEventSource.last.onmessage?.(new MessageEvent('message', { data: '{"order_id":"abc"}' }));
+
+    expect(onChange).toHaveBeenCalledWith();
   });
 
   it('does not call back when the connection opens the first time, because the page loads by itself', () => {
@@ -140,7 +151,7 @@ describe('fetchOrders', () => {
 
     await fetchOrders();
 
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders$/));
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\?page=1&page_size=25$/));
   });
 
   it('US-CT-13 AC1: asks the API for the orders of the chosen status', async () => {
@@ -149,7 +160,31 @@ describe('fetchOrders', () => {
 
     await fetchOrders('IN_TRANSIT');
 
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\?status=IN_TRANSIT$/));
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\?page=1&page_size=25&status=IN_TRANSIT$/));
+  });
+
+  it('US-CT-01 AC1: asks the API for the chosen page with the chosen page size', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchOrders('', 3, 50);
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\?page=3&page_size=50$/));
+  });
+
+  it('US-CT-01 AC1: returns the orders of the page with the total of all pages', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(page([order()], 99)));
+
+    const result = await fetchOrders();
+
+    expect(result.data).toEqual([order()]);
+    expect(result.total).toBe(99);
+  });
+
+  it('throws when the API fails, so the overview keeps its last orders', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchOrders()).rejects.toThrow('Could not load the orders (500)');
   });
 });
 
@@ -216,6 +251,24 @@ describe('fetchTrends', () => {
 
     expect(await fetchTrends()).toEqual(weeks);
     expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends$/));
+  });
+
+  it('US-CT-34 AC2: asks for every SKU in one page, more than the default 25, so the SKU select misses none', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchStock();
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/stock\?page_size=100$/));
+  });
+
+  it('US-CT-34 AC2: asks for the stock level of the chosen SKU', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [] })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchTrends('MUG-WHT-330ML-001');
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends\?sku=MUG-WHT-330ML-001$/));
   });
 
   it('throws when the API answers with an error', async () => {

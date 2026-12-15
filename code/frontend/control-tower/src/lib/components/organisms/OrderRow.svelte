@@ -17,10 +17,13 @@
   const delay = $derived(order.open_exceptions.findLast((exception) => exception.revised_delivery_date));
   // An order that waits for stock can't make the standard delivery time of 6 days (US-CT-19).
   // Once its stock is reserved it no longer waits, even while the issue is still open
-  const outOfStock = $derived(
-    order.current_status === 'ORDER_RECEIVED' &&
-      order.open_exceptions.some((exception) => exception.exception_type === 'OUT_OF_STOCK')
+  const shortages = $derived(
+    order.current_status === 'ORDER_RECEIVED'
+      ? order.open_exceptions.filter((exception) => exception.exception_type === 'OUT_OF_STOCK')
+      : []
   );
+  // The reason names every SKU that is short, each once: the Warehouse can report the same SKU again (US-CT-19 AC2)
+  const shortSkus = $derived([...new Set(shortages.flatMap((exception) => (exception.sku ? [exception.sku] : [])))]);
 </script>
 
 <tr>
@@ -53,8 +56,10 @@
       <!-- whitespace-normal: a long reason wraps instead of widening the date column -->
       <div class="text-sm whitespace-normal text-magenta">{EXCEPTION_LABELS[delay.exception_type]}</div>
     {/if}
-    {#if outOfStock}
+    {#if shortages.length > 0}
       <div class="mt-1"><Badge label="Not within 6 days" icon="schedule" tone="warning" /></div>
+      <!-- The reason under the badge; without a known SKU it still says why -->
+      <div class="text-sm whitespace-normal">Out of stock{shortSkus.length > 0 ? `: ${shortSkus.join(', ')}` : ''}</div>
     {/if}
   </td>
   <td class="border-b border-gray-300 px-2 py-3 whitespace-nowrap">{formatDateTime(order.last_updated_at)}</td>
