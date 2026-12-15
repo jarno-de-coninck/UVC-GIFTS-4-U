@@ -39,7 +39,8 @@ function revisedDeliveryDate(event: EventEnvelope, revisedDate?: string): Date |
 /**
  * Saves the exception of a problem event on its order, open until someone resolves it.
  * The order status does not change (products/api-message-design.md).
- * A delay also saves its revised delivery date to the customer, see {@link revisedDeliveryDate}.
+ * A delay also saves its revised delivery date to the customer, see {@link revisedDeliveryDate},
+ * and an out-of-stock issue the SKU that is short (US-CT-19 AC2).
  * An issue on a B2B order is also emailed, see {@link queueB2bAlert} (US-CT-26).
  * An event about an order the Control Tower doesn't know only logs a warning, see {@link findKnownOrder}.
  *
@@ -47,7 +48,7 @@ function revisedDeliveryDate(event: EventEnvelope, revisedDate?: string): Date |
  * @throws {ZodError} When the data has no valid ExceptionInfo. Nothing is saved then.
  */
 export async function handleException(event: EventEnvelope): Promise<void> {
-  const { exception } = exceptionEventSchema.parse(event.data);
+  const { exception, sku } = exceptionEventSchema.parse(event.data);
   const order = await findKnownOrder(event);
   if (!order) return;
   await prisma.orderException.create({
@@ -56,6 +57,7 @@ export async function handleException(event: EventEnvelope): Promise<void> {
       exceptionType: exception.exception_type,
       reason: exception.reason,
       revisedDeliveryDate: revisedDeliveryDate(event, exception.revised_date),
+      sku,
       createdAt: new Date(event.occurred_at),
       order: { connect: { orderId: event.correlation_id } },
     },
