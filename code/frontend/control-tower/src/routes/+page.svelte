@@ -1,9 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
-  import { goto } from '$app/navigation';
-  import { resolve } from '$app/paths';
-  // As route, because page is the page of orders shown
-  import { page as route } from '$app/state';
+  import { onMount } from 'svelte';
   import OrdersTable from '#lib/components/organisms/OrdersTable.svelte';
   import StockCard from '#lib/components/organisms/StockCard.svelte';
   import RestockCard from '#lib/components/organisms/RestockCard.svelte';
@@ -46,11 +42,22 @@
   }
 
   /**
-   * The page in the URL, so Back from an order returns to the same page; 1 when there is none or it is no page number.
+   * Where the browser keeps the page shown, so coming back from an order, by Back or by a link, shows the same page.
+   * sessionStorage: only for this tab, so a new tab starts on the first page.
+   */
+  const PAGE_KEY = 'control-tower.page';
+
+  /**
+   * The saved page, or 1 when nothing or no page number is saved.
    * A page past the last one is fine: the first load moves to the last page.
    */
-  function pageFromUrl(): number {
-    return Math.max(1, Math.floor(Number(route.url.searchParams.get('page'))) || 1);
+  function savedPage(): number {
+    try {
+      return Math.max(1, Math.floor(Number(sessionStorage.getItem(PAGE_KEY))) || 1);
+    } catch {
+      // The browser blocks storage: start on the first page instead of breaking the page
+      return 1;
+    }
   }
 
   let orders: TrackedOrder[] = $state([]);
@@ -59,7 +66,7 @@
   /** The status filter: only the orders with this status, or '' for all open orders. */
   let status: OrderStatus | '' = $state(savedStatus());
   /** The page of orders shown, counted from 1 (US-CT-01 AC1). */
-  let page = $state(pageFromUrl());
+  let page = $state(savedPage());
   let pageSize: PageSize = $state(savedPageSize());
   /** How many open orders there are on all pages together. */
   let total = $state(0);
@@ -125,12 +132,13 @@
     reloadFromFirstPage();
   }
 
-  // Keeps the page shown in the URL. replace: paging adds no history entries, so Back still leaves the overview.
-  // An effect, so it stops when the overview is left: a load that finishes later can't change the URL of another page
+  // Saves every page shown, in one place. An effect, so it stops when the overview is left
   $effect(() => {
-    const shown = page;
-    // untrack: goto reads the router's state, which must not rerun this effect
-    untrack(() => goto(resolve(shown > 1 ? `/?page=${shown}` : '/'), { shallow: true, replace: true }));
+    try {
+      sessionStorage.setItem(PAGE_KEY, String(page));
+    } catch {
+      // The browser blocks storage: paging still works, it just starts on the first page again
+    }
   });
 
   onMount(() => {
