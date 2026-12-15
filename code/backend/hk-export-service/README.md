@@ -68,7 +68,7 @@ src/
 │   └── OutboxRelay.ts      # Background job that publishes unpublished outbox events in batches, every half second by default
 ├── restock/
 │   ├── deliveryDate.ts     # Expected delivery date (order date + 14 days) and the revised date after a delay
-│   ├── delayRestockOrder.ts    # Saves a dispatch delay, moves the expected delivery date and writes restock.delayed to the outbox
+│   ├── delayRestockOrder.ts    # Saves a dispatch delay, moves the expected delivery date and writes restock.delayed to the outbox; refuses a dispatched order
 │   ├── dispatchRestockOrder.ts # Dispatches (part of) an order and writes restock.dispatched and transport.requested to the outbox
 │   ├── restockOrderResource.ts # Turns a database row into the SupplierRestockOrder of the API
 │   ├── skuDimensions.ts    # Weight and volume of one item per SKU, and the parcel for a quantity
@@ -101,11 +101,11 @@ tests/
 │   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down, confirms 1 and 50 orders within 5 seconds, publishes a delay within 2 seconds
 ├── restock/
 │   ├── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year, and + delay days
-│   ├── delayRestockOrder.test.ts   # Saved exception, moved date, one valid restock.delayed in the outbox, a second delay, unknown order, live update
+│   ├── delayRestockOrder.test.ts   # Saved exception, moved date, one valid restock.delayed in the outbox, a second delay, unknown order, live update, dispatched order refused, partly dispatched order delayed
 │   ├── dispatchRestockOrder.test.ts  # DISPATCHED with quantity and time, one valid restock.dispatched and transport.requested in the outbox, parcel from the dispatched quantity, partial delivery and its rest, unknown SKU or order, already dispatched order and more than is open refused, live update only after a dispatch
 │   └── skuDimensions.test.ts   # All 24 SKUs, parcel = unit × quantity rounded to grams, unknown SKU
 └── routes/
-    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404, stream answers as an event stream, dispatch 200 with both messages in the outbox, partial 200, 400 for invalid quantities, 404, 409 and 422, delay 202 with restock.delayed in the outbox and 404
+    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404, stream answers as an event stream, dispatch 200 with both messages in the outbox, partial 200, 400 for invalid quantities, 404, 409 and 422, delay 202 with restock.delayed in the outbox, 400 for every invalid field, 404 and 409
 
 data/                       # Local SQLite databases (git-ignored)
 entrypoint.sh               # Docker start: runs the migrations, then the server
@@ -294,7 +294,7 @@ After changing `prisma/schema.prisma`, create a new migration with `npm run pris
 | `GET` | `/restock-orders/stream` | Server-Sent Events: `data: restock-orders-changed` every time a restock order was saved, dispatched or delayed. See [Live updates](#live-updates) |
 | `GET` | `/restock-orders/:restockOrderId` | One restock order with its `exceptions`. `404` `NOT_FOUND` for an unknown id |
 | `POST` | `/restock-orders/:restockOrderId/dispatch` | Body `{ "quantity_dispatched": 50 }`. Adds `quantity_dispatched` to the order and sets `dispatched_at`; the order becomes `PARTIALLY_DISPATCHED` while part of it is still open and `DISPATCHED` when all is sent. Writes a `restock.dispatched` and a `transport.requested` to the outbox and returns the order. `400` `VALIDATION_FAILED` for a missing or invalid quantity, `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for an order that is already fully dispatched, `422` `BUSINESS_RULE_VIOLATED` for more than is still open |
-| `POST` | `/restock-orders/:restockOrderId/scenarios/delay` | Body `{ "reason": "Container ship delayed", "problem_dimension": "TIME", "delay_days": 5 }`. Saves a `DISPATCH_DELAY` exception, moves `expected_delivery_date` by `delay_days`, writes a `restock.delayed` to the outbox and returns `202` with the order. `404` `NOT_FOUND` for an unknown id |
+| `POST` | `/restock-orders/:restockOrderId/scenarios/delay` | Body `{ "reason": "Container ship delayed", "problem_dimension": "TIME", "delay_days": 5 }`. Saves a `DISPATCH_DELAY` exception, moves `expected_delivery_date` by `delay_days`, writes a `restock.delayed` to the outbox and returns `202` with the order. `400` `VALIDATION_FAILED` for a missing or invalid field (`delay_days` below 1 included), `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for an order that is already fully dispatched |
 
 The endpoints follow the HK Export section of [products/api-specification.md](../../../products/api-specification.md#hk-export). Each order is a `SupplierRestockOrder`: the `supplier_restock_order` columns in `snake_case` plus `exceptions` with its `dispatch_exception` rows. Dates are ISO 8601 in UTC, and `dispatched_at` is `null` until the order is dispatched:
 
@@ -394,7 +394,25 @@ curl -X POST -H "Content-Type: application/json" \
 
 To see the `restock.delayed` event, catch it in a queue as in [Publishing events](#publishing-events-outbox), with routing key `restock.delayed`.
 
-For now the body is not checked: a missing `reason`, an unknown `problem_dimension`, a `delay_days` lower than 1 and an order that is already dispatched are not refused yet. That follows in CODE-HK-24.
+#### Refused delays
+
+A delay can only move the delivery date later (US-HK-07 AC3). These requests are refused and change nothing: no exception, no new date, nothing in the outbox and no live update.
+
+| Request | Answer |
+| --- | --- |
+| `delay_days` missing, 0, negative (an earlier date), not a whole number or text | `400` `VALIDATION_FAILED` with the zod message; for a number below 1 it says "a delay can only move the delivery date later" |
+| `reason` missing or empty | `400` `VALIDATION_FAILED` |
+| `problem_dimension` missing or not `QUANTITY`, `QUALITY` or `TIME` | `400` `VALIDATION_FAILED` |
+| An order that is already fully `DISPATCHED` | `409` `CONFLICT`: it has left HK, so it can't be delayed any more |
+
+The body is checked in the route before the database is read. A `PARTIALLY_DISPATCHED` order can still be delayed, because the rest has not left yet.
+
+```bash
+# 400: a negative delay_days would make the date earlier
+curl -X POST -H "Content-Type: application/json" \
+  -d '{"reason":"Container ship delayed","problem_dimension":"TIME","delay_days":-3}' \
+  http://127.0.0.1:3000/api/hk-export/restock-orders/aaaaaaaa-1111-4111-8111-111111111111/scenarios/delay
+```
 
 ### Live updates
 
