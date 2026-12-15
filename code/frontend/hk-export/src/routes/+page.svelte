@@ -24,6 +24,8 @@
       if (thisLoad !== latestLoad) return;
       orders = loaded;
       failed = false;
+      // The table now shows the latest state, so an old refusal would only confuse
+      dispatchError = null;
     } catch {
       // A failed reload keeps the last list; the error only shows when there is nothing to show
       if (thisLoad === latestLoad && orders === null) failed = true;
