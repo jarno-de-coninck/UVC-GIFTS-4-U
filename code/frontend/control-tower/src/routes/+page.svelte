@@ -113,9 +113,8 @@
 
   onMount(() => {
     load();
-    // The API sends a message after every event, restock events too, so the overview reloads everything without a page reload.
-    // A wrapper, so the message is not taken as a page number
-    return subscribeToOrders(() => load());
+    // The API sends a message after every event, restock events too, so the overview reloads everything without a page reload
+    return subscribeToOrders(load);
   });
 </script>
 

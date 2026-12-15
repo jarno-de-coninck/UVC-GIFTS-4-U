@@ -65,7 +65,8 @@ export function subscribeToOrders(onChange: () => void): () => void {
   let missedChanges = false;
   const connect = () => {
     stream = new EventSource(`${API_URL}/orders/stream`);
-    stream.onmessage = onChange;
+    // Without the message: callers only need to know that something changed, and a page would take it as an argument
+    stream.onmessage = () => onChange();
     stream.onopen = () => {
       if (missedChanges) onChange();
       missedChanges = false;

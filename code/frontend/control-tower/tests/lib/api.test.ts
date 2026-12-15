@@ -32,7 +32,7 @@ class FakeEventSource {
     return FakeEventSource.opened.at(-1)!;
   }
   readyState = FakeEventSource.CONNECTING;
-  onmessage: (() => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
   close = vi.fn();
@@ -61,11 +61,21 @@ describe('subscribeToOrders', () => {
     const onChange = vi.fn();
     subscribeToOrders(onChange);
 
-    FakeEventSource.last.onmessage?.();
-    FakeEventSource.last.onmessage?.();
+    FakeEventSource.last.onmessage?.(new MessageEvent('message'));
+    FakeEventSource.last.onmessage?.(new MessageEvent('message'));
 
     expect(onChange).toHaveBeenCalledTimes(2);
     expect(FakeEventSource.last.url).toMatch(/\/orders\/stream$/);
+  });
+
+  it('calls back without the message, so it is never taken as an argument, e.g. as a page number', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const onChange = vi.fn();
+    subscribeToOrders(onChange);
+
+    FakeEventSource.last.onmessage?.(new MessageEvent('message', { data: '{"order_id":"abc"}' }));
+
+    expect(onChange).toHaveBeenCalledWith();
   });
 
   it('does not call back when the connection opens the first time, because the page loads by itself', () => {
