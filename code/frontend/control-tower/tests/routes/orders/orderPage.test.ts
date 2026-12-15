@@ -9,7 +9,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Page from '../../../src/routes/orders/[orderId]/+page.svelte';
 import { fetchOrder, fetchOrderEvents, setPriority } from '../../../src/lib/api.js';
-import { order, orderEvent } from '../../helpers/testData.js';
+import { order, orderEvent, orderReturn } from '../../helpers/testData.js';
 import type { OrderEvent, TrackedOrder } from '../../../src/lib/types.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
@@ -100,6 +100,25 @@ describe('order detail page', () => {
     unmount();
 
     expect(live.close).toHaveBeenCalled();
+  });
+
+  it('US-CT-12 AC2: shows the reason and agreed outcome of the return of the order', async () => {
+    vi.mocked(fetchOrder).mockResolvedValue(order({ latest_return: orderReturn({ reason: 'WRONG_PRODUCT', outcome: 'REFUND' }) }));
+
+    render(Page, { props: { data: { orderId: '1' } } });
+
+    expect(await screen.findByRole('heading', { name: 'Return' })).toBeInTheDocument();
+    expect(screen.getByText('Wrong product')).toBeInTheDocument();
+    expect(screen.getByText('Refund agreed')).toBeInTheDocument();
+  });
+
+  it('US-CT-12 AC4: shows no return card for an order without a return', async () => {
+    vi.mocked(fetchOrder).mockResolvedValue(order({ order_number: 'G4U-1', latest_return: null }));
+
+    render(Page, { props: { data: { orderId: '1' } } });
+    await screen.findByRole('heading', { name: 'G4U-1' });
+
+    expect(screen.queryByRole('heading', { name: 'Return' })).not.toBeInTheDocument();
   });
 
   it('US-CT-21 AC7: shows "Order not found" for an unknown order', async () => {

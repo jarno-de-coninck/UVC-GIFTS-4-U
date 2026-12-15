@@ -1,7 +1,7 @@
 import type { OrderStatus } from './status.js';
 import type { Partner } from './partners.js';
 import type { ExceptionType } from './exceptions.js';
-import type { ReturnStep } from './returns.js';
+import type { ReturnOutcome, ReturnReason, ReturnStep } from './returns.js';
 
 /** The OrderException resource of the Control Tower API: a problem a partner reported on an order. */
 export type OrderException = {
@@ -16,6 +16,10 @@ export type OrderReturn = {
   return_id: string;
   /** How far the return is */
   step: ReturnStep;
+  /** Why the customer returns it */
+  reason: ReturnReason;
+  /** What the webshop agreed with the customer; null until it is agreed */
+  outcome: ReturnOutcome | null;
 };
 
 /** One item of a TrackedOrder. */
