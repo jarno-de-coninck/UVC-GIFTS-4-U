@@ -6,6 +6,8 @@ The "Restock orders" page loads the restock orders from `GET /restock-orders` an
 
 The table updates itself (US-HK-06 AC2): the page listens to `GET /restock-orders/stream` and reloads the list every time a restock order was saved, dispatched or delayed, like the Control Tower overview. When several reloads overlap, only the newest one is shown. When a reload fails, the table keeps the last list. The stream is closed when the page is left, and the browser reconnects by itself when the connection drops.
 
+Every `CONFIRMED` or `PARTIALLY_DISPATCHED` order has a Dispatch button (US-HK-06 AC3). A click sends everything that is still open (ordered minus dispatched) with `POST /restock-orders/{restock_order_id}/dispatch`, and the row shows the new status as soon as the API answers. While the request runs, every Dispatch button is disabled, so the same order can't be sent twice. When HK refuses, for example because the order was already fully dispatched (409) or more is sent than is open (422), HK's own message is shown above the table: it is written for people. Any other error, such as the gateway answering `502` while HK is down, shows a plain message instead of the technical one. A `DISPATCHED` order has no button.
+
 ## Quick Start
 
 Needs Node.js 24.15 or newer (required by `jsdom`; `.npmrc` sets `engine-strict`, so `npm install` refuses older versions).
@@ -42,7 +44,7 @@ docker compose up --build -d --no-deps api-gateway-service
 npm run dev
 ```
 
-Publish a `restock.ordered` as described in the `hk-export-service` README ("Receiving restock orders") and it appears in the table without reloading the page.
+Publish a `restock.ordered` as described in the `hk-export-service` README ("Receiving restock orders") and it appears in the table without reloading the page. Click Dispatch to send it: the status changes to Dispatched and the button disappears.
 
 ## Structure (Atomic Design)
 
@@ -51,14 +53,15 @@ src/
 ├── app.html                # HTML shell with the fonts
 ├── app.css                 # Tailwind import, the prototype colours and fonts (@theme) and base styles
 ├── lib/
-│   ├── api/hkApi.ts        # getHkApiBase(), fetchRestockOrders() and subscribeToRestockOrders(): calls to the HK Export API
+│   ├── api/hkApi.ts        # getHkApiBase(), fetchRestockOrders(), dispatchRestockOrder() and subscribeToRestockOrders(): calls to the HK Export API
 │   ├── assets/favicon.svg
 │   ├── components/
 │   │   ├── atoms/StatusBadge.svelte      # A restock order status as a readable label
 │   │   ├── molecules/PageHeader.svelte   # Page title with an optional subtitle
 │   │   └── organisms/
 │   │       ├── AppHeader.svelte          # GIFTS-4-U HK EXPORT logo and the navigation
-│   │       └── RestockOrderTable.svelte  # The restock orders table
+│   │       └── RestockOrderTable.svelte  # The restock orders table with a Dispatch button per open order
+│   ├── errors.ts           # RefusedError: HK refused a request (409 or 422), with a message for people
 │   ├── format.ts           # Date formatting with a fixed time zone
 │   ├── status.ts           # Readable label per restock order status
 │   ├── types.ts            # The RestockOrder type of the API
@@ -66,16 +69,16 @@ src/
 └── routes/
     ├── +layout.svelte      # AppHeader around every page
     ├── +layout.ts          # Browser only, no server-side rendering
-    └── +page.svelte        # The Restock orders page: table, empty state or error message, reloaded on every live update
+    └── +page.svelte        # The Restock orders page: table, empty state or error message, reloaded on every live update, dispatches an order
 tests/
 ├── helpers/testData.ts     # A RestockOrder as the API returns it
 ├── components/
 │   ├── atoms/StatusBadge.test.ts             # The label of every status
 │   └── organisms/
 │       ├── AppHeader.test.ts                 # Brand and the current page in the navigation
-│       └── RestockOrderTable.test.ts         # Columns, the values of an order, one row per order
-├── lib/hkApi.test.ts       # Base URL, GET /restock-orders, an error status and the live stream
-└── routes/page.test.ts     # Heading, the table, the empty state, the error message and live updates
+│       └── RestockOrderTable.test.ts         # Columns, the values of an order, one row per order, the Dispatch button per status
+├── lib/hkApi.test.ts       # Base URL, GET /restock-orders, an error status, the dispatch request and its refusals, and the live stream
+└── routes/page.test.ts     # Heading, the table, the empty state, the error message, live updates and dispatching
 ```
 
 Style components with Tailwind classes, not `<style>` blocks. The prototype colours and fonts from `@theme` in `app.css` are available as classes such as `bg-page`, `text-ink`, `text-muted`, `bg-yellow` and `font-display`.
