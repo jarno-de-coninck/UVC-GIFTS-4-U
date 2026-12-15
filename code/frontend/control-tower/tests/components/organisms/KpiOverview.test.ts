@@ -36,10 +36,10 @@ describe('KpiOverview', () => {
   });
 
   it('US-CT-35 AC3: shows the average lead time in days, with its status', () => {
-    render(KpiOverview, { props: { kpis: [{ name: 'AVERAGE_LEAD_TIME_DAYS', value: 6.5, status: 'WARNING' }] } });
+    render(KpiOverview, { props: { kpis: [{ name: 'AVERAGE_LEAD_TIME_DAYS', value: 5.5, status: 'WARNING' }] } });
 
     const card = screen.getByRole('region', { name: 'Average lead time' });
-    expect(within(card).getByText('6.5 days')).toBeInTheDocument();
+    expect(within(card).getByText('5.5 days')).toBeInTheDocument();
     expect(card).toHaveTextContent('Off target');
   });
 

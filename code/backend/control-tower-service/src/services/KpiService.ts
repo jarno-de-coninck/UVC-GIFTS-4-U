@@ -21,8 +21,8 @@ const ON_TIME_THRESHOLDS: Thresholds = { ok: 95, warning: 85 };
 /** Open exceptions are green up to 4 and orange up to 9, red from 10. A team choice: the client set no limit. */
 const OPEN_EXCEPTIONS_THRESHOLDS: Thresholds = { ok: 4, warning: 9 };
 
-/** The lead time is green up to the promised 6 days, orange up to 7.2: 120% of that is the client's limit (Fiona). */
-const LEAD_TIME_THRESHOLDS: Thresholds = { ok: 6, warning: 7.2 };
+/** The lead time is green up to the promised 5 days, orange up to 6: 120% of that is the client's limit (Fiona, CT-FR028). */
+const LEAD_TIME_THRESHOLDS: Thresholds = { ok: 5, warning: 6 };
 
 /** Rounds to one decimal, e.g. 66.666… to 66.7. */
 const oneDecimal = (value: number) => Math.round(value * 10) / 10;

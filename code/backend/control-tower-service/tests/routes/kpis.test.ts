@@ -216,11 +216,11 @@ describe('GET /kpis', () => {
   });
 
   it('AC3: shows the average days from receiving the order to delivering it', async () => {
-    // 5 and 9 days after 26 November, 14:03
-    await deliverNewOrder('2026-12-01T14:03:00Z');
-    await deliverNewOrder('2026-12-05T14:03:00Z');
+    // 4 and 7 days after 26 November, 14:03
+    await deliverNewOrder('2026-11-30T14:03:00Z');
+    await deliverNewOrder('2026-12-03T14:03:00Z');
 
-    expect(await leadTimeKpi()).toEqual({ name: 'AVERAGE_LEAD_TIME_DAYS', value: 7, status: 'WARNING' });
+    expect(await leadTimeKpi()).toEqual({ name: 'AVERAGE_LEAD_TIME_DAYS', value: 5.5, status: 'WARNING' });
   });
 
   it('AC3: rounds the average to one decimal', async () => {
@@ -246,10 +246,10 @@ describe('GET /kpis', () => {
   });
 
   it.each([
-    ['2026-12-02T14:03:00Z', 6, 'OK'],
-    ['2026-12-03T18:51:00Z', 7.2, 'WARNING'],
-    ['2026-12-03T21:15:00Z', 7.3, 'CRITICAL'],
-  ])('AC3: delivered at %s is %s days, status %s (green up to the promised 6 days, orange up to 120%%)', async (at, days, status) => {
+    ['2026-12-01T14:03:00Z', 5, 'OK'],
+    ['2026-12-02T14:03:00Z', 6, 'WARNING'],
+    ['2026-12-02T16:27:00Z', 6.1, 'CRITICAL'],
+  ])('AC3: delivered at %s is %s days, status %s (green up to the promised 5 days, orange up to 120%%)', async (at, days, status) => {
     await deliverNewOrder(at);
 
     expect(await leadTimeKpi()).toEqual({ name: 'AVERAGE_LEAD_TIME_DAYS', value: days, status });
