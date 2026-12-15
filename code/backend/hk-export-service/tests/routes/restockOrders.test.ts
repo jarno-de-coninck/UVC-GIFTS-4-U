@@ -1,5 +1,5 @@
 /**
- * Supertest tests for the restock order endpoints (US-HK-06 AC1 and AC2, backend part, US-HK-04 AC1 and AC3, US-HK-05 AC1 and AC4, and US-HK-07 AC1 and AC2).
+ * Supertest tests for the restock order endpoints (US-HK-06 AC1 and AC2, backend part, US-HK-04 AC1 and AC3, US-HK-05 AC1 and AC4, and US-HK-07 AC1, AC2 and AC3).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API returns from the HK database.
@@ -309,5 +309,58 @@ describe('POST /restock-orders/:restockOrderId/scenarios/delay', () => {
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Restock order ${UNKNOWN_ID} does not exist` } });
     expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  describe('a refused delay changes nothing (US-HK-07 AC3)', () => {
+    /** Checks that the order still has its first expected date, no exceptions, and that nothing went to the outbox. */
+    const expectNothingChanged = async () => {
+      const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: OLDER_ID } });
+      expect(order.expectedDeliveryDate).toEqual(new Date('2026-12-16T10:00:00Z'));
+      expect(await prisma.dispatchException.count()).toBe(0);
+      expect(await prisma.outboxEvent.count()).toBe(0);
+    };
+
+    const withoutField = (field: keyof typeof delay) => Object.fromEntries(Object.entries(delay).filter(([key]) => key !== field));
+
+    it.each([
+      ['delay_days is missing', 'delay_days', withoutField('delay_days')],
+      ['delay_days is 0', 'delay_days', { ...delay, delay_days: 0 }],
+      ['delay_days is negative (an earlier date)', 'delay_days', { ...delay, delay_days: -3 }],
+      ['delay_days is not a whole number', 'delay_days', { ...delay, delay_days: 2.5 }],
+      ['delay_days is text', 'delay_days', { ...delay, delay_days: '5' }],
+      ['reason is missing', 'reason', withoutField('reason')],
+      ['reason is empty', 'reason', { ...delay, reason: '   ' }],
+      ['problem_dimension is unknown', 'problem_dimension', { ...delay, problem_dimension: 'WEATHER' }],
+    ])('returns 400 VALIDATION_FAILED when %s', async (_case, field, body) => {
+      await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+      const res = await request(app).post(`/restock-orders/${OLDER_ID}/scenarios/delay`).send(body);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_FAILED');
+      expect(res.body.error.message).toContain(field);
+      await expectNothingChanged();
+    });
+
+    it('explains that a delay can only move the delivery date later', async () => {
+      await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+
+      const res = await request(app).post(`/restock-orders/${OLDER_ID}/scenarios/delay`).send({ ...delay, delay_days: -3 });
+
+      expect(res.body.error.message).toContain('a delay can only move the delivery date later');
+    });
+
+    it('returns 409 CONFLICT for an order that is already fully dispatched', async () => {
+      await addOrder(OLDER_ID, '2026-12-02T10:00:00Z');
+      await prisma.supplierRestockOrder.update({ where: { restockOrderId: OLDER_ID }, data: { status: 'DISPATCHED', quantityDispatched: 50 } });
+
+      const res = await request(app).post(`/restock-orders/${OLDER_ID}/scenarios/delay`).send(delay);
+
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({
+        error: { code: 'CONFLICT', message: `Restock order ${OLDER_ID} is already fully dispatched and cannot be delayed` },
+      });
+      await expectNothingChanged();
+    });
   });
 });
