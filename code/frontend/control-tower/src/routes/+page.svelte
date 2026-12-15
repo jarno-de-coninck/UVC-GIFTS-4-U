@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import OrdersTable from '#lib/components/organisms/OrdersTable.svelte';
   import StockCard from '#lib/components/organisms/StockCard.svelte';
   import RestockCard from '#lib/components/organisms/RestockCard.svelte';
@@ -100,6 +100,21 @@
     total = ordersResult.value.total;
   }
 
+  /** The bar with Previous and Next, to keep it in place on screen. */
+  let pagingBar: HTMLElement;
+
+  /**
+   * Shows another page and keeps Previous and Next under the mouse, also when the new page is longer or shorter,
+   * so the employee can click again without scrolling.
+   */
+  async function showPage(nextPage: number) {
+    const before = pagingBar.getBoundingClientRect().top;
+    await load(nextPage);
+    // Waits until the new rows are on screen, so the bar is measured where it ended up
+    await tick();
+    window.scrollBy(0, pagingBar.getBoundingClientRect().top - before);
+  }
+
   /** Empties the list before a load from page 1, because the old orders don't match the new filter or page size. */
   function reloadFromFirstPage() {
     // A failed load must not leave them on screen either
@@ -158,7 +173,9 @@
     <StatusFilter bind:value={() => status, selectStatus} />
     <!-- With a filter, the message says why the list is empty (US-CT-13 AC3) -->
     <OrdersTable {orders} emptyMessage={status ? 'No open orders with this status' : undefined} />
-    <Pagination {page} {pageSize} {total} onpagechange={load} onpagesizechange={selectPageSize} />
+    <div bind:this={pagingBar}>
+      <Pagination {page} {pageSize} {total} onpagechange={showPage} onpagesizechange={selectPageSize} />
+    </div>
   </div>
   <!-- The restock orders under the stock, as in the prototype -->
   <aside class="flex flex-col gap-6">
