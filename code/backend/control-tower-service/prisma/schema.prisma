@@ -149,6 +149,8 @@ model OrderException {
   reason              String
   /// For a delay: the new expected delivery date
   revisedDeliveryDate DateTime?      @map("revised_delivery_date")
+  /// For OUT_OF_STOCK: the SKU that is short (US-CT-19 AC2)
+  sku                 String?
   createdAt           DateTime       @map("created_at")
   /// Empty while the exception is not resolved
   resolvedAt          DateTime?      @map("resolved_at")

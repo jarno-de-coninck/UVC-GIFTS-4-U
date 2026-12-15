@@ -161,6 +161,35 @@ describe('OrdersTable', () => {
     expect(screen.queryByText('Not within 6 days')).not.toBeInTheDocument();
   });
 
+  it('US-CT-19 AC2: shows the reason "Out of stock: <SKU>" under the badge', () => {
+    const outOfStock = orderException({ exception_type: 'OUT_OF_STOCK', sku: 'TSH-WHT-M-001' });
+
+    render(OrdersTable, { props: { orders: [order({ current_status: 'ORDER_RECEIVED', open_exceptions: [outOfStock] })] } });
+
+    expect(screen.getByText('Out of stock: TSH-WHT-M-001')).toBeInTheDocument();
+  });
+
+  it('US-CT-19 AC2: names every SKU that is short, each once', () => {
+    const shortages = [
+      orderException({ exception_id: '1', exception_type: 'OUT_OF_STOCK', sku: 'TSH-WHT-M-001' }),
+      orderException({ exception_id: '2', exception_type: 'OUT_OF_STOCK', sku: 'MUG-WHT-330ML-001' }),
+      // The Warehouse reported the first SKU again
+      orderException({ exception_id: '3', exception_type: 'OUT_OF_STOCK', sku: 'TSH-WHT-M-001' })
+    ];
+
+    render(OrdersTable, { props: { orders: [order({ current_status: 'ORDER_RECEIVED', open_exceptions: shortages })] } });
+
+    expect(screen.getByText('Out of stock: TSH-WHT-M-001, MUG-WHT-330ML-001')).toBeInTheDocument();
+  });
+
+  it('US-CT-19 AC2: shows no reason once the stock is reserved', () => {
+    const outOfStock = orderException({ exception_type: 'OUT_OF_STOCK', sku: 'TSH-WHT-M-001' });
+
+    render(OrdersTable, { props: { orders: [order({ current_status: 'STOCK_RESERVED', open_exceptions: [outOfStock] })] } });
+
+    expect(screen.queryByText(/Out of stock: /)).not.toBeInTheDocument();
+  });
+
   it('US-CT-19 AC4: does not flag an order whose products are in stock, also when it has another issue', () => {
     // Still waiting for their stock, so only the type of the issue can decide
     const waiting = { current_status: 'ORDER_RECEIVED' } as const;

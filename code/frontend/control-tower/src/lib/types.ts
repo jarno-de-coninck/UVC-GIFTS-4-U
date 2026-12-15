@@ -9,6 +9,8 @@ export type OrderException = {
   exception_type: ExceptionType;
   /** ISO 8601 timestamp of the new expected delivery date of a delay; null for other exceptions */
   revised_delivery_date: string | null;
+  /** The SKU that is short, for an OUT_OF_STOCK issue; null for other exceptions */
+  sku: string | null;
   /** ISO 8601 timestamp of when the partner reported it */
   created_at: string;
 };

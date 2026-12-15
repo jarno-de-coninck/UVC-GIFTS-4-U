@@ -48,6 +48,7 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
     exception_id: exception.exceptionId,
     exception_type: exception.exceptionType,
     revised_delivery_date: exception.revisedDeliveryDate?.toISOString() ?? null,
+    sku: exception.sku,
     created_at: exception.createdAt.toISOString(),
   })),
   latest_return: toOrderReturn(order.returns[0]),
