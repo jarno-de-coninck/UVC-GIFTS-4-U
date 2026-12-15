@@ -413,7 +413,7 @@ Calculated from `ORDER_EVENT` and `ORDER_EXCEPTION` when requested. "Delivered" 
 | `name` | `value` | `OK` | `WARNING` | `CRITICAL` |
 |---|---|---|---|---|
 | `ON_TIME_PERCENTAGE` | Percentage of the delivered orders delivered on or before their `promised_delivery_date`, one decimal | 95 or more | 85 up to 95 | Below 85 |
-| `OPEN_EXCEPTIONS` | Number of exceptions that are not resolved, now, whatever the period | 0 to 4 | 5 to 9 | 10 or more |
+| `OPEN_EXCEPTIONS` | Number of exceptions that are not resolved on the open orders of the overview, now, whatever the period | 0 to 4 | 5 to 9 | 10 or more |
 | `AVERAGE_LEAD_TIME_DAYS` | Average days from `order.received` to delivered, of the delivered orders, one decimal | 6 or less | Up to 7.2 | More than 7.2 |
 
 ### Request bodies

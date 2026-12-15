@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
 import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
-import { envelope, orderReceived } from '../helpers/events.js';
+import { envelope, exceptionInfo, orderReceived } from '../helpers/events.js';
 
 createTestDatabase('test-kpis-api');
 
@@ -66,6 +66,16 @@ const onTimeKpi = async (from = '2026-11-30', to = '2026-12-13') => {
   return res.body.data.find((kpi: { name: string }) => kpi.name === 'ON_TIME_PERCENTAGE');
 };
 
+/** Sends a DHL shipment.failed about the order: one new issue on it. */
+const reportIssue = (orderId: string) =>
+  handleEvent(envelope('shipment.failed', { order_id: orderId, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL', orderId));
+
+/** The open exceptions KPI, of the default period unless a query is given. */
+const openExceptionsKpi = async (query = '') => {
+  const res = await request(app).get(`/kpis${query}`);
+  return res.body.data.find((kpi: { name: string }) => kpi.name === 'OPEN_EXCEPTIONS');
+};
+
 beforeEach(async () => {
   await clearOrders(prisma);
 });
@@ -74,7 +84,7 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-/** Tests for US-CT-35 AC1: the percentage of orders delivered on time. */
+/** Tests for US-CT-35 AC1, the percentage of orders delivered on time, and AC2, the number of open issues. */
 describe('GET /kpis', () => {
   it('AC1: shows the percentage of delivered orders that arrived on or before their promised delivery date', async () => {
     await deliverNewOrder(ON_TIME);
@@ -85,7 +95,7 @@ describe('GET /kpis', () => {
     const res = await request(app).get('/kpis?from=2026-11-30&to=2026-12-13');
 
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual([{ name: 'ON_TIME_PERCENTAGE', value: 66.7, status: 'CRITICAL' }]);
+    expect(res.body.data).toContainEqual({ name: 'ON_TIME_PERCENTAGE', value: 66.7, status: 'CRITICAL' });
   });
 
   it('AC1: shows no value and no status when no order was delivered in the period', async () => {
@@ -140,6 +150,63 @@ describe('GET /kpis', () => {
     for (let order = 0; order < 20; order++) await deliverNewOrder(order < onTime ? ON_TIME : LATE);
 
     expect(await onTimeKpi()).toEqual({ name: 'ON_TIME_PERCENTAGE', value: percentage, status });
+  });
+
+  it('AC2: shows the number of issues that are not resolved', async () => {
+    const orderId = await receiveOrder();
+    await reportIssue(orderId);
+    await reportIssue(orderId);
+    await reportIssue(await receiveOrder());
+
+    expect(await openExceptionsKpi()).toEqual({ name: 'OPEN_EXCEPTIONS', value: 3, status: 'OK' });
+  });
+
+  it('AC2: shows 0 without issues', async () => {
+    await receiveOrder();
+
+    expect(await openExceptionsKpi()).toEqual({ name: 'OPEN_EXCEPTIONS', value: 0, status: 'OK' });
+  });
+
+  it('AC2: does not count resolved issues', async () => {
+    await reportIssue(await receiveOrder());
+    await prisma.orderException.updateMany({ data: { followUpStatus: 'RESOLVED' } });
+
+    expect((await openExceptionsKpi()).value).toBe(0);
+  });
+
+  it('AC2: does not count the issues of a delivered order, as the overview does not show it', async () => {
+    const orderId = await receiveOrder();
+    await reportIssue(orderId);
+    await deliver(orderId, ON_TIME);
+
+    expect((await openExceptionsKpi()).value).toBe(0);
+  });
+
+  it('AC2: counts the issues of a delivered order again while its return has no outcome', async () => {
+    const orderId = await receiveOrder();
+    await reportIssue(orderId);
+    await deliver(orderId, ON_TIME);
+    await handleEvent(envelope('return.requested', { return_id: randomUUID(), order_id: orderId, reason: 'DAMAGED' }, 'WEBSHOP', orderId));
+
+    expect((await openExceptionsKpi()).value).toBe(1);
+  });
+
+  it('AC2: counts the issues open now, whatever the period', async () => {
+    await reportIssue(await receiveOrder());
+
+    expect((await openExceptionsKpi('?from=2020-01-06&to=2020-01-12')).value).toBe(1);
+  });
+
+  it.each([
+    [4, 'OK'],
+    [5, 'WARNING'],
+    [9, 'WARNING'],
+    [10, 'CRITICAL'],
+  ])('AC2: %i open issues is status %s (green up to 4, orange up to 9)', async (issues, status) => {
+    const orderId = await receiveOrder();
+    for (let issue = 0; issue < issues; issue++) await reportIssue(orderId);
+
+    expect(await openExceptionsKpi()).toEqual({ name: 'OPEN_EXCEPTIONS', value: issues, status });
   });
 
   it('answers 400 VALIDATION_FAILED for an invalid date', async () => {
