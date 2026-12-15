@@ -1,14 +1,15 @@
 /**
  * Component tests for the Restock orders page.
  *
- * `fetchRestockOrders` and `subscribeToRestockOrders` are mocked, so the tests don't need the API gateway.
+ * `fetchRestockOrders`, `subscribeToRestockOrders` and `dispatchRestockOrder` are mocked, so the tests don't need the API gateway.
  *
  * @module tests/routes/page
  */
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
-import { fetchRestockOrders } from '../../src/lib/api/hkApi.js';
+import { dispatchRestockOrder, fetchRestockOrders } from '../../src/lib/api/hkApi.js';
+import { RefusedError } from '../../src/lib/errors.js';
 import { restockOrder } from '../helpers/testData.js';
 import type { RestockOrder } from '../../src/lib/types.js';
 
@@ -17,6 +18,7 @@ const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
 
 vi.mock('../../src/lib/api/hkApi.js', () => ({
   fetchRestockOrders: vi.fn(),
+  dispatchRestockOrder: vi.fn(),
   subscribeToRestockOrders: vi.fn((onChange: () => void) => {
     live.sendUpdate = onChange;
     return live.close;
@@ -112,5 +114,73 @@ describe('restock orders page', () => {
     unmount();
 
     expect(live.close).toHaveBeenCalled();
+  });
+
+  describe('dispatching (US-HK-06 AC3)', () => {
+    /** Shows one partly dispatched order (20 of 50) and waits for its row. */
+    const showPartlyDispatchedOrder = async () => {
+      vi.mocked(fetchRestockOrders).mockResolvedValue([restockOrder({ status: 'PARTIALLY_DISPATCHED', quantity_dispatched: 20 })]);
+      render(Page);
+      return screen.findByRole('button', { name: 'Dispatch MUG-WHT-330ML-001' });
+    };
+
+    it('sends the open quantity and shows the new status in the table', async () => {
+      vi.mocked(dispatchRestockOrder).mockResolvedValue(restockOrder({ status: 'DISPATCHED', quantity_dispatched: 50 }));
+      const button = await showPartlyDispatchedOrder();
+
+      await fireEvent.click(button);
+
+      expect(dispatchRestockOrder).toHaveBeenCalledWith(FIRST_ID, 30);
+      const row = screen.getAllByRole('row')[1]!;
+      expect(await within(row).findByText('Dispatched')).toBeInTheDocument();
+      expect(within(row).queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('disables the button while the request runs', async () => {
+      vi.mocked(dispatchRestockOrder).mockReturnValue(new Promise(() => {}));
+      const button = await showPartlyDispatchedOrder();
+
+      await fireEvent.click(button);
+
+      expect(button).toBeDisabled();
+    });
+
+    it("shows the API's message when HK refuses", async () => {
+      vi.mocked(dispatchRestockOrder).mockRejectedValue(new RefusedError(`Restock order ${FIRST_ID} is already fully dispatched`));
+      const button = await showPartlyDispatchedOrder();
+
+      await fireEvent.click(button);
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(`Restock order ${FIRST_ID} is already fully dispatched`);
+      expect(screen.getByRole('table')).toBeInTheDocument();
+      expect(button).toBeEnabled();
+    });
+
+    it('removes an old refusal once a live update shows the latest state', async () => {
+      vi.mocked(dispatchRestockOrder).mockRejectedValue(new RefusedError(`Restock order ${FIRST_ID} is already fully dispatched`));
+      const button = await showPartlyDispatchedOrder();
+      await fireEvent.click(button);
+      await screen.findByRole('alert');
+      vi.mocked(fetchRestockOrders).mockResolvedValue([restockOrder({ status: 'DISPATCHED', quantity_dispatched: 50 })]);
+
+      live.sendUpdate();
+
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      expect(within(screen.getAllByRole('row')[1]!).getByText('Dispatched')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['the API cannot be reached', new TypeError('Failed to fetch')],
+      ['HK is down behind the gateway', new Error('Could not dispatch the restock order (502)')]
+    ])('shows a plain message when %s', async (_case, error) => {
+      vi.mocked(dispatchRestockOrder).mockRejectedValue(error);
+      const button = await showPartlyDispatchedOrder();
+
+      await fireEvent.click(button);
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'The restock order could not be dispatched. Check that the HK Export API is running and try again.'
+      );
+    });
   });
 });
