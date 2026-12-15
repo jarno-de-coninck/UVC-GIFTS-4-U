@@ -215,6 +215,27 @@ describe('GET /orders', () => {
     ]);
   });
 
+  it('US-CT-19 AC2: returns the SKU that is short with an out-of-stock issue', async () => {
+    const outOfStock = { order_id: ORDER_ID, sku: 'TSH-WHT-M-001', quantity_requested: 2, quantity_available: 0 };
+    await handleEvent(envelope('stock.out_of_stock', { ...outOfStock, ...exceptionInfo('OUT_OF_STOCK', 'QUANTITY') }, 'WAREHOUSE'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ open_exceptions: [expect.objectContaining({ exception_type: 'OUT_OF_STOCK', sku: 'TSH-WHT-M-001' })] }),
+    ]);
+  });
+
+  it('US-CT-19 AC2: returns no SKU for an issue that is not out of stock', async () => {
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ open_exceptions: [expect.objectContaining({ exception_type: 'LOST_PACKAGE', sku: null })] }),
+    ]);
+  });
+
   it('returns the first page of 25 orders when no page is asked for', async () => {
     const res = await request(app).get('/orders');
 
