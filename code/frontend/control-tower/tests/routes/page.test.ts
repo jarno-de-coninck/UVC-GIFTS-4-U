@@ -9,6 +9,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
 import { fetchOrders, fetchRestockOrders, fetchStock } from '../../src/lib/api.js';
+import { goto } from '$app/navigation';
 import { order, orderException, orderReturn, ordersPage, restockOverview, stockItem } from '../helpers/testData.js';
 // As ListPage, because Page is the overview page under test
 import type { Page as ListPage, TrackedOrder } from '../../src/lib/types.js';
@@ -29,6 +30,19 @@ vi.mock('../../src/lib/api.js', async () => {
     })
   };
 });
+
+/** The URL the overview opens with; a test sets it to open on another page. */
+const browser = vi.hoisted(() => ({ url: new URL('http://localhost/') }));
+
+// There is no SvelteKit router in a component test: the page reads the URL from here and goto is a spy
+vi.mock('$app/state', () => ({
+  page: {
+    get url() {
+      return browser.url;
+    }
+  }
+}));
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 /** Waits for a status in the orders table; the status filter has the same labels as options. */
 const findStatusInTable = (label: string) => screen.findByText(label, { selector: 'td *' });
@@ -60,6 +74,7 @@ describe('overview page', () => {
   beforeEach(() => {
     // The page saves the selected status, so a test must not start with the filter of the test before it
     localStorage.clear();
+    browser.url = new URL('http://localhost/');
   });
 
   it('shows the Orders heading', () => {
@@ -425,6 +440,51 @@ describe('overview page', () => {
     expect(await screen.findByText('Orders 1–50 of 60')).toBeInTheDocument();
     expect(fetchOrders).toHaveBeenLastCalledWith('', 1, 50);
     expect(localStorage.getItem(PAGE_SIZE_KEY)).toBe('50');
+  });
+
+  it('US-CT-01 AC1: disables Previous when the first page of the new status fails to load', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce(pageOf(30, printing))
+      .mockResolvedValueOnce(pageOf(30, inTransit))
+      .mockRejectedValueOnce(new Error('Could not load the orders (500)'));
+    render(Page);
+    await screen.findByText('G4U-1');
+    await clickNext();
+    await screen.findByText('Orders 26–30 of 30');
+
+    await selectStatus('IN_TRANSIT');
+
+    expect(await screen.findByText('No open orders with this status')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+  });
+
+  it('US-CT-01 AC1: puts the page shown in the URL, so Back from an order returns to it', async () => {
+    vi.mocked(fetchOrders).mockResolvedValueOnce(pageOf(30, printing)).mockResolvedValueOnce(pageOf(30, inTransit));
+    render(Page);
+    await screen.findByText('G4U-1');
+    expect(goto).toHaveBeenLastCalledWith('/', { shallow: true, replace: true });
+
+    await clickNext();
+
+    await vi.waitFor(() => expect(goto).toHaveBeenLastCalledWith('/?page=2', { shallow: true, replace: true }));
+  });
+
+  it('US-CT-01 AC1: opens on the page in the URL', async () => {
+    browser.url = new URL('http://localhost/?page=2');
+    vi.mocked(fetchOrders).mockResolvedValueOnce(pageOf(30, inTransit));
+
+    render(Page);
+
+    expect(await screen.findByText('Orders 26–30 of 30')).toBeInTheDocument();
+    expect(fetchOrders).toHaveBeenLastCalledWith('', 2, 25);
+  });
+
+  it('opens on the first page when the page in the URL is no page number', () => {
+    browser.url = new URL('http://localhost/?page=abc');
+
+    render(Page);
+
+    expect(fetchOrders).toHaveBeenLastCalledWith('', 1, 25);
   });
 
   it('US-CT-01 AC1: opens with the page size that was selected before the reload', () => {
