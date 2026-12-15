@@ -29,3 +29,14 @@ productsRouter.get('/', async (req, res, next) => {
     next(err);
   }
 });
+
+/**
+ * `GET /products/:sku` - one product, `404 NOT_FOUND` when the SKU is not in the catalogue.
+ */
+productsRouter.get('/:sku', async (req, res, next) => {
+  try {
+    res.json(await productService.getProduct(req.params.sku));
+  } catch (err) {
+    next(err);
+  }
+});

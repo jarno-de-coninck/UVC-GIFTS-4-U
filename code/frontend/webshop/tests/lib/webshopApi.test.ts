@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fetchProducts, getWebshopApiBase } from '../../src/lib/api/webshopApi.js';
-import { catalogue, jsonResponse } from '../fixtures.js';
+import { fetchProduct, fetchProducts, getWebshopApiBase } from '../../src/lib/api/webshopApi.js';
+import { catalogue, jsonResponse, mug } from '../fixtures.js';
 
 describe('webshopApi', () => {
   it('defaults to the webshop path on the API gateway', () => {
@@ -30,6 +30,31 @@ describe('webshopApi', () => {
 
     await expect(fetchProducts(mockFetch as unknown as typeof fetch)).rejects.toThrow(
       'Webshop API returned 503'
+    );
+  });
+
+  it('fetches one product by SKU', async () => {
+    const mockFetch = vi.fn().mockResolvedValue(jsonResponse(mug));
+
+    const product = await fetchProduct('MUG-001', mockFetch as unknown as typeof fetch, '/api/webshop');
+
+    expect(mockFetch).toHaveBeenCalledWith('/api/webshop/products/MUG-001', {
+      headers: { Accept: 'application/json' }
+    });
+    expect(product).toEqual(mug);
+  });
+
+  it('returns null for a SKU that is not in the catalogue', async () => {
+    const mockFetch = vi.fn().mockResolvedValue(jsonResponse({}, 404));
+
+    expect(await fetchProduct('NOPE-999', mockFetch as unknown as typeof fetch)).toBeNull();
+  });
+
+  it('throws when fetching one product fails', async () => {
+    const mockFetch = vi.fn().mockResolvedValue(jsonResponse({}, 502));
+
+    await expect(fetchProduct('MUG-001', mockFetch as unknown as typeof fetch)).rejects.toThrow(
+      'Webshop API returned 502'
     );
   });
 });

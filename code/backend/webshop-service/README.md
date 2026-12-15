@@ -62,7 +62,7 @@ src/
 │   └── errorHandling.ts    # Turns errors into the error format of the API specification
 ├── routes/
 │   ├── orders.ts           # POST /orders (proof of concept)
-│   └── products.ts         # GET /products
+│   └── products.ts         # GET /products and GET /products/:sku
 ├── services/
 │   ├── OrderService.ts     # Order proof of concept
 │   ├── ProductService.ts   # Reads the catalogue from the database
@@ -105,11 +105,12 @@ The catalogue is fixed at six products (WS-FR001), so the products are inserted 
 
 ## API
 
-On port 4002. The API gateway route `/api/webshop` follows with US-WS-04. Lists have `page` (default 1) and `page_size` (default 25) and return `{ data, page, page_size, total }`. Errors have the format `{ "error": { "code", "message" } }`: `400 VALIDATION_FAILED` for an invalid `page`.
+On port 4002. The API gateway route `/api/webshop` follows with US-WS-04. Lists have `page` (default 1) and `page_size` (default 25) and return `{ data, page, page_size, total }`. Errors have the format `{ "error": { "code", "message" } }`: `404 NOT_FOUND` for an unknown SKU and `400 VALIDATION_FAILED` for an invalid `page`.
 
 | Method | Path | Description |
 | --- | --- | --- |
 | GET | `/products` | The catalogue of the six products |
+| GET | `/products/{sku}` | One product |
 | POST | `/orders` | Proof of concept: publishes the order to RabbitMQ (`202`) |
 
 ```json
