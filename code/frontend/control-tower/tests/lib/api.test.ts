@@ -11,14 +11,125 @@ import { orderEvent } from '../helpers/testData.js';
 import { fetchOrders } from '../../src/lib/api.js';
 import { fetchAffectedOrders } from '../../src/lib/api.js';
 import { order } from '../helpers/testData.js';
+import { subscribeToOrders } from '../../src/lib/api.js';
 import { fetchOrder } from '../../src/lib/api.js';
 import { setPriority } from '../../src/lib/api.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
 
+/**
+ * Stands in for the browser's EventSource: the test opens the connection, sends a message or an error,
+ * or checks that it was closed.
+ */
+class FakeEventSource {
+  static readonly CONNECTING = 0;
+  static readonly CLOSED = 2;
+  /** Every stream the code under test opened, oldest first. */
+  static opened: FakeEventSource[] = [];
+  /** The stream the code under test opened last. */
+  static get last() {
+    return FakeEventSource.opened.at(-1)!;
+  }
+  readyState = FakeEventSource.CONNECTING;
+  onmessage: (() => void) | null = null;
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  close = vi.fn();
+
+  constructor(readonly url: string) {
+    FakeEventSource.opened.push(this);
+  }
+
+  /** An error, as the browser reports it: CONNECTING when it reconnects by itself, CLOSED when it gives up. */
+  fail(readyState: number) {
+    this.readyState = readyState;
+    this.onerror?.();
+  }
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  FakeEventSource.opened = [];
+});
+
+/** Tests for the live updates of the orders (US-CT-02). */
+describe('subscribeToOrders', () => {
+  it('calls back for every change the API sends', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const onChange = vi.fn();
+    subscribeToOrders(onChange);
+
+    FakeEventSource.last.onmessage?.();
+    FakeEventSource.last.onmessage?.();
+
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(FakeEventSource.last.url).toMatch(/\/orders\/stream$/);
+  });
+
+  it('does not call back when the connection opens the first time, because the page loads by itself', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const onChange = vi.fn();
+    subscribeToOrders(onChange);
+
+    FakeEventSource.last.onopen?.();
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('calls back once after a reconnect, so changes made while the connection was down still show up', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const onChange = vi.fn();
+    subscribeToOrders(onChange);
+    FakeEventSource.last.onopen?.();
+
+    // The connection dropped: EventSource opens the same connection again by itself
+    FakeEventSource.last.fail(FakeEventSource.CONNECTING);
+    FakeEventSource.last.onopen?.();
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(FakeEventSource.opened).toHaveLength(1);
+  });
+
+  it('opens a new connection 3 seconds after the browser gave up, and calls back once it is open', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const onChange = vi.fn();
+    subscribeToOrders(onChange);
+    FakeEventSource.last.onopen?.();
+
+    // The gateway answers 502 while the Control Tower restarts: EventSource closes for good
+    FakeEventSource.last.fail(FakeEventSource.CLOSED);
+    vi.advanceTimersByTime(2999);
+    expect(FakeEventSource.opened).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    FakeEventSource.last.onopen?.();
+
+    expect(FakeEventSource.opened).toHaveLength(2);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens no new connection when the page stops listening while it waits', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const close = subscribeToOrders(vi.fn());
+    FakeEventSource.last.fail(FakeEventSource.CLOSED);
+
+    close();
+    vi.advanceTimersByTime(3000);
+
+    expect(FakeEventSource.opened).toHaveLength(1);
+  });
+
+  it('closes the connection when the page stops listening', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const close = subscribeToOrders(vi.fn());
+
+    close();
+
+    expect(FakeEventSource.last.close).toHaveBeenCalled();
+  });
 });
 
 /** Tests for loading the open orders of the overview. */

@@ -40,16 +40,39 @@ export async function fetchOrderEvents(orderId: string): Promise<OrderEvent[]> {
   }
 }
 
+/** How long to wait before opening a new stream after the browser gave up, as long as its own retry. */
+const RETRY_MS = 3000;
+
 /**
  * Calls `onChange` every time an order changed, through the Server-Sent Events of `GET /orders/stream`.
- * EventSource reconnects by itself when the connection drops.
+ * EventSource reconnects by itself when the connection drops, but gives up on an HTTP error; then a new stream is opened.
+ * Once the stream is back after an error, `onChange` is called once too, for the changes in between.
  *
  * @returns A function that closes the stream.
  */
 export function subscribeToOrders(onChange: () => void): () => void {
-  const stream = new EventSource(`${API_URL}/orders/stream`);
-  stream.onmessage = onChange;
-  return () => stream.close();
+  let stream: EventSource;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  // After an error, changes during the gap were never sent: load once more when the stream is back
+  let missedChanges = false;
+  const connect = () => {
+    stream = new EventSource(`${API_URL}/orders/stream`);
+    stream.onmessage = onChange;
+    stream.onopen = () => {
+      if (missedChanges) onChange();
+      missedChanges = false;
+    };
+    stream.onerror = () => {
+      missedChanges = true;
+      // On an HTTP error, such as the gateway's 502 while the Control Tower restarts, EventSource gives up for good
+      if (stream.readyState === EventSource.CLOSED) retry = setTimeout(connect, RETRY_MS);
+    };
+  };
+  connect();
+  return () => {
+    clearTimeout(retry);
+    stream.close();
+  };
 }
 
 /**
