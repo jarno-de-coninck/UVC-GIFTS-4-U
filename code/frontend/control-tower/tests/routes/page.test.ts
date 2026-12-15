@@ -9,7 +9,6 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
 import { fetchOrders, fetchRestockOrders, fetchStock } from '../../src/lib/api.js';
-import { goto } from '$app/navigation';
 import { order, orderException, orderReturn, ordersPage, restockOverview, stockItem } from '../helpers/testData.js';
 // As ListPage, because Page is the overview page under test
 import type { Page as ListPage, TrackedOrder } from '../../src/lib/types.js';
@@ -31,19 +30,6 @@ vi.mock('../../src/lib/api.js', async () => {
   };
 });
 
-/** The URL the overview opens with; a test sets it to open on another page. */
-const browser = vi.hoisted(() => ({ url: new URL('http://localhost/') }));
-
-// There is no SvelteKit router in a component test: the page reads the URL from here and goto is a spy
-vi.mock('$app/state', () => ({
-  page: {
-    get url() {
-      return browser.url;
-    }
-  }
-}));
-vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-
 /** Waits for a status in the orders table; the status filter has the same labels as options. */
 const findStatusInTable = (label: string) => screen.findByText(label, { selector: 'td *' });
 
@@ -60,6 +46,9 @@ const FILTER_KEY = 'control-tower.status-filter';
 /** The key the page saves the page size under. */
 const PAGE_SIZE_KEY = 'control-tower.page-size';
 
+/** The key the page saves the page shown under, in sessionStorage. */
+const PAGE_KEY = 'control-tower.page';
+
 /** A page with these orders, out of this many open orders on all pages together. */
 const pageOf = (total: number, ...orders: TrackedOrder[]) => ({ ...ordersPage(...orders), total });
 
@@ -74,7 +63,8 @@ describe('overview page', () => {
   beforeEach(() => {
     // The page saves the selected status, so a test must not start with the filter of the test before it
     localStorage.clear();
-    browser.url = new URL('http://localhost/');
+    // The page saves the page shown too
+    sessionStorage.clear();
   });
 
   it('shows the Orders heading', () => {
@@ -458,19 +448,18 @@ describe('overview page', () => {
     expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
   });
 
-  it('US-CT-01 AC1: puts the page shown in the URL, so Back from an order returns to it', async () => {
+  it('US-CT-01 AC1: saves the page shown, so coming back from an order shows it again', async () => {
     vi.mocked(fetchOrders).mockResolvedValueOnce(pageOf(30, printing)).mockResolvedValueOnce(pageOf(30, inTransit));
     render(Page);
     await screen.findByText('G4U-1');
-    expect(goto).toHaveBeenLastCalledWith('/', { shallow: true, replace: true });
 
     await clickNext();
 
-    await vi.waitFor(() => expect(goto).toHaveBeenLastCalledWith('/?page=2', { shallow: true, replace: true }));
+    await vi.waitFor(() => expect(sessionStorage.getItem(PAGE_KEY)).toBe('2'));
   });
 
-  it('US-CT-01 AC1: opens on the page in the URL', async () => {
-    browser.url = new URL('http://localhost/?page=2');
+  it('US-CT-01 AC1: opens on the page shown before the overview was left', async () => {
+    sessionStorage.setItem(PAGE_KEY, '2');
     vi.mocked(fetchOrders).mockResolvedValueOnce(pageOf(30, inTransit));
 
     render(Page);
@@ -479,8 +468,8 @@ describe('overview page', () => {
     expect(fetchOrders).toHaveBeenLastCalledWith('', 2, 25);
   });
 
-  it('opens on the first page when the page in the URL is no page number', () => {
-    browser.url = new URL('http://localhost/?page=abc');
+  it('opens on the first page when the saved page is no page number', () => {
+    sessionStorage.setItem(PAGE_KEY, 'abc');
 
     render(Page);
 
