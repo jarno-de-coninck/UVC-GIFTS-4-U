@@ -347,6 +347,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 |---|---|---|
 | `POST /restock-orders/{restock_order_id}/dispatch` | 409 | Order is already fully dispatched |
 | `POST /restock-orders/{restock_order_id}/dispatch` | 422 | `quantity_dispatched` is higher than what is still open |
+| `POST /restock-orders/{restock_order_id}/scenarios/delay` | 409 | Order is already fully dispatched, so it can't be delayed |
 
 ## Control Tower
 
