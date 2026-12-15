@@ -27,7 +27,7 @@ describe('warehouse database schema', () => {
   it('stores an inventory item and its related ERD records', async () => {
     await prisma.inventoryItem.create({
       data: {
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         productName: 'Mug',
         quantityOnHand: 100,
         defaultReorderPoint: 25,
@@ -39,7 +39,7 @@ describe('warehouse database schema', () => {
 
     await prisma.seasonalThreshold.create({
       data: {
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         label: 'Christmas 2026',
         minStockLevel: 60,
         batchSize: 100,
@@ -51,7 +51,7 @@ describe('warehouse database schema', () => {
     await prisma.stockReservation.create({
       data: {
         orderId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         quantity: 5,
         priorityTier: 'B2B',
       },
@@ -59,7 +59,7 @@ describe('warehouse database schema', () => {
 
     await prisma.restockOrder.create({
       data: {
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         quantityOrdered: 50,
         triggerType: 'AUTOMATIC',
       },
@@ -67,11 +67,11 @@ describe('warehouse database schema', () => {
 
     await prisma.stockMovement.create({
       data: {
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         movementType: 'ORDER_RESERVATION',
         quantityDelta: -5,
         referenceId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
-        idempotencyKey: 'reserve:a3b1e6d0:MUG-001',
+        idempotencyKey: 'reserve:a3b1e6d0:MUG-WHT-330ML-001',
       },
     });
 
@@ -79,12 +79,12 @@ describe('warehouse database schema', () => {
       data: {
         eventType: 'stock.reserved',
         correlationId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
-        payload: JSON.stringify({ sku: 'MUG-001', quantity: 5 }),
+        payload: JSON.stringify({ sku: 'MUG-WHT-330ML-001', quantity: 5 }),
       },
     });
 
     const item = await prisma.inventoryItem.findUnique({
-      where: { sku: 'MUG-001' },
+      where: { sku: 'MUG-WHT-330ML-001' },
       include: {
         seasonalThresholds: true,
         stockReservations: true,
@@ -141,7 +141,7 @@ describe('warehouse database schema', () => {
 
     await prisma.inventoryItem.create({
       data: {
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         productName: 'Mug',
         quantityOnHand: 2,
         defaultReorderPoint: 10,
@@ -152,19 +152,19 @@ describe('warehouse database schema', () => {
     });
 
     await expect(
-      prisma.$executeRaw`UPDATE inventory_item SET quantity_on_hand = -1 WHERE sku = 'MUG-001'`,
+      prisma.$executeRaw`UPDATE inventory_item SET quantity_on_hand = -1 WHERE sku = 'MUG-WHT-330ML-001'`,
     ).rejects.toThrow(/CHECK constraint failed/i);
 
     await expect(
       prisma.inventoryItem.update({
-        where: { sku: 'MUG-001' },
+        where: { sku: 'MUG-WHT-330ML-001' },
         data: { quantityOnHand: -3 },
       }),
     ).rejects.toThrow(/CHECK constraint failed/i);
 
     // Zero stock is still allowed
     const zeroed = await prisma.inventoryItem.update({
-      where: { sku: 'MUG-001' },
+      where: { sku: 'MUG-WHT-330ML-001' },
       data: { quantityOnHand: 0 },
     });
     expect(zeroed.quantityOnHand).toBe(0);
