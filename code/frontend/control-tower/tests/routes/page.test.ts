@@ -43,6 +43,18 @@ const inTransit = order({ order_id: '2', order_number: 'G4U-2', current_status: 
 /** The key the page saves the status filter under. */
 const FILTER_KEY = 'control-tower.status-filter';
 
+/** The key the page saves the page size under. */
+const PAGE_SIZE_KEY = 'control-tower.page-size';
+
+/** A page with these orders, out of this many open orders on all pages together. */
+const pageOf = (total: number, ...orders: TrackedOrder[]) => ({ ...ordersPage(...orders), total });
+
+/** Clicks Next under the orders table. */
+const clickNext = () => fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+/** Selects how many orders one page shows. */
+const selectPageSize = (value: string) => fireEvent.change(screen.getByLabelText('Orders per page'), { target: { value } });
+
 /** Tests for the overview page. */
 describe('overview page', () => {
   beforeEach(() => {
@@ -317,6 +329,119 @@ describe('overview page', () => {
     render(Page);
 
     expect(screen.getByLabelText('Status')).toHaveValue('');
+    expect(fetchOrders).toHaveBeenLastCalledWith('', 1, 25);
+  });
+
+  it('US-CT-01 AC1: shows the next page of orders with Next', async () => {
+    vi.mocked(fetchOrders).mockResolvedValueOnce(pageOf(30, printing)).mockResolvedValueOnce(pageOf(30, inTransit));
+    render(Page);
+    await screen.findByText('G4U-1');
+
+    await clickNext();
+
+    expect(await screen.findByText('G4U-2')).toBeInTheDocument();
+    expect(screen.queryByText('G4U-1')).not.toBeInTheDocument();
+    expect(screen.getByText('Orders 26–30 of 30')).toBeInTheDocument();
+    expect(fetchOrders).toHaveBeenLastCalledWith('', 2, 25);
+  });
+
+  it('US-CT-01 AC1: keeps the page shown after a live update', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce(pageOf(30, printing))
+      .mockResolvedValueOnce(pageOf(30, inTransit))
+      .mockResolvedValueOnce(pageOf(30, inTransit));
+    render(Page);
+    await screen.findByText('G4U-1');
+    await clickNext();
+    await screen.findByText('Orders 26–30 of 30');
+
+    live.sendUpdate();
+
+    await vi.waitFor(() => expect(fetchOrders).toHaveBeenLastCalledWith('', 2, 25));
+    expect(screen.getByText('Orders 26–30 of 30')).toBeInTheDocument();
+  });
+
+  it('US-CT-01 AC1: keeps the page shown when the next page fails to load', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce(pageOf(30, printing))
+      .mockRejectedValueOnce(new Error('Could not load the orders (500)'));
+    render(Page);
+    await screen.findByText('G4U-1');
+
+    await clickNext();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(screen.getByText('G4U-1')).toBeInTheDocument();
+    expect(screen.getByText('Orders 1–25 of 30')).toBeInTheDocument();
+  });
+
+  it('US-CT-01 AC1: shows the new last page when a live update empties the page shown', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce(pageOf(26, printing))
+      .mockResolvedValueOnce(pageOf(26, inTransit))
+      // G4U-2 was delivered: 25 open orders are left, so page 2 is empty
+      .mockResolvedValueOnce(pageOf(25))
+      .mockResolvedValueOnce(pageOf(25, printing));
+    render(Page);
+    await screen.findByText('G4U-1');
+    await clickNext();
+    await screen.findByText('G4U-2');
+
+    live.sendUpdate();
+
+    expect(await screen.findByText('G4U-1')).toBeInTheDocument();
+    expect(screen.getByText('Orders 1–25 of 25')).toBeInTheDocument();
+    expect(fetchOrders).toHaveBeenLastCalledWith('', 1, 25);
+  });
+
+  it('US-CT-01 AC1: shows the first page of the new status', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce(pageOf(30, printing))
+      .mockResolvedValueOnce(pageOf(30, inTransit))
+      .mockResolvedValueOnce(pageOf(1, inTransit));
+    render(Page);
+    await screen.findByText('G4U-1');
+    await clickNext();
+    await screen.findByText('Orders 26–30 of 30');
+
+    await selectStatus('IN_TRANSIT');
+
+    expect(await screen.findByText('Orders 1–1 of 1')).toBeInTheDocument();
+    expect(fetchOrders).toHaveBeenLastCalledWith('IN_TRANSIT', 1, 25);
+  });
+
+  it('US-CT-01 AC1: shows the chosen number of orders per page, from the first page, and saves it', async () => {
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce(pageOf(60, printing))
+      .mockResolvedValueOnce(pageOf(60, inTransit))
+      .mockResolvedValueOnce(pageOf(60, printing, inTransit));
+    render(Page);
+    await screen.findByText('G4U-1');
+    await clickNext();
+    await screen.findByText('Orders 26–50 of 60');
+
+    await selectPageSize('50');
+
+    expect(await screen.findByText('Orders 1–50 of 60')).toBeInTheDocument();
+    expect(fetchOrders).toHaveBeenLastCalledWith('', 1, 50);
+    expect(localStorage.getItem(PAGE_SIZE_KEY)).toBe('50');
+  });
+
+  it('US-CT-01 AC1: opens with the page size that was selected before the reload', () => {
+    localStorage.setItem(PAGE_SIZE_KEY, '100');
+
+    render(Page);
+
+    expect(screen.getByLabelText('Orders per page')).toHaveValue('100');
+    expect(fetchOrders).toHaveBeenLastCalledWith('', 1, 100);
+  });
+
+  it('opens with 25 orders per page when the saved page size is no size of the dropdown', () => {
+    localStorage.setItem(PAGE_SIZE_KEY, '1000');
+
+    render(Page);
+
+    expect(screen.getByLabelText('Orders per page')).toHaveValue('25');
     expect(fetchOrders).toHaveBeenLastCalledWith('', 1, 25);
   });
 
