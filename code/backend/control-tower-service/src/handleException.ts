@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { exceptionEventSchema, type EventEnvelope } from './events.js';
 import { prisma } from './lib/prisma.js';
+import { findKnownOrder } from './lib/orders.js';
 import { queueB2bAlert } from './lib/b2bAlerts.js';
 
 /**
@@ -40,18 +41,15 @@ function revisedDeliveryDate(event: EventEnvelope, revisedDate?: string): Date |
  * The order status does not change (products/api-message-design.md).
  * A delay also saves its revised delivery date to the customer, see {@link revisedDeliveryDate}.
  * An issue on a B2B order is also emailed, see {@link queueB2bAlert} (US-CT-26).
- * An event about an order the Control Tower doesn't know only logs a warning, as in setStatus.
+ * An event about an order the Control Tower doesn't know only logs a warning, see {@link findKnownOrder}.
  *
  * @param event - The received problem event.
  * @throws {ZodError} When the data has no valid ExceptionInfo. Nothing is saved then.
  */
 export async function handleException(event: EventEnvelope): Promise<void> {
   const { exception } = exceptionEventSchema.parse(event.data);
-  const order = await prisma.trackedOrder.findUnique({ where: { orderId: event.correlation_id } });
-  if (!order) {
-    console.warn(`Unknown order ${event.correlation_id}: ${event.event_type} not registered as an exception`);
-    return;
-  }
+  const order = await findKnownOrder(event);
+  if (!order) return;
   await prisma.orderException.create({
     data: {
       eventId: event.event_id,

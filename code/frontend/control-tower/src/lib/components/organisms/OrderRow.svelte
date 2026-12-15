@@ -3,6 +3,7 @@
   import Badge from '../atoms/Badge.svelte';
   import StatusBadge from '../molecules/StatusBadge.svelte';
   import SupplyChain from '../molecules/SupplyChain.svelte';
+  import CustomerTypeBadge from '../molecules/CustomerTypeBadge.svelte';
   import ExceptionBadge from '../molecules/ExceptionBadge.svelte';
   import ReturnBadge from '../molecules/ReturnBadge.svelte';
   import { formatDate, formatDateTime } from '#lib/format.js';
@@ -26,7 +27,8 @@
   <td class="border-b border-gray-300 px-2 py-3">
     <a class="underline" href={resolve('/orders/[orderId]', { orderId: order.order_id })}>{order.order_number}</a>
   </td>
-  <td class="border-b border-gray-300 px-2 py-3"><Badge label={order.customer_type} /></td>
+  <!-- A priority order gets a yellow customer type with a star, so it doesn't rely on colour (US-CT-14) -->
+  <td class="border-b border-gray-300 px-2 py-3"><CustomerTypeBadge {order} /></td>
   <!-- An order can have several products -->
   <td class="border-b border-gray-300 px-2 py-3">{order.skus.join(', ')}</td>
   <!-- The exceptions under the status, as in the prototype: the status stays visible too. The return last (US-CT-12) -->

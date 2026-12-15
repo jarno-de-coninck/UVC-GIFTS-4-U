@@ -202,4 +202,24 @@ describe('OrdersTable', () => {
     expect(screen.getByRole('img', { name: 'Step 3 of 7: Sent to print' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Step 6 of 7: In transit' })).toBeInTheDocument();
   });
+
+  it('US-CT-14 AC1: marks the customer type of a B2B priority order yellow with a star', () => {
+    render(OrdersTable, { props: { orders: [order({ customer_type: 'B2B', is_priority: true })] } });
+
+    const badge = screen.getByText('B2B').parentElement;
+    expect(badge).toHaveClass('bg-yellow');
+    // The star too, so the priority never relies on the colour of the label alone
+    expect(badge).toHaveTextContent('star');
+    // The star is hidden from screen readers, so they get the priority as text
+    expect(screen.getByText('Priority order')).toBeInTheDocument();
+  });
+
+  it('US-CT-14 AC1: does not mark an order that is not a priority order', () => {
+    render(OrdersTable, { props: { orders: [order({ customer_type: 'B2C', is_priority: false })] } });
+
+    const badge = screen.getByText('B2C').parentElement;
+    expect(badge).not.toHaveClass('bg-yellow');
+    expect(badge).not.toHaveTextContent('star');
+    expect(screen.queryByText('Priority order')).not.toBeInTheDocument();
+  });
 });

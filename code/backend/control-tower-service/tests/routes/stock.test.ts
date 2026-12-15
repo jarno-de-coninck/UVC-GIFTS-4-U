@@ -49,6 +49,7 @@ const receiveOrder = (orderId: string, orderNumber: string, skus: string[]) =>
       order_id: orderId,
       order_number: orderNumber,
       customer_type: 'B2C',
+      is_priority: false,
       items: skus.map((sku) => ({ order_item_id: randomUUID(), sku, quantity: 1 })),
       promised_delivery_date: '2026-12-02T17:00:00Z',
     },
