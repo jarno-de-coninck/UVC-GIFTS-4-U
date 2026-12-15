@@ -29,7 +29,8 @@
 </script>
 
 <h1>Insights</h1>
-<!-- The KPI cards on top, as in the prototype -->
+<!-- The KPI cards on top, as in the prototype. The period they are about, until the employee can choose one (US-CT-34 AC3) -->
+<p class="mb-2 text-sm opacity-70">Last 12 weeks</p>
 <KpiOverview {kpis} />
 <!-- Two columns from lg, as in the prototype; the second column is for the next insights -->
 <div class="grid items-start gap-6 lg:grid-cols-2">

@@ -77,6 +77,12 @@ describe('insights page', () => {
     expect(screen.getByRole('region', { name: 'On-time delivery' })).toHaveTextContent('On target');
   });
 
+  it('US-CT-35 AC1: says which period the KPIs are about', () => {
+    render(Page);
+
+    expect(screen.getByText('Last 12 weeks')).toBeInTheDocument();
+  });
+
   it('keeps the KPIs it showed when a reload fails', async () => {
     vi.mocked(fetchKpis)
       .mockResolvedValueOnce([{ name: 'ON_TIME_PERCENTAGE', value: 91.7, status: 'WARNING' }])
