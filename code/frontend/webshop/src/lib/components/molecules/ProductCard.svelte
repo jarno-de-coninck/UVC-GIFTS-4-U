@@ -27,7 +27,6 @@
    aria-label={`View ${product.name}`}
   >
    View<span class="sr-only"> {product.name}</span>
-   View
   </a>
   </div>
 </article>
