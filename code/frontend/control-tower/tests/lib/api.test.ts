@@ -15,6 +15,7 @@ import { subscribeToOrders } from '../../src/lib/api.js';
 import { fetchOrder } from '../../src/lib/api.js';
 import { setPriority } from '../../src/lib/api.js';
 import { fetchKpis } from '../../src/lib/api.js';
+import { fetchStock } from '../../src/lib/api.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
@@ -251,6 +252,24 @@ describe('fetchTrends', () => {
 
     expect(await fetchTrends()).toEqual(weeks);
     expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends$/));
+  });
+
+  it('US-CT-34 AC2: asks for every SKU in one page, more than the default 25, so the SKU select misses none', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchStock();
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/stock\?page_size=100$/));
+  });
+
+  it('US-CT-34 AC2: asks for the stock level of the chosen SKU', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [] })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchTrends('MUG-WHT-330ML-001');
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends\?sku=MUG-WHT-330ML-001$/));
   });
 
   it('throws when the API answers with an error', async () => {

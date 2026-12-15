@@ -14,6 +14,11 @@ export interface OrderException {
   revised_delivery_date: string | null;
   /** The SKU that is short, for example `TSH-WHT-M-001`, for an OUT_OF_STOCK issue (US-CT-19 AC2); null for other exceptions */
   sku: string | null;
+  /**
+   * ISO 8601 timestamp of the earliest expected delivery of an open restock order for that SKU (US-CT-19 AC3);
+   * null for other exceptions and when no restock order with an expected date is open for it
+   */
+  expected_restock_date: string | null;
   /** ISO 8601 timestamp of when the partner reported it: occurred_at of its event (US-CT-09 AC3) */
   created_at: string;
 }
@@ -132,6 +137,8 @@ export interface StockTrend {
   week_start_date: string;
   /** Number of orders the webshop received that week */
   order_count: number;
+  /** Only when an SKU is asked for: its stock level at the end of the week, or null before its first known level */
+  stock_level?: number | null;
 }
 
 /** How a KPI is doing: OK is green, WARNING orange and CRITICAL red (products/api-specification.md, Kpi). */

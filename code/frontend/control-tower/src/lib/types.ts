@@ -11,6 +11,8 @@ export type OrderException = {
   revised_delivery_date: string | null;
   /** The SKU that is short, for an OUT_OF_STOCK issue; null for other exceptions */
   sku: string | null;
+  /** ISO 8601 timestamp of the earliest expected delivery of an open restock order for that SKU; null when none is expected */
+  expected_restock_date: string | null;
   /** ISO 8601 timestamp of when the partner reported it */
   created_at: string;
 };
@@ -116,6 +118,8 @@ export type StockTrend = {
   week_start_date: string;
   /** Number of orders the webshop received that week */
   order_count: number;
+  /** Only when an SKU is asked for: its stock level at the end of the week, or null before its first known level */
+  stock_level?: number | null;
 };
 
 /** How a KPI is doing: OK is on target, WARNING off target and CRITICAL far off. */

@@ -1,20 +1,21 @@
 /**
  * Component test for the Insights page.
  *
- * `fetchTrends`, `fetchKpis` and `subscribeToOrders` are mocked, so the test doesn't need the API gateway.
+ * `fetchTrends`, `fetchStock`, `fetchKpis` and `subscribeToOrders` are mocked, so the test doesn't need the API gateway.
  *
  * @module tests/routes/insights/insightsPage
  */
-import { render, screen } from '@testing-library/svelte';
-import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { describe, it, expect, vi, onTestFinished } from 'vitest';
 import Page from '../../../src/routes/insights/+page.svelte';
-import { fetchKpis, fetchTrends } from '../../../src/lib/api.js';
+import { fetchKpis, fetchStock, fetchTrends } from '../../../src/lib/api.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
 const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
 
 vi.mock('../../../src/lib/api.js', () => ({
   fetchTrends: vi.fn().mockResolvedValue([]),
+  fetchStock: vi.fn().mockResolvedValue([]),
   fetchKpis: vi.fn().mockResolvedValue([]),
   subscribeToOrders: vi.fn((onChange: () => void) => {
     live.sendUpdate = onChange;
@@ -94,6 +95,54 @@ describe('insights page', () => {
     await new Promise((resolve) => setTimeout(resolve));
 
     expect(screen.getByText('91.7%')).toBeInTheDocument();
+  });
+
+  it('US-CT-34 AC2: shows the stock level per week of the SKU the employee chooses', async () => {
+    // Every load asks for both, so the mocks stay until the test ends; then back to the empty defaults
+    onTestFinished(() => {
+      vi.mocked(fetchStock).mockResolvedValue([]);
+      vi.mocked(fetchTrends).mockResolvedValue([]);
+    });
+    vi.mocked(fetchStock).mockResolvedValue([
+      { sku: 'MUG-WHT-330ML-001', product_name: 'Mug', current_stock: 40, reorder_point: 100, is_stock_risk: true }
+    ]);
+    vi.mocked(fetchTrends).mockImplementation(async (sku) => [
+      { week_start_date: '2026-11-23', order_count: 5, ...(sku && { stock_level: 40 }) }
+    ]);
+    render(Page);
+    // No stock chart until an SKU is chosen
+    await screen.findByRole('option', { name: 'Mug (MUG-WHT-330ML-001)' });
+    expect(screen.queryByText(/^Stock of/)).not.toBeInTheDocument();
+
+    await fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'MUG-WHT-330ML-001' } });
+
+    expect(fetchTrends).toHaveBeenLastCalledWith('MUG-WHT-330ML-001');
+    expect(await screen.findByText('Stock of MUG-WHT-330ML-001 per week')).toBeInTheDocument();
+    expect(screen.getByLabelText('Week of 23 Nov 2026: 40')).toBeInTheDocument();
+  });
+
+  it('US-CT-34 AC2: never shows the stock of the previous SKU under the name of a new one whose load failed', async () => {
+    onTestFinished(() => {
+      vi.mocked(fetchStock).mockResolvedValue([]);
+      vi.mocked(fetchTrends).mockResolvedValue([]);
+    });
+    vi.mocked(fetchStock).mockResolvedValue([
+      { sku: 'MUG-WHT-330ML-001', product_name: 'Mug', current_stock: 40, reorder_point: 100, is_stock_risk: true },
+      { sku: 'TSH-WHT-M-001', product_name: 'T-shirt', current_stock: 80, reorder_point: 50, is_stock_risk: false }
+    ]);
+    vi.mocked(fetchTrends).mockImplementation(async (sku) => {
+      if (sku === 'TSH-WHT-M-001') throw new Error('Could not load the trends (500)');
+      return [{ week_start_date: '2026-11-23', order_count: 5, ...(sku && { stock_level: 40 }) }];
+    });
+    render(Page);
+    await screen.findByRole('option', { name: 'T-shirt (TSH-WHT-M-001)' });
+    await fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'MUG-WHT-330ML-001' } });
+    await screen.findByText('Stock of MUG-WHT-330ML-001 per week');
+
+    await fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'TSH-WHT-M-001' } });
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(screen.queryByText(/^Stock of/)).not.toBeInTheDocument();
   });
 
   it('closes the live stream when the page is left', () => {

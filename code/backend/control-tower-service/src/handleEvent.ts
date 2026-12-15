@@ -56,10 +56,11 @@ async function logEvent(event: EventEnvelope): Promise<void> {
 
 /**
  * The category of an event type is its prefix, e.g. `print.started` → `PRINT`.
+ * Also used for the commands the Control Tower sends itself, which go in the event log of their order (US-CT-30 AC4).
  *
  * @throws {Error} When the prefix is not an {@link EventCategory}, so the message is rejected instead of logged wrongly.
  */
-function categoryOf(eventType: string): EventCategory {
+export function categoryOf(eventType: string): EventCategory {
   const prefix = eventType.split('.')[0].toUpperCase();
   if (!isEventCategory(prefix)) throw new Error(`Unknown event category for event type "${eventType}"`);
   return prefix;
