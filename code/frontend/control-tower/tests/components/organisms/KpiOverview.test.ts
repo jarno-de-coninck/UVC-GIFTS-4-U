@@ -3,7 +3,7 @@
  *
  * @module tests/components/organisms/KpiOverview
  */
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, within } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
 import KpiOverview from '../../../src/lib/components/organisms/KpiOverview.svelte';
 import type { Kpi } from '../../../src/lib/types.js';
@@ -16,6 +16,23 @@ describe('KpiOverview', () => {
     const card = screen.getByRole('region', { name: 'On-time delivery' });
     expect(card).toHaveTextContent('91.7%');
     expect(card).toHaveTextContent('Off target');
+  });
+
+  it('US-CT-35 AC2: shows the number of open issues without a unit, with its status', () => {
+    render(KpiOverview, { props: { kpis: [{ name: 'OPEN_EXCEPTIONS', value: 7, status: 'WARNING' }] } });
+
+    const card = screen.getByRole('region', { name: 'Open issues' });
+    // The whole number is exactly "7": no unit after it
+    expect(within(card).getByText('7')).toBeInTheDocument();
+    expect(card).toHaveTextContent('Off target');
+  });
+
+  it('US-CT-35 AC2: shows 0 open issues as 0, not "-"', () => {
+    render(KpiOverview, { props: { kpis: [{ name: 'OPEN_EXCEPTIONS', value: 0, status: 'OK' }] } });
+
+    const card = screen.getByRole('region', { name: 'Open issues' });
+    expect(within(card).getByText('0')).toBeInTheDocument();
+    expect(card).toHaveTextContent('On target');
   });
 
   it('US-CT-35 AC1: leaves out a KPI it does not know yet, such as one a newer backend sends', () => {
