@@ -12,6 +12,7 @@ import { fetchOrders } from '../../src/lib/api.js';
 import { fetchAffectedOrders } from '../../src/lib/api.js';
 import { order } from '../helpers/testData.js';
 import { fetchOrder } from '../../src/lib/api.js';
+import { setPriority } from '../../src/lib/api.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
@@ -177,5 +178,33 @@ describe('requestAction', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 409 })));
 
     await expect(requestAction(reprint)).rejects.toEqual(new ConflictError(body.error.message));
+  });
+});
+
+/** Tests for changing the priority of an order. */
+describe('setPriority', () => {
+  it('US-CT-16 AC1: patches the order with the new priority and returns the order the API saved', async () => {
+    const saved = order({ order_id: 'order-1', is_priority: true });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(saved)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await setPriority('order-1', true)).toEqual(saved);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/orders\/order-1$/),
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ is_priority: true }) })
+    );
+  });
+
+  it('throws when the API refuses the change', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+
+    await expect(setPriority('order-1', true)).rejects.toThrow('Could not change the priority (404)');
+  });
+
+  it('throws a ConflictError with the message of the API when the order is already delivered', async () => {
+    const body = { error: { code: 'CONFLICT', message: 'Order G4U-2026-000123 is already delivered.' } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 409 })));
+
+    await expect(setPriority('order-1', true)).rejects.toEqual(new ConflictError(body.error.message));
   });
 });
