@@ -146,7 +146,7 @@ export type KpiStatus = 'OK' | 'WARNING' | 'CRITICAL';
 
 /** The Kpi resource: one number of the KPI overview. More KPIs are added per acceptance criterion. */
 export interface Kpi {
-  name: 'ON_TIME_PERCENTAGE';
+  name: 'ON_TIME_PERCENTAGE' | 'OPEN_EXCEPTIONS';
   /** Null when there is no data for it in the period */
   value: number | null;
   /** Null together with the value: no data, so no colour */

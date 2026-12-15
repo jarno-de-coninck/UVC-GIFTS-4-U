@@ -7,7 +7,9 @@
 
   /** The name and the unit of every KPI, as in the prototype. */
   const KPIS: Record<Kpi['name'], { label: string; unit: string }> = {
-    ON_TIME_PERCENTAGE: { label: 'On-time delivery', unit: '%' }
+    ON_TIME_PERCENTAGE: { label: 'On-time delivery', unit: '%' },
+    // "now": the caption above says "Last 12 weeks", but this one counts the issues open today
+    OPEN_EXCEPTIONS: { label: 'Open issues now', unit: '' }
   };
 </script>
 

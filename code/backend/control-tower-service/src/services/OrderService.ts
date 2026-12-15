@@ -78,7 +78,7 @@ const toTrackedOrder = (order: TrackedOrderRow, restockDates: RestockDates): Tra
  * The overview only lists open orders: an order is open until it is delivered,
  * and again while a return of it has no agreed outcome yet (US-CT-11 AC8).
  */
-const openOrders = {
+export const openOrders = {
   OR: [{ currentStatus: { not: 'DELIVERED' } }, { returns: { some: { outcome: null } } }],
 } satisfies Prisma.TrackedOrderWhereInput;
 
