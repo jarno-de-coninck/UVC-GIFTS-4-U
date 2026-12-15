@@ -10,6 +10,7 @@ import { enqueueOutboxEvent } from '../messaging/OutboxRelay.js';
 import type { OrderReceivedEvent } from '../messaging/incomingSchemas.js';
 import type { WarehouseEvent } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
+import { checkAndOrderRestockInTx } from './restockService.js';
 
 export interface StockShortage {
   sku: string;
@@ -193,6 +194,10 @@ export function reserveOrder(
       };
 
       await enqueueOutboxEvent(tx, reservedEvent);
+
+      for (const sku of skus) {
+        await checkAndOrderRestockInTx(tx, sku);
+      }
 
       return { status: 'RESERVED', event: reservedEvent };
     }),
