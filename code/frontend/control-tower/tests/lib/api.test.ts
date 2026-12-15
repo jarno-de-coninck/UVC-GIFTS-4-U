@@ -252,6 +252,15 @@ describe('fetchTrends', () => {
     expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends$/));
   });
 
+  it('US-CT-34 AC2: asks for the stock level of the chosen SKU', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [] })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchTrends('MUG-WHT-330ML-001');
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends\?sku=MUG-WHT-330ML-001$/));
+  });
+
   it('throws when the API answers with an error', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
 

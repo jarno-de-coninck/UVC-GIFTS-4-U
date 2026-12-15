@@ -1,14 +1,14 @@
 /**
  * Component test for the Insights page.
  *
- * `fetchTrends` and `subscribeToOrders` are mocked, so the test doesn't need the API gateway.
+ * `fetchTrends`, `fetchStock` and `subscribeToOrders` are mocked, so the test doesn't need the API gateway.
  *
  * @module tests/routes/insights/insightsPage
  */
-import { render, screen } from '@testing-library/svelte';
-import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { describe, it, expect, vi, onTestFinished } from 'vitest';
 import Page from '../../../src/routes/insights/+page.svelte';
-import { fetchTrends } from '../../../src/lib/api.js';
+import { fetchStock, fetchTrends } from '../../../src/lib/api.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
 const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
@@ -61,6 +61,30 @@ describe('insights page', () => {
     await new Promise((resolve) => setTimeout(resolve));
 
     expect(screen.getByLabelText('Week of 23 Nov 2026: 5')).toBeInTheDocument();
+  });
+
+  it('US-CT-34 AC2: shows the stock level per week of the SKU the employee chooses', async () => {
+    // Every load asks for both, so the mocks stay until the test ends; then back to the empty defaults
+    onTestFinished(() => {
+      vi.mocked(fetchStock).mockResolvedValue([]);
+      vi.mocked(fetchTrends).mockResolvedValue([]);
+    });
+    vi.mocked(fetchStock).mockResolvedValue([
+      { sku: 'MUG-WHT-330ML-001', product_name: 'Mug', current_stock: 40, reorder_point: 100, is_stock_risk: true }
+    ]);
+    vi.mocked(fetchTrends).mockImplementation(async (sku) => [
+      { week_start_date: '2026-11-23', order_count: 5, ...(sku && { stock_level: 40 }) }
+    ]);
+    render(Page);
+    // No stock chart until an SKU is chosen
+    await screen.findByRole('option', { name: 'Mug (MUG-WHT-330ML-001)' });
+    expect(screen.queryByText(/^Stock of/)).not.toBeInTheDocument();
+
+    await fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'MUG-WHT-330ML-001' } });
+
+    expect(fetchTrends).toHaveBeenLastCalledWith('MUG-WHT-330ML-001');
+    expect(await screen.findByText('Stock of MUG-WHT-330ML-001 per week')).toBeInTheDocument();
+    expect(screen.getByLabelText('Week of 23 Nov 2026: 40')).toBeInTheDocument();
   });
 
   it('closes the live stream when the page is left', () => {
