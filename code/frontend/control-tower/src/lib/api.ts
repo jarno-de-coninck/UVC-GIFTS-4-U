@@ -118,9 +118,14 @@ export async function setPriority(orderId: string, isPriority: boolean): Promise
   return res.json();
 }
 
-/** The numbers per week of the last 12 weeks, oldest first, for the Insights page. */
-export async function fetchTrends(): Promise<StockTrend[]> {
-  const res = await fetch(`${API_URL}/trends`);
+/**
+ * The numbers per week of the last 12 weeks, oldest first, for the Insights page.
+ *
+ * @param sku - Also the stock level of this SKU per week (US-CT-34 AC2); '' for only the orders.
+ */
+export async function fetchTrends(sku = ''): Promise<StockTrend[]> {
+  const query = sku ? `?${new URLSearchParams({ sku })}` : '';
+  const res = await fetch(`${API_URL}/trends${query}`);
   if (!res.ok) throw new Error(`Could not load the trends (${res.status})`);
   return (await res.json()).data;
 }

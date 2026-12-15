@@ -15,6 +15,7 @@ const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
 
 vi.mock('../../../src/lib/api.js', () => ({
   fetchTrends: vi.fn().mockResolvedValue([]),
+  fetchStock: vi.fn().mockResolvedValue([]),
   subscribeToOrders: vi.fn((onChange: () => void) => {
     live.sendUpdate = onChange;
     return live.close;
