@@ -99,3 +99,25 @@ describe('Timeline', () => {
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 });
+
+/** Tests for US-CT-30 AC4: an action the employee started shows in the timeline. */
+describe('Timeline with actions', () => {
+  it('AC4: shows a reprint and a re-delivery with their time, sent by the Control Tower', () => {
+    const events = [
+      orderEvent({ event_id: '1', event_type: 'reprint.requested', producer: 'CONTROL_TOWER', occurred_at: '2026-12-01T09:00:00.000Z' }),
+      orderEvent({ event_id: '2', event_type: 'shipment.redelivery.requested', producer: 'CONTROL_TOWER', occurred_at: '2026-12-02T09:00:00.000Z' }),
+    ];
+
+    render(Timeline, { props: { events } });
+
+    const [reprint, redelivery] = screen.getAllByRole('listitem');
+    expect(reprint).toHaveTextContent('Reprint requested');
+    expect(reprint).toHaveTextContent('1 Dec, 10:00');
+    expect(reprint).toHaveTextContent('Control Tower');
+    expect(redelivery).toHaveTextContent('Re-delivery requested');
+    expect(redelivery).toHaveTextContent('2 Dec, 10:00');
+    expect(redelivery).toHaveTextContent('Control Tower');
+    // An action solves an issue, so it is no issue itself
+    expect(screen.queryByText('Issue')).not.toBeInTheDocument();
+  });
+});
