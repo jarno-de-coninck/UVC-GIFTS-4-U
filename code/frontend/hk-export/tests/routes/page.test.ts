@@ -5,7 +5,7 @@
  *
  * @module tests/routes/page
  */
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
 import { dispatchRestockOrder, fetchRestockOrders } from '../../src/lib/api/hkApi.js';
@@ -121,7 +121,7 @@ describe('restock orders page', () => {
     const showPartlyDispatchedOrder = async () => {
       vi.mocked(fetchRestockOrders).mockResolvedValue([restockOrder({ status: 'PARTIALLY_DISPATCHED', quantity_dispatched: 20 })]);
       render(Page);
-      return screen.findByRole('button', { name: `Dispatch restock order ${FIRST_ID}` });
+      return screen.findByRole('button', { name: 'Dispatch MUG-WHT-330ML-001' });
     };
 
     it('sends the open quantity and shows the new status in the table', async () => {
@@ -154,6 +154,19 @@ describe('restock orders page', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(`Restock order ${FIRST_ID} is already fully dispatched`);
       expect(screen.getByRole('table')).toBeInTheDocument();
       expect(button).toBeEnabled();
+    });
+
+    it('removes an old refusal once a live update shows the latest state', async () => {
+      vi.mocked(dispatchRestockOrder).mockRejectedValue(new RefusedError(`Restock order ${FIRST_ID} is already fully dispatched`));
+      const button = await showPartlyDispatchedOrder();
+      await fireEvent.click(button);
+      await screen.findByRole('alert');
+      vi.mocked(fetchRestockOrders).mockResolvedValue([restockOrder({ status: 'DISPATCHED', quantity_dispatched: 50 })]);
+
+      live.sendUpdate();
+
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      expect(within(screen.getAllByRole('row')[1]!).getByText('Dispatched')).toBeInTheDocument();
     });
 
     it.each([

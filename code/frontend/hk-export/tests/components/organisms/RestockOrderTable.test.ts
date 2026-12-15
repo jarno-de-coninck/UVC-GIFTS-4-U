@@ -25,7 +25,8 @@ describe('RestockOrderTable', () => {
 
     const row = screen.getAllByRole('row')[1]!;
     expect(within(row).getByText('aaaaaaaa-1111-4111-8111-111111111111')).toBeInTheDocument();
-    expect(within(row).getByText('MUG-WHT-330ML-001')).toBeInTheDocument();
+    // A cell, because the Dispatch button also carries the SKU for screen readers
+    expect(within(row).getByRole('cell', { name: 'MUG-WHT-330ML-001' })).toBeInTheDocument();
     expect(within(row).getByText('50')).toBeInTheDocument();
     expect(within(row).getByText('Confirmed')).toBeInTheDocument();
     expect(within(row).getByText('16 Dec 2026')).toBeInTheDocument();
@@ -56,17 +57,23 @@ describe('RestockOrderTable', () => {
       expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 
+    it('names the button after the SKU for screen readers, not after the long restock order id', () => {
+      render(RestockOrderTable, { props: { orders: [restockOrder()] } });
+
+      expect(screen.getByRole('button')).toHaveAccessibleName('Dispatch MUG-WHT-330ML-001');
+    });
+
     it('passes the order of the clicked row to ondispatch', async () => {
-      const second = restockOrder({ restock_order_id: SECOND_ID });
+      const second = restockOrder({ restock_order_id: SECOND_ID, sku: 'TSH-WHT-S-001' });
       const ondispatch = vi.fn();
       render(RestockOrderTable, { props: { orders: [restockOrder(), second], ondispatch } });
 
-      await fireEvent.click(screen.getByRole('button', { name: `Dispatch restock order ${SECOND_ID}` }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Dispatch TSH-WHT-S-001' }));
 
       expect(ondispatch).toHaveBeenCalledWith(second);
     });
 
-    it('disables every Dispatch button while an order is being dispatched', () => {
+    it('disables every Dispatch button while an order is being dispatched, and says so to screen readers too', () => {
       const orders = [restockOrder(), restockOrder({ restock_order_id: SECOND_ID })];
 
       render(RestockOrderTable, { props: { orders, dispatching: FIRST_ID } });
@@ -74,7 +81,7 @@ describe('RestockOrderTable', () => {
       const buttons = screen.getAllByRole('button');
       expect(buttons).toHaveLength(2);
       for (const button of buttons) expect(button).toBeDisabled();
-      expect(buttons[0]).toHaveTextContent('Dispatching...');
+      expect(buttons[0]).toHaveAccessibleName('Dispatching... MUG-WHT-330ML-001');
     });
   });
 });

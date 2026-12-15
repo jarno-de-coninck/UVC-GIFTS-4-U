@@ -49,11 +49,12 @@
               <button
                 type="button"
                 class="border-2 border-ink bg-yellow px-3 py-1 font-semibold whitespace-nowrap shadow-[3px_3px_0_var(--color-ink)] hover:translate-x-0.5 hover:translate-y-0.5 hover:shadow-[1px_1px_0_var(--color-ink)] disabled:cursor-not-allowed disabled:opacity-60"
-                aria-label="Dispatch restock order {order.restock_order_id}"
                 disabled={dispatching !== null}
                 onclick={() => ondispatch(order)}
               >
                 {dispatching === order.restock_order_id ? 'Dispatching...' : 'Dispatch'}
+                <!-- Read out by screen readers only, so they know which order; the visible text stays part of the name -->
+                <span class="sr-only">{order.sku}</span>
               </button>
             {/if}
           </td>
