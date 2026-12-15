@@ -32,8 +32,22 @@ const toOrderReturn = (orderReturn: TrackedOrderRow['returns'][number] | undefin
     ? { return_id: orderReturn.returnId, step: orderReturn.step, reason: orderReturn.reason, outcome: orderReturn.outcome }
     : null;
 
+/** The expected delivery date per SKU of the open restock orders (US-CT-19 AC3). Only the earliest per SKU. */
+type RestockDates = Map<string, Date>;
+
+/** Loads the {@link RestockDates}: the restock orders that are not delivered yet and have an expected date. */
+async function findRestockDates(): Promise<RestockDates> {
+  const restocks = await prisma.restockOrder.findMany({
+    where: { status: { not: 'DELIVERED' }, expectedDeliveryDate: { not: null } },
+    // Latest first: a Map keeps the last value per key, so the earliest date wins
+    orderBy: { expectedDeliveryDate: 'desc' },
+    select: { sku: true, expectedDeliveryDate: true },
+  });
+  return new Map(restocks.flatMap(({ sku, expectedDeliveryDate }) => (expectedDeliveryDate ? [[sku, expectedDeliveryDate]] : [])));
+}
+
 /** Maps a database row to the TrackedOrder resource of the API spec, in snake_case. */
-const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
+const toTrackedOrder = (order: TrackedOrderRow, restockDates: RestockDates): TrackedOrder => ({
   order_id: order.orderId,
   order_number: order.orderNumber,
   customer_type: order.customerType,
@@ -48,13 +62,25 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
     exception_id: exception.exceptionId,
     exception_type: exception.exceptionType,
     revised_delivery_date: exception.revisedDeliveryDate?.toISOString() ?? null,
+    sku: exception.sku,
+    // Only an out-of-stock issue has a SKU, so only a shortage waits for a restock. And only while the order waits
+    // for stock: once it is reserved the restock no longer matters, even while the issue is still open, as in the overview
+    expected_restock_date:
+      order.currentStatus === 'ORDER_RECEIVED' && exception.sku
+        ? (restockDates.get(exception.sku)?.toISOString() ?? null)
+        : null,
     created_at: exception.createdAt.toISOString(),
   })),
   latest_return: toOrderReturn(order.returns[0]),
 });
 
-/** An order is open until it is delivered: the overview only lists open orders. */
-const openOrders = { currentStatus: { not: 'DELIVERED' } } satisfies Prisma.TrackedOrderWhereInput;
+/**
+ * The overview only lists open orders: an order is open until it is delivered,
+ * and again while a return of it has no agreed outcome yet (US-CT-11 AC8).
+ */
+const openOrders = {
+  OR: [{ currentStatus: { not: 'DELIVERED' } }, { returns: { some: { outcome: null } } }],
+} satisfies Prisma.TrackedOrderWhereInput;
 
 /**
  * The order of the overview: priority orders on top (US-CT-14 AC2, US-CT-16 AC2), the earliest promised
@@ -66,26 +92,34 @@ const overviewOrder = [
   { orderNumber: 'asc' },
 ] satisfies Prisma.TrackedOrderOrderByWithRelationInput[];
 
+/**
+ * The order of the orders affected by a short SKU: B2B above B2C (US-CT-23 AC3), then as in the overview.
+ * Not by priority alone: a B2C order can be a priority order too (US-CT-16). 'B2B' sorts before 'B2C'.
+ */
+const affectedOrder = [{ customerType: 'asc' }, ...overviewOrder] satisfies Prisma.TrackedOrderOrderByWithRelationInput[];
+
 /** Reads tracked orders and returns them as API resources. */
 export class OrderService {
   /**
    * One page of the open orders for the overview, in the order of {@link overviewOrder}, also with a filter (US-CT-14 AC4).
+   * With a SKU, the orders affected by that SKU, in the order of {@link affectedOrder}.
    *
    * @param pagination - Which page, and how many orders per page.
    * @param filters - Only the open orders that match, e.g. one status or one SKU.
    */
   async listOrders({ page, pageSize }: Pagination, { status, sku }: OrderFilters = {}): Promise<Page<TrackedOrder>> {
-    // AND, so a filter on DELIVERED can't undo the open orders rule. An undefined filter filters nothing:
+    // AND, so a filter on DELIVERED only finds delivered orders with an open return. An undefined filter filters nothing:
     // items must stay undefined without a SKU, because `some: {}` would leave out orders without items
     const where = {
       AND: [openOrders, { currentStatus: status, items: sku ? { some: { sku } } : undefined }],
     } satisfies Prisma.TrackedOrderWhereInput;
     // One transaction, so the page and the total come from the same moment. Both count only the matching orders
     const [orders, total] = await prisma.$transaction([
-      prisma.trackedOrder.findMany({ where, include, orderBy: overviewOrder, skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.trackedOrder.findMany({ where, include, orderBy: sku ? affectedOrder : overviewOrder, skip: (page - 1) * pageSize, take: pageSize }),
       prisma.trackedOrder.count({ where }),
     ]);
-    return { data: orders.map(toTrackedOrder), page, page_size: pageSize, total };
+    const restockDates = await findRestockDates();
+    return { data: orders.map((order) => toTrackedOrder(order, restockDates)), page, page_size: pageSize, total };
   }
 
   /**
@@ -97,7 +131,7 @@ export class OrderService {
   async getOrder(orderId: string): Promise<TrackedOrder> {
     const order = await prisma.trackedOrder.findUnique({ where: { orderId }, include });
     if (!order) throw new NotFoundError(`Order ${orderId} not found.`);
-    return toTrackedOrder(order);
+    return toTrackedOrder(order, await findRestockDates());
   }
 
   /**
@@ -123,6 +157,6 @@ export class OrderService {
         data: { eventType: 'order.priority_changed', correlationId: orderId, payload: { order_id: orderId, is_priority: isPriority } },
       }),
     ]);
-    return toTrackedOrder(order);
+    return toTrackedOrder(order, await findRestockDates());
   }
 }

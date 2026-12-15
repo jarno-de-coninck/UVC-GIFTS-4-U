@@ -64,6 +64,8 @@ export const restockConfirmedSchema = restockOrderedSchema.extend({
 
 /** The parts of a problem event the Control Tower uses: its ExceptionInfo (products/api-message-design.md). */
 export const exceptionEventSchema = z.object({
+  /** The SKU that is short: only stock.out_of_stock sends it */
+  sku: z.string().min(1).optional(),
   exception: z.object({
     // The Prisma enum, so the message and the database accept the same exception types
     exception_type: z.enum(ExceptionType),

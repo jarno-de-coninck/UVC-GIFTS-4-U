@@ -12,6 +12,7 @@ const EVENT_LABELS: Partial<Record<string, string>> = {
   'print.ready_to_ship': 'Ready to ship',
   'print.delayed': 'Print delayed',
   'print.failed': 'Print failed',
+  'reprint.requested': 'Reprint requested',
   'transport.requested': 'Transport requested',
   'shipment.registered': 'Shipment registered',
   'shipment.picked_up': 'Shipment picked up',
@@ -19,6 +20,7 @@ const EVENT_LABELS: Partial<Record<string, string>> = {
   'shipment.delivered': 'Shipment delivered',
   'shipment.delayed': 'Shipment delayed',
   'shipment.failed': 'Shipment failed',
+  'shipment.redelivery.requested': 'Re-delivery requested',
   'return.requested': 'Return requested',
   'return.received': 'Return received',
   'return.resolved': 'Return resolved'

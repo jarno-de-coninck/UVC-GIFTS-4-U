@@ -48,4 +48,19 @@ describe('WeeklyChart', () => {
 
     expect(bars().map((bar) => bar.style.height)).toEqual(['0px', '0px']);
   });
+
+  it('US-CT-34 AC2: shows a week without a known number as unknown, not as 0, and scales the other weeks', () => {
+    const weeks = [
+      { week_start_date: '2026-11-16', value: null },
+      { week_start_date: '2026-11-23', value: 40 }
+    ];
+
+    render(WeeklyChart, { props: { title: 'Stock per week', weeks } });
+
+    const [unknown, known] = screen.getAllByRole('listitem');
+    expect(unknown).toHaveAttribute('aria-label', 'Week of 16 Nov 2026: unknown');
+    expect(unknown).toHaveTextContent('–');
+    expect(known).toHaveAttribute('aria-label', 'Week of 23 Nov 2026: 40');
+    expect(bars().map((bar) => bar.style.height)).toEqual(['0px', '140px']);
+  });
 });

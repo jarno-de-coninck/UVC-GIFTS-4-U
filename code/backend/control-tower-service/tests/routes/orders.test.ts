@@ -5,6 +5,7 @@
  *
  * @module tests/routes/orders
  */
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
 import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
@@ -171,6 +172,24 @@ describe('GET /orders', () => {
     expect(res.body).toMatchObject({ current_status: 'DELIVERED' });
   });
 
+  it('US-CT-11 AC8: lists a delivered order again while its return has no outcome, also in the total', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    await handleEvent(envelope('return.requested', { return_id: RETURN_ID, order_id: ORDER_ID, reason: 'DAMAGED' }, 'WEBSHOP'));
+
+    const res = await request(app).get('/orders');
+    expect(res.body).toMatchObject({ data: [expect.objectContaining({ order_number: 'G4U-2026-000123', current_status: 'DELIVERED' })], total: 1 });
+  });
+
+  it('US-CT-11 AC8: leaves the delivered order out again once the outcome of its return is agreed', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+    await handleEvent(envelope('return.requested', { return_id: RETURN_ID, order_id: ORDER_ID, reason: 'DAMAGED' }, 'WEBSHOP'));
+
+    await handleEvent(envelope('return.resolved', { return_id: RETURN_ID, order_id: ORDER_ID, resolution: 'REFUND' }, 'WEBSHOP'));
+
+    expect((await request(app).get('/orders')).body).toMatchObject({ data: [], total: 0 });
+  });
+
   it('US-CT-09 AC1: returns the open exceptions of every order', async () => {
     // The order from beforeEach; LOST_PACKAGE is a quantity problem (products/api-message-design.md)
     await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
@@ -240,6 +259,27 @@ describe('GET /orders', () => {
     ]);
   });
 
+  it('US-CT-19 AC2: returns the SKU that is short with an out-of-stock issue', async () => {
+    const outOfStock = { order_id: ORDER_ID, sku: 'TSH-WHT-M-001', quantity_requested: 2, quantity_available: 0 };
+    await handleEvent(envelope('stock.out_of_stock', { ...outOfStock, ...exceptionInfo('OUT_OF_STOCK', 'QUANTITY') }, 'WAREHOUSE'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ open_exceptions: [expect.objectContaining({ exception_type: 'OUT_OF_STOCK', sku: 'TSH-WHT-M-001' })] }),
+    ]);
+  });
+
+  it('US-CT-19 AC2: returns no SKU for an issue that is not out of stock', async () => {
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ open_exceptions: [expect.objectContaining({ exception_type: 'LOST_PACKAGE', sku: null })] }),
+    ]);
+  });
+
   it('returns the first page of 25 orders when no page is asked for', async () => {
     const res = await request(app).get('/orders');
 
@@ -280,7 +320,7 @@ describe('GET /orders', () => {
     });
   });
 
-  it('US-CT-13 AC1: returns no orders for status DELIVERED, because delivered orders are not open', async () => {
+  it('US-CT-13 AC1: returns no orders for status DELIVERED while no delivered order has an open return', async () => {
     await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
 
     const res = await request(app).get('/orders?status=DELIVERED');
@@ -662,5 +702,108 @@ describe('GET /orders/:orderId/events', () => {
 
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Order ${unknownOrderId} not found.` } });
+  });
+});
+
+/** Tests for US-CT-19 AC3: an order that waits for stock shows when the restock is expected. */
+describe('expected restock date', () => {
+  const SKU = 'MUG-WHT-330ML-001';
+
+  /** The Warehouse orders a restock of the SKU, and Hong Kong Novelty Goods confirms it with the expected date if given. */
+  const orderRestock = async (sku: string, expectedDeliveryDate?: string) => {
+    const restockOrderId = randomUUID();
+    await handleEvent(
+      envelope('restock.ordered', { restock_order_id: restockOrderId, sku, quantity_ordered: 500, trigger_type: 'AUTOMATIC' }, 'WAREHOUSE', restockOrderId),
+    );
+    if (expectedDeliveryDate) {
+      await handleEvent(
+        envelope('restock.confirmed', { restock_order_id: restockOrderId, sku, quantity_ordered: 500, expected_delivery_date: expectedDeliveryDate }, 'HK_EXPORT', restockOrderId),
+      );
+    }
+    return restockOrderId;
+  };
+
+  /** The Warehouse reports that the SKU is short for the order from beforeEach. */
+  const reportOutOfStock = (sku = SKU) =>
+    handleEvent(
+      envelope('stock.out_of_stock', { order_id: ORDER_ID, sku, quantity_requested: 1, quantity_available: 0, ...exceptionInfo('OUT_OF_STOCK', 'QUANTITY') }, 'WAREHOUSE'),
+    );
+
+  /** The expected restock date of the first issue of the order from beforeEach, as its detail page gets it. */
+  const expectedRestockDate = async () => (await request(app).get(`/orders/${ORDER_ID}`)).body.open_exceptions[0].expected_restock_date;
+
+  beforeEach(async () => {
+    await prisma.restockOrder.deleteMany();
+  });
+
+  it('AC3: returns the expected date of the open restock order for the SKU that is short', async () => {
+    await orderRestock(SKU, '2026-12-14T12:00:00Z');
+    await reportOutOfStock();
+
+    expect(await expectedRestockDate()).toBe('2026-12-14T12:00:00.000Z');
+  });
+
+  it('AC3: returns the earliest date when several restock orders for the SKU are open', async () => {
+    await orderRestock(SKU, '2026-12-20T12:00:00Z');
+    await orderRestock(SKU, '2026-12-14T12:00:00Z');
+    await orderRestock(SKU, '2026-12-17T12:00:00Z');
+    await reportOutOfStock();
+
+    expect(await expectedRestockDate()).toBe('2026-12-14T12:00:00.000Z');
+  });
+
+  it('AC3: returns null while the restock order is not confirmed, so it has no expected date', async () => {
+    await orderRestock(SKU);
+    await reportOutOfStock();
+
+    expect(await expectedRestockDate()).toBeNull();
+  });
+
+  it('AC3: returns null when the restock order is already delivered', async () => {
+    const restockOrderId = await orderRestock(SKU, '2026-12-14T12:00:00Z');
+    await prisma.restockOrder.update({ where: { restockOrderId }, data: { status: 'DELIVERED' } });
+    await reportOutOfStock();
+
+    expect(await expectedRestockDate()).toBeNull();
+  });
+
+  it('AC3: returns null once the stock is reserved, even while the issue is still open', async () => {
+    await orderRestock(SKU, '2026-12-14T12:00:00Z');
+    await reportOutOfStock();
+    await handleEvent(envelope('stock.reserved', { order_id: ORDER_ID }, 'WAREHOUSE'));
+
+    expect(await expectedRestockDate()).toBeNull();
+  });
+
+  it('AC3: returns null when only another SKU is restocked', async () => {
+    await orderRestock('TSH-WHT-M-001', '2026-12-14T12:00:00Z');
+    await reportOutOfStock();
+
+    expect(await expectedRestockDate()).toBeNull();
+  });
+
+  it('AC3: returns null for an issue that is not out of stock', async () => {
+    await orderRestock(SKU, '2026-12-14T12:00:00Z');
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+
+    expect(await expectedRestockDate()).toBeNull();
+  });
+
+  it('AC3: returns the date in the overview too, as both get the same TrackedOrder', async () => {
+    await orderRestock(SKU, '2026-12-14T12:00:00Z');
+    await reportOutOfStock();
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data[0].open_exceptions[0].expected_restock_date).toBe('2026-12-14T12:00:00.000Z');
+  });
+
+  it('AC3: returns the date after a priority change too, so the detail page keeps showing it', async () => {
+    await orderRestock(SKU, '2026-12-14T12:00:00Z');
+    await reportOutOfStock();
+
+    const res = await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    expect(res.body.open_exceptions[0].expected_restock_date).toBe('2026-12-14T12:00:00.000Z');
   });
 });

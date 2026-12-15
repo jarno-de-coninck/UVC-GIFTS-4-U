@@ -30,4 +30,23 @@ describe('webshop database schema', () => {
       expect(product.unitPrice.toNumber()).toBeGreaterThan(0);
     }
   });
+
+  it('starts every product without a stock report from the warehouse', async () => {
+    const products = await prisma.product.findMany();
+
+    for (const product of products) {
+      expect(product.cachedStockLevel).toBe(0);
+      expect(product.stockUpdatedAt).toBeNull();
+    }
+  });
+
+  it('stores the cached stock level and the time of the report', async () => {
+    const reportedAt = new Date('2026-12-07T14:00:00Z');
+
+    await prisma.product.update({ where: { sku: 'MUG-001' }, data: { cachedStockLevel: 42, stockUpdatedAt: reportedAt } });
+    const mug = await prisma.product.findUniqueOrThrow({ where: { sku: 'MUG-001' } });
+
+    expect(mug.cachedStockLevel).toBe(42);
+    expect(mug.stockUpdatedAt).toEqual(reportedAt);
+  });
 });

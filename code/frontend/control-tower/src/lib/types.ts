@@ -9,6 +9,10 @@ export type OrderException = {
   exception_type: ExceptionType;
   /** ISO 8601 timestamp of the new expected delivery date of a delay; null for other exceptions */
   revised_delivery_date: string | null;
+  /** The SKU that is short, for an OUT_OF_STOCK issue; null for other exceptions */
+  sku: string | null;
+  /** ISO 8601 timestamp of the earliest expected delivery of an open restock order for that SKU; null when none is expected */
+  expected_restock_date: string | null;
   /** ISO 8601 timestamp of when the partner reported it */
   created_at: string;
 };
@@ -68,6 +72,16 @@ export type OrderEvent = {
   producer: Partner;
 };
 
+/** One page of a list endpoint of the Control Tower API, in the list format of the API spec. */
+export type Page<T> = {
+  data: T[];
+  /** The page number, counted from 1 */
+  page: number;
+  page_size: number;
+  /** How many items there are on all pages together */
+  total: number;
+};
+
 /** The body of `POST /actions` for a reprint of one order item. */
 export type ReprintRequest = {
   action_type: 'REPRINT';
@@ -104,6 +118,8 @@ export type StockTrend = {
   week_start_date: string;
   /** Number of orders the webshop received that week */
   order_count: number;
+  /** Only when an SKU is asked for: its stock level at the end of the week, or null before its first known level */
+  stock_level?: number | null;
 };
 
 /** The StockItem resource of the Control Tower API: the last known stock of one SKU. */

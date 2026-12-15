@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { shipmentSchema } from '../events.js';
+import { categoryOf } from '../handleEvent.js';
+import { notifyOrdersChanged } from '../lib/live.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { ActionRequest, ExtraRestockRequest, RedeliveryRequest, ReprintRequest } from '../lib/actionRequest.js';
 import type { PartnerAction } from '../types/index.js';
@@ -28,12 +30,38 @@ const toPartnerAction = (action: PartnerActionRow): PartnerAction => ({
 /**
  * Saves an action and the command that starts it in one transaction (outbox pattern, products/api-message-design.md):
  * the background job sends the command, also when RabbitMQ is down right now.
+ * An action about an order also goes in the event history of that order, with its time (US-CT-30 AC4),
+ * and every open page hears that something changed, so its timeline shows it without a reload.
+ *
+ * @param orderId - The order the action is about; undefined for an extra restock, which is about an SKU.
  */
-async function saveWithCommand(action: Prisma.PartnerActionCreateInput, command: Prisma.OutboxEventCreateInput): Promise<PartnerAction> {
-  const [saved] = await prisma.$transaction([
-    prisma.partnerAction.create({ data: action, include: { partner: { select: { name: true } } } }),
-    prisma.outboxEvent.create({ data: command }),
-  ]);
+async function saveWithCommand(
+  action: Prisma.PartnerActionCreateInput,
+  command: Prisma.OutboxEventCreateInput,
+  orderId?: string,
+): Promise<PartnerAction> {
+  // One id and one time for the command and its event in the history, so they are the same event
+  const eventId = randomUUID();
+  const sentAt = new Date();
+  const saved = await prisma.$transaction(async (tx) => {
+    const created = await tx.partnerAction.create({ data: action, include: { partner: { select: { name: true } } } });
+    await tx.outboxEvent.create({ data: { ...command, eventId, createdAt: sentAt } });
+    if (orderId) {
+      await tx.orderEvent.create({
+        data: {
+          eventId,
+          eventType: command.eventType,
+          category: categoryOf(command.eventType),
+          payload: command.payload,
+          occurredAt: sentAt,
+          partner: { connect: { name: 'CONTROL_TOWER' } },
+          order: { connect: { orderId } },
+        },
+      });
+    }
+    return created;
+  });
+  notifyOrdersChanged();
   return toPartnerAction(saved);
 }
 
@@ -108,6 +136,7 @@ export class ActionService {
           reason: request.reason,
         },
       },
+      request.order_id,
     );
   }
 
@@ -166,6 +195,7 @@ export class ActionService {
           reason: request.reason,
         },
       },
+      request.order_id,
     );
   }
 }
