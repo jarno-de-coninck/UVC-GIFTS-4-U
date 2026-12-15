@@ -8,35 +8,66 @@ import type { ChannelModel } from 'amqplib';
 /** Called with the parsed message body. Resolves once the message is fully handled. */
 export type MessageHandler = (message: unknown) => Promise<void>;
 
+/** How long a failed message waits before it is requeued, in milliseconds. */
+export const DEFAULT_RETRY_DELAY_MS = 2000;
+
 /**
  * Starts consuming `queue` on a new channel of `connection`.
  *
- * A message is acknowledged (removed from the queue) only after `handler` resolves, so no stock
- * change is lost when the webshop stops halfway. When parsing or the handler fails, the message is
- * rejected without requeueing: a failure almost always means the message itself is wrong, and
- * requeueing it would retry it forever. The next stock change of that SKU corrects the stock anyway.
- *
- * Call on every (re)connect: a channel closes together with its connection.
+ * Invalid JSON is dropped immediately. When the handler fails, the message
+ * is requeued once after a short delay. If it fails again, it is dropped.
  *
  * @param connection - An open connection to the broker.
- * @param queue - The queue to consume, from messaging/topology.
+ * @param queue - The queue to consume.
  * @param handler - Handles one message at a time.
+ * @param retryDelayMs - Wait before requeueing a failed message.
  */
-export async function consume(connection: ChannelModel, queue: string, handler: MessageHandler): Promise<void> {
+export async function consume(
+  connection: ChannelModel,
+  queue: string,
+  handler: MessageHandler,
+  retryDelayMs = DEFAULT_RETRY_DELAY_MS,
+): Promise<void> {
   const channel = await connection.createChannel();
-  // One unacknowledged message at a time, so stock changes are applied in the order they arrive
+
   await channel.prefetch(1);
 
   await channel.consume(queue, async (msg) => {
-    // RabbitMQ sends null when the consumer is cancelled, e.g. the queue was deleted
     if (!msg) return;
 
+    let body: unknown;
+
     try {
-      await handler(JSON.parse(msg.content.toString()));
+      body = JSON.parse(msg.content.toString());
+    } catch (error) {
+      console.error(
+        `Could not read a message from ${queue}, dropping it:`,
+        error instanceof Error ? error.message : error,
+      );
+      channel.nack(msg, false, false);
+      return;
+    }
+
+    try {
+      await handler(body);
       channel.ack(msg);
     } catch (error) {
-      console.error(`Could not handle a message from ${queue}, dropping it:`, error instanceof Error ? error.message : error);
-      channel.nack(msg, false, false);
+      const retry = !msg.fields.redelivered;
+
+      console.error(
+        `Could not handle a message from ${queue}, ${retry ? `requeueing it once in ${retryDelayMs} ms` : 'dropping it after a retry'}:`,
+        error instanceof Error ? error.message : error,
+      );
+
+      if (retry) {
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+      }
+
+      try {
+        channel.nack(msg, false, retry);
+      } catch {
+        // The channel closed while waiting; RabbitMQ will redeliver the message.
+      }
     }
   });
 
