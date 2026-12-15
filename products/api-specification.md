@@ -370,7 +370,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | GET | `/restock-orders` | Restock orders with delays | 200 RestockOverview[] | Must Have |
 | POST | `/actions` | Start an action at a partner | 202 PartnerAction | Must Have |
 | GET | `/actions` | Actions and their status | 200 PartnerAction[] | Must Have |
-| GET | `/trends` | Orders and stock per SKU per week, from `from` to `to` (`YYYY-MM-DD`). By default the last 12 weeks, at most 104 weeks. Weeks start on Monday 00:00 Amsterdam time. Not paginated: returns `{ "data": [...] }` with every week of the period | 200 StockTrend[] | Should Have |
+| GET | `/trends` | Orders and stock per SKU per week, from `from` to `to` (`YYYY-MM-DD`). By default the last 12 weeks, at most 104 weeks. Weeks start on Monday 00:00 Amsterdam time. With `sku`, every week also has the stock level of that SKU. Not paginated: returns `{ "data": [...] }` with every week of the period | 200 StockTrend[] | Should Have |
 | GET | `/kpis` | KPI overview | 200 Kpi[] | Could Have |
 | POST | `/customer-updates` | Send an update to the customers of several orders | 202 | Could Have |
 
@@ -385,7 +385,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | StockItem | `STOCK_SNAPSHOT` | Adds `is_stock_risk` (true when `current_stock` is below `reorder_point`) |
 | RestockOverview | `RESTOCK_OVERVIEW` | |
 | PartnerAction | `PARTNER_ACTION` | |
-| StockTrend | `ORDER_EVENT` | Counted per week when requested, so it can't drift from the timeline: `week_start_date` (the Monday) and `order_count` (the `order.received` events of that week) |
+| StockTrend | `ORDER_EVENT` | Counted per week when requested, so it can't drift from the timeline: `week_start_date` (the Monday) and `order_count` (the `order.received` events of that week). Only with `sku`: `stock_level`, the `quantity_available` of the last `stock.level_changed` of that SKU up to the end of the week, or `null` before its first known level |
 | Kpi | | `name` (`ON_TIME_PERCENTAGE`, `OPEN_EXCEPTIONS` or `AVERAGE_LEAD_TIME_DAYS`), `value` (decimal) and `status` (`OK`, `WARNING` for orange or `CRITICAL` for red) |
 
 **TrackedOrder**
