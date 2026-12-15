@@ -102,6 +102,37 @@ describe('order detail page', () => {
     expect(live.close).toHaveBeenCalled();
   });
 
+  it('US-CT-21 AC7: shows "Order not found" for an unknown order', async () => {
+    vi.mocked(fetchOrder).mockResolvedValue(null);
+    // The API doesn't know its events either
+    vi.mocked(fetchOrderEvents).mockRejectedValueOnce(new Error('Could not load the events of the order (404)'));
+
+    render(Page, { props: { data: { orderId: 'unknown' } } });
+
+    expect(await screen.findByRole('heading', { name: 'Order not found' })).toBeInTheDocument();
+  });
+
+  it('US-CT-21 AC7: does not say "Order not found" when the order fails to load for another reason', async () => {
+    vi.mocked(fetchOrder).mockRejectedValue(new Error('Could not load the order (500)'));
+
+    render(Page, { props: { data: { orderId: '1' } } });
+    // Lets the failed load finish
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(screen.queryByText('Order not found')).not.toBeInTheDocument();
+  });
+
+  it('US-CT-21 AC7: shows the order instead of the message once it is received, without a reload', async () => {
+    vi.mocked(fetchOrder).mockResolvedValueOnce(null).mockResolvedValue(order({ order_id: '1', order_number: 'G4U-1' }));
+    render(Page, { props: { data: { orderId: '1' } } });
+    await screen.findByText('Order not found');
+
+    live.sendUpdate();
+
+    expect(await screen.findByRole('heading', { name: 'G4U-1' })).toBeInTheDocument();
+    expect(screen.queryByText('Order not found')).not.toBeInTheDocument();
+  });
+
   it('links back to the overview', () => {
     vi.mocked(fetchOrder).mockResolvedValue(order());
 

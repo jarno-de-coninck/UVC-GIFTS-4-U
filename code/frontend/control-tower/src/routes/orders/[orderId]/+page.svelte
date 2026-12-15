@@ -12,7 +12,8 @@
 
   let { data }: { data: { orderId: string } } = $props();
 
-  let order: TrackedOrder | undefined = $state();
+  /** undefined while it loads, null for an unknown order */
+  let order: TrackedOrder | null | undefined = $state();
   let events: OrderEvent[] = $state([]);
   /** True while the "Change priority" dialog is open */
   let changingPriority = $state(false);
@@ -60,7 +61,10 @@
 </script>
 
 <p><a class="underline" href={resolve('/')}>← All orders</a></p>
-{#if order}
+{#if order === null}
+  <!-- A heading, so the page still says what it is about (US-CT-21 AC7) -->
+  <h1>Order not found</h1>
+{:else if order}
   <!-- As in the prototype: the order number with its badges, and "Change priority" on the right -->
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
