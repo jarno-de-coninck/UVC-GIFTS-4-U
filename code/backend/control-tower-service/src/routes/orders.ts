@@ -17,6 +17,7 @@ export const ordersRouter = Router();
 
 /**
  * `GET /orders` - one page of the open orders for the overview: every order that is not delivered.
+ * Priority orders come first, then the earliest promised delivery date.
  * `?status=` shows only the open orders with that status.
  *
  * @example

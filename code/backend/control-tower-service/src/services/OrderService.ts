@@ -48,10 +48,20 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
 /** An order is open until it is delivered: the overview only lists open orders. */
 const openOrders = { currentStatus: { not: 'DELIVERED' } } satisfies Prisma.TrackedOrderWhereInput;
 
+/**
+ * The order of the overview: priority orders on top (US-CT-14 AC2, US-CT-16 AC2), the earliest promised
+ * delivery date first within each group (US-CT-14 AC3), and the order number last, so every page stays the same.
+ */
+const overviewOrder = [
+  { isPriority: 'desc' },
+  { promisedDeliveryDate: 'asc' },
+  { orderNumber: 'asc' },
+] satisfies Prisma.TrackedOrderOrderByWithRelationInput[];
+
 /** Reads tracked orders and returns them as API resources. */
 export class OrderService {
   /**
-   * One page of the open orders for the overview, sorted by order number so every page stays the same.
+   * One page of the open orders for the overview, in the order of {@link overviewOrder}, also with a filter (US-CT-14 AC4).
    *
    * @param pagination - Which page, and how many orders per page.
    * @param filters - Only the open orders that match, e.g. one status or one SKU.
@@ -64,7 +74,7 @@ export class OrderService {
     } satisfies Prisma.TrackedOrderWhereInput;
     // One transaction, so the page and the total come from the same moment. Both count only the matching orders
     const [orders, total] = await prisma.$transaction([
-      prisma.trackedOrder.findMany({ where, include, orderBy: { orderNumber: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.trackedOrder.findMany({ where, include, orderBy: overviewOrder, skip: (page - 1) * pageSize, take: pageSize }),
       prisma.trackedOrder.count({ where }),
     ]);
     return { data: orders.map(toTrackedOrder), page, page_size: pageSize, total };
