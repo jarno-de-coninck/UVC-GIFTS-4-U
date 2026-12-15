@@ -312,4 +312,52 @@ describe('stockMovementService', () => {
     expect(sender.send).toHaveBeenCalledTimes(50);
     expect(await prisma.outboxEvent.count({ where: { publishedAt: null } })).toBe(0);
   });
+
+  it('allows positive restock movements even when stock is below reserved, while refusing negative ones', async () => {
+    await prisma.inventoryItem.update({
+      where: { sku: 'MUG-001' },
+      data: { quantityOnHand: 4 },
+    });
+    await prisma.stockReservation.create({
+      data: {
+        orderId: randomUUID(),
+        sku: 'MUG-001',
+        quantity: 10,
+        priorityTier: 'B2C',
+        status: ReservationStatus.ACTIVE,
+      },
+    });
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(
+      recordBlanksShipped(
+        { sku: 'MUG-001', quantity: 1, orderId: randomUUID(), idempotencyKey: 'k-below-res-neg' },
+        prisma,
+      ),
+    ).rejects.toThrow(BusinessRuleError);
+
+    const restock = await recordRestockDelivery(
+      {
+        sku: 'MUG-001',
+        quantity: 3,
+        restockOrderId: randomUUID(),
+        idempotencyKey: 'k-below-res-pos',
+      },
+      prisma,
+    );
+
+    expect(restock.applied).toBe(true);
+    expect(restock.quantity_on_hand).toBe(7);
+
+    const outbox = await prisma.outboxEvent.findMany();
+    expect(outbox).toHaveLength(1);
+    const payload = JSON.parse(outbox[0].payload) as {
+      data: { quantity_on_hand: number; quantity_reserved: number; quantity_available: number };
+    };
+    expect(payload.data.quantity_on_hand).toBe(7);
+    expect(payload.data.quantity_reserved).toBe(10);
+    expect(payload.data.quantity_available).toBe(0);
+
+    warnSpy.mockRestore();
+  });
 });

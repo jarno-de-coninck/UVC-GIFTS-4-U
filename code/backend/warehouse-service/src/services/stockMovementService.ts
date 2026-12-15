@@ -163,12 +163,12 @@ async function applyStockMovementInTx(
   });
 
   const quantityReserved = snapshot.stockReservations.reduce((sum, r) => sum + r.quantity, 0);
-  if (snapshot.quantityOnHand < quantityReserved) {
+  if (input.quantityDelta < 0 && snapshot.quantityOnHand < quantityReserved) {
     const reason = `Refused stock movement for '${input.sku}' (${input.movementType}, delta ${input.quantityDelta}): ${quantityReserved} units are actively reserved (ref ${input.referenceId}).`;
     console.warn(reason);
     throw new BusinessRuleError(reason);
   }
-  const quantityAvailable = snapshot.quantityOnHand - quantityReserved;
+  const quantityAvailable = Math.max(0, snapshot.quantityOnHand - quantityReserved);
   const reorderPoint = snapshot.seasonalThresholds[0]?.minStockLevel ?? snapshot.defaultReorderPoint;
 
   const stockChangedEvent: Extract<WarehouseEvent, { event_type: 'stock.level_changed' }> = {
