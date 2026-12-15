@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchRestockOrders, getHkApiBase, subscribeToRestockOrders } from '../../src/lib/api/hkApi.js';
+import { dispatchRestockOrder, fetchRestockOrders, getHkApiBase, subscribeToRestockOrders } from '../../src/lib/api/hkApi.js';
+import { RefusedError } from '../../src/lib/errors.js';
 import { restockOrder } from '../helpers/testData.js';
 
 afterEach(() => {
@@ -21,6 +22,43 @@ describe('fetchRestockOrders', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 502 })));
 
     await expect(fetchRestockOrders()).rejects.toThrow('Could not load the restock orders (502)');
+  });
+});
+
+describe('dispatchRestockOrder', () => {
+  const ID = 'aaaaaaaa-1111-4111-8111-111111111111';
+
+  it('sends POST /restock-orders/{id}/dispatch with the quantity and returns the updated order', async () => {
+    const dispatched = restockOrder({ status: 'DISPATCHED', quantity_dispatched: 50 });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(dispatched)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(dispatchRestockOrder(ID, 50, 'http://localhost:3000/api/hk-export')).resolves.toEqual(dispatched);
+    expect(fetchMock).toHaveBeenCalledWith(`http://localhost:3000/api/hk-export/restock-orders/${ID}/dispatch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ quantity_dispatched: 50 })
+    });
+  });
+
+  it.each([
+    [409, 'CONFLICT', `Restock order ${ID} is already fully dispatched`],
+    [422, 'BUSINESS_RULE_VIOLATED', 'You can dispatch at most 30 items.']
+  ])("throws a RefusedError with the API's message when HK refuses with %i", async (status, code, message) => {
+    const refusal = { error: { code, message } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(refusal), { status })));
+
+    await expect(dispatchRestockOrder(ID, 50)).rejects.toEqual(new RefusedError(message));
+  });
+
+  it("throws a plain error, not the gateway's technical message, when HK is down", async () => {
+    const unavailable = { error: { code: 'UNAVAILABLE', message: 'hk-export-service is unavailable' } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(unavailable), { status: 502 })));
+
+    const error = await dispatchRestockOrder(ID, 50).catch((caught: unknown) => caught);
+
+    expect(error).not.toBeInstanceOf(RefusedError);
+    expect(error).toEqual(new Error('Could not dispatch the restock order (502)'));
   });
 });
 
