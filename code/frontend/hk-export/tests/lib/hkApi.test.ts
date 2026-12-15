@@ -42,6 +42,7 @@ describe('dispatchRestockOrder', () => {
   });
 
   it.each([
+    [404, 'NOT_FOUND', `Restock order ${ID} does not exist`],
     [409, 'CONFLICT', `Restock order ${ID} is already fully dispatched`],
     [422, 'BUSINESS_RULE_VIOLATED', 'You can dispatch at most 30 items.']
   ])("throws a RefusedError with the API's message when HK refuses with %i", async (status, code, message) => {

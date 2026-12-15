@@ -28,7 +28,7 @@ export async function fetchRestockOrders(base = getHkApiBase()): Promise<Restock
  *
  * @param quantity - How many items to send: the whole open quantity, or less for a partial delivery.
  * @returns The restock order with its new status.
- * @throws {RefusedError} With the API's own message when HK refuses, e.g. an order that is already fully dispatched (409).
+ * @throws {RefusedError} With the API's own message when HK refuses, e.g. an order that does not exist (404) or is already fully dispatched (409).
  * @throws When the API answers with another error status, e.g. the gateway while HK is down (502), or cannot be reached.
  */
 export async function dispatchRestockOrder(restockOrderId: string, quantity: number, base = getHkApiBase()): Promise<RestockOrder> {
@@ -38,7 +38,7 @@ export async function dispatchRestockOrder(restockOrderId: string, quantity: num
     body: JSON.stringify({ quantity_dispatched: quantity })
   });
   // Only HK's own refusals are written for people; other errors, such as the gateway's, are technical
-  if (res.status === 409 || res.status === 422) throw new RefusedError((await res.json()).error.message);
+  if ([404, 409, 422].includes(res.status)) throw new RefusedError((await res.json()).error.message);
   if (!res.ok) throw new Error(`Could not dispatch the restock order (${res.status})`);
   return res.json();
 }
