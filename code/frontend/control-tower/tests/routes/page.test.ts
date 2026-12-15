@@ -367,6 +367,42 @@ describe('overview page', () => {
     await vi.waitFor(() => expect(window.scrollBy).toHaveBeenCalledWith(0, 200));
   });
 
+  it('US-CT-01 AC1: still shows the next page when a live update comes in while it loads', async () => {
+    let finishNext: (orders: ListPage<TrackedOrder>) => void = () => {};
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce(pageOf(30, printing))
+      .mockReturnValueOnce(new Promise((resolve) => (finishNext = resolve)))
+      .mockResolvedValueOnce(pageOf(30, inTransit));
+    render(Page);
+    await screen.findByText('G4U-1');
+
+    await clickNext();
+    live.sendUpdate();
+
+    expect(await screen.findByText('Orders 26–30 of 30')).toBeInTheDocument();
+    expect(screen.getByText('G4U-2')).toBeInTheDocument();
+    expect(fetchOrders).toHaveBeenLastCalledWith('', 2, 25);
+    // The load of Next finishes last: the newer load already showed its page
+    finishNext(pageOf(30, inTransit));
+  });
+
+  it('does not scroll when the overview is left while a page loads', async () => {
+    let finishNext: (orders: ListPage<TrackedOrder>) => void = () => {};
+    vi.mocked(fetchOrders)
+      .mockResolvedValueOnce(pageOf(30, printing))
+      .mockReturnValueOnce(new Promise((resolve) => (finishNext = resolve)));
+    const { unmount } = render(Page);
+    await screen.findByText('G4U-1');
+    await clickNext();
+
+    // The employee opens an order before page 2 has loaded
+    unmount();
+    finishNext(pageOf(30, inTransit));
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(window.scrollBy).not.toHaveBeenCalled();
+  });
+
   it('US-CT-01 AC1: keeps the page shown after a live update', async () => {
     vi.mocked(fetchOrders)
       .mockResolvedValueOnce(pageOf(30, printing))
