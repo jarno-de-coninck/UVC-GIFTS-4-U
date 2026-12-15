@@ -6,7 +6,7 @@ The "Restock orders" page loads the restock orders from `GET /restock-orders` an
 
 The table updates itself (US-HK-06 AC2): the page listens to `GET /restock-orders/stream` and reloads the list every time a restock order was saved, dispatched or delayed, like the Control Tower overview. When several reloads overlap, only the newest one is shown. When a reload fails, the table keeps the last list. The stream is closed when the page is left, and the browser reconnects by itself when the connection drops.
 
-Every `CONFIRMED` or `PARTIALLY_DISPATCHED` order has a Dispatch button (US-HK-06 AC3). A click sends everything that is still open (ordered minus dispatched) with `POST /restock-orders/{restock_order_id}/dispatch`, and the row shows the new status as soon as the API answers. While the request runs, every Dispatch button is disabled, so the same order can't be sent twice. When HK refuses, for example because the order was already fully dispatched (409) or more is sent than is open (422), HK's own message is shown above the table: it is written for people. Any other error, such as the gateway answering `502` while HK is down, shows a plain message instead of the technical one. A `DISPATCHED` order has no button.
+Every `CONFIRMED` or `PARTIALLY_DISPATCHED` order has a Dispatch button (US-HK-06 AC3). A click sends everything that is still open (ordered minus dispatched) with `POST /restock-orders/{restock_order_id}/dispatch`, and the row shows the new status as soon as the API answers. While the request runs, every Dispatch button is disabled, so the same order can't be sent twice, and the clicked one says "Dispatching...". Each button also carries the SKU as text for screen readers only, so they read "Dispatch MUG-WHT-330ML-001" and also hear the "Dispatching..." state. When HK refuses, for example because the order no longer exists (404), was already fully dispatched (409) or more is sent than is open (422), HK's own message is shown above the table: it is written for people. The message disappears as soon as the table reloads, because the table then shows the latest state. Any other error, such as the gateway answering `502` while HK is down, shows a plain message instead of the technical one. A `DISPATCHED` order has no button.
 
 ## Quick Start
 
@@ -61,7 +61,7 @@ src/
 │   │   └── organisms/
 │   │       ├── AppHeader.svelte          # GIFTS-4-U HK EXPORT logo and the navigation
 │   │       └── RestockOrderTable.svelte  # The restock orders table with a Dispatch button per open order
-│   ├── errors.ts           # RefusedError: HK refused a request (409 or 422), with a message for people
+│   ├── errors.ts           # RefusedError: HK refused a request (404, 409 or 422), with a message for people
 │   ├── format.ts           # Date formatting with a fixed time zone
 │   ├── status.ts           # Readable label per restock order status
 │   ├── types.ts            # The RestockOrder type of the API
