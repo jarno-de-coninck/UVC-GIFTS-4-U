@@ -39,6 +39,8 @@ enum EventCategory {
   STOCK
   /// restock.*
   RESTOCK
+  /// reprint.*: the reprint command the Control Tower sends to the Warehouse (US-CT-30 AC4)
+  REPRINT
   /// print.*
   PRINT
   /// transport.*
