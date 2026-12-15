@@ -1,5 +1,5 @@
 /**
- * Saves a dispatch delay of a restock order (US-HK-07 AC1 and AC2).
+ * Saves a dispatch delay of a restock order (US-HK-07 AC1, AC2 and AC3).
  *
  * @module restock/delayRestockOrder
  */
@@ -18,7 +18,10 @@ export interface DispatchDelay {
 }
 
 /** What happened to a delay, so the caller can answer each case differently. */
-export type DelayResult = { outcome: 'NOT_FOUND' } | { outcome: 'DELAYED'; order: RestockOrderWithExceptions };
+export type DelayResult =
+  | { outcome: 'NOT_FOUND' }
+  | { outcome: 'ALREADY_DISPATCHED' }
+  | { outcome: 'DELAYED'; order: RestockOrderWithExceptions };
 
 /**
  * Saves a `DISPATCH_DELAY` exception with the reason and the revised
@@ -30,14 +33,18 @@ export type DelayResult = { outcome: 'NOT_FOUND' } | { outcome: 'DELAYED'; order
  * current expected delivery date + `delayDays`. Afterwards every open table
  * hears that the expected delivery date changed (US-HK-06 AC2).
  *
+ * An order that is already fully `DISPATCHED` has left HK, so it can't be
+ * delayed any more; nothing is written then (US-HK-07 AC3).
+ *
  * @param db - Prisma client of the HK database.
  * @param restockOrderId - The restock order that is delayed.
- * @param delay - The reason, problem dimension and number of days.
- * @returns `DELAYED` with the order and all its exceptions, or `NOT_FOUND`.
+ * @param delay - The reason, problem dimension and number of days of at least 1, checked by the caller.
+ * @returns `DELAYED` with the order and all its exceptions, `NOT_FOUND` or `ALREADY_DISPATCHED`.
  */
 export async function delayRestockOrder(db: PrismaClient, restockOrderId: string, delay: DispatchDelay): Promise<DelayResult> {
   const order = await db.supplierRestockOrder.findUnique({ where: { restockOrderId } });
   if (!order) return { outcome: 'NOT_FOUND' };
+  if (order.status === 'DISPATCHED') return { outcome: 'ALREADY_DISPATCHED' };
 
   const revisedDate = revisedDeliveryDate(order.expectedDeliveryDate, delay.delayDays);
   const delayedAt = new Date();
