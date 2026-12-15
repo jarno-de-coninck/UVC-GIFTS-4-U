@@ -46,6 +46,29 @@ const listedOrderNumbers = async (query = ''): Promise<string[]> => {
   return res.body.data.map((order: { order_number: string }) => order.order_number);
 };
 
+/**
+ * DHL reports at `occurredAt` that the parcel of the order from beforeEach is delayed until `revisedDate`,
+ * on the leg to the customer, where DHL's date is the delivery date (ShipmentBase in products/api-message-design.md).
+ */
+const dhlDelay = (occurredAt: string, exceptionType: 'CUSTOMS_DELAY' | 'VEHICLE_SHORTAGE' | 'STAFF_UNAVAILABLE', revisedDate: string) =>
+  handleEvent({
+    ...envelope(
+      'shipment.delayed',
+      {
+        shipment_id: '6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d',
+        tracking_number: 'JVGL0612345678',
+        request_id: '1f2e3d4c-5b6a-4987-8a6b-5c4d3e2f1a0b',
+        leg: 'PRINTZ_TO_CUSTOMER',
+        reference_type: 'ORDER',
+        reference_id: ORDER_ID,
+        is_redelivery: false,
+        ...exceptionInfo(exceptionType, 'TIME', revisedDate),
+      },
+      'DHL',
+    ),
+    occurred_at: occurredAt,
+  });
+
 /** A return of the order from beforeEach, for the US-CT-12 tests. */
 const RETURN_ID = '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e';
 
@@ -212,6 +235,21 @@ describe('GET /orders', () => {
 
     expect(res.body.data).toEqual([
       expect.objectContaining({ open_exceptions: [expect.objectContaining({ exception_type: 'LOST_PACKAGE', revised_delivery_date: null })] }),
+    ]);
+  });
+
+  it('US-CT-18 AC5: lists the DHL delays oldest first by event time, also when an older delay arrives late', async () => {
+    // The newer delay arrives first, the older one after it
+    await dhlDelay('2026-12-01T10:00:00Z', 'STAFF_UNAVAILABLE', '2026-12-09T12:00:00Z');
+    await dhlDelay('2026-11-30T10:00:00Z', 'CUSTOMS_DELAY', '2026-12-05T12:00:00Z');
+
+    const res = await request(app).get('/orders');
+
+    // The overview shows the last delay with a date, so the newest one replaces the previous date and reason.
+    // DHL's date is already the delivery date: no transit days are added
+    expect(res.body.data[0].open_exceptions).toEqual([
+      expect.objectContaining({ exception_type: 'CUSTOMS_DELAY', revised_delivery_date: '2026-12-05T12:00:00.000Z' }),
+      expect.objectContaining({ exception_type: 'STAFF_UNAVAILABLE', revised_delivery_date: '2026-12-09T12:00:00.000Z' }),
     ]);
   });
 
