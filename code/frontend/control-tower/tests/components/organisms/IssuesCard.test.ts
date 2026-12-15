@@ -36,6 +36,21 @@ describe('IssuesCard', () => {
     ]);
   });
 
+  it('US-CT-19 AC3: shows the SKU and its expected restock date with an out-of-stock issue', () => {
+    const outOfStock = orderException({ exception_type: 'OUT_OF_STOCK', sku: 'MUG-WHT-330ML-001', expected_restock_date: '2026-12-14T12:00:00.000Z' });
+
+    render(IssuesCard, { props: { exceptions: [outOfStock] } });
+
+    expect(screen.getByRole('listitem')).toHaveTextContent(/Out of stock\s*Restock of MUG-WHT-330ML-001 expected 14 Dec 2026/);
+    expect(screen.getByText('14 Dec 2026')).toHaveAttribute('datetime', '2026-12-14T12:00:00.000Z');
+  });
+
+  it('US-CT-19 AC3: shows no restock line while no restock is expected', () => {
+    render(IssuesCard, { props: { exceptions: [orderException({ exception_type: 'OUT_OF_STOCK', sku: 'MUG-WHT-330ML-001' })] } });
+
+    expect(screen.queryByText(/Restock/)).not.toBeInTheDocument();
+  });
+
   it('gives the full time to the browser and screen readers', () => {
     render(IssuesCard, { props: { exceptions: [orderException({ created_at: '2026-11-29T09:00:00.000Z' })] } });
 

@@ -11,6 +11,7 @@ export const orderException = (overrides: Partial<OrderException> = {}): OrderEx
   exception_type: 'LOST_PACKAGE',
   revised_delivery_date: null,
   sku: null,
+  expected_restock_date: null,
   created_at: '2026-11-27T08:00:00.000Z',
   ...overrides
 });
