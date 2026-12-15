@@ -96,6 +96,21 @@ describe('StockLevelConsumer', () => {
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('not a product in the catalogue'));
   });
 
+  it('ignores an older event arriving after a newer one', async () => {
+  await consumer.handle(
+    stockLevelChanged('MUG-001', 80, '2026-12-07T14:02:00Z')
+  );
+
+  await consumer.handle(
+    stockLevelChanged('MUG-001', 100, '2026-12-07T14:01:00Z')
+  );
+
+  const mug = await stockOf('MUG-001');
+
+  expect(mug.cachedStockLevel).toBe(80);
+  expect(mug.stockUpdatedAt).toEqual(new Date('2026-12-07T14:02:00Z'));
+});
+
   it('does not save a message that breaks the event contract, and logs why', async () => {
     const event = stockLevelChanged('MUG-001', 180, '2026-12-07T14:00:00Z');
 
