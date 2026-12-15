@@ -54,8 +54,7 @@ function setStatus(status: OrderStatus, partner?: EventEnvelope['producer']): Ha
  * It changes no order, but still logs a warning when the Control Tower doesn't know the order (US-CT-05 AC4).
  */
 const logOnly: Handler = async (event) => {
-  const order = await prisma.trackedOrder.findUnique({ where: { orderId: event.correlation_id } });
-  if (!order) console.warn(`Unknown order ${event.correlation_id}: ${event.event_type} not applied`);
+  await findKnownOrder(event);
 };
 
 /**
