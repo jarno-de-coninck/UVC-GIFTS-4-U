@@ -66,6 +66,12 @@ const onTimeKpi = async (from = '2026-11-30', to = '2026-12-13') => {
   return res.body.data.find((kpi: { name: string }) => kpi.name === 'ON_TIME_PERCENTAGE');
 };
 
+/** The average lead time KPI from 30 November to 13 December. Every test order is received on 26 November, 14:03 UTC. */
+const leadTimeKpi = async () => {
+  const res = await request(app).get('/kpis?from=2026-11-30&to=2026-12-13');
+  return res.body.data.find((kpi: { name: string }) => kpi.name === 'AVERAGE_LEAD_TIME_DAYS');
+};
+
 /** Sends a DHL shipment.failed about the order: one new issue on it. */
 const reportIssue = (orderId: string) =>
   handleEvent(envelope('shipment.failed', { order_id: orderId, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL', orderId));
@@ -84,7 +90,7 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-/** Tests for US-CT-35 AC1, the percentage of orders delivered on time, and AC2, the number of open issues. */
+/** Tests for US-CT-35: AC1 the percentage of orders delivered on time, AC2 the number of open issues, AC3 the average lead time. */
 describe('GET /kpis', () => {
   it('AC1: shows the percentage of delivered orders that arrived on or before their promised delivery date', async () => {
     await deliverNewOrder(ON_TIME);
@@ -207,6 +213,46 @@ describe('GET /kpis', () => {
     for (let issue = 0; issue < issues; issue++) await reportIssue(orderId);
 
     expect(await openExceptionsKpi()).toEqual({ name: 'OPEN_EXCEPTIONS', value: issues, status });
+  });
+
+  it('AC3: shows the average days from receiving the order to delivering it', async () => {
+    // 4 and 7 days after 26 November, 14:03
+    await deliverNewOrder('2026-11-30T14:03:00Z');
+    await deliverNewOrder('2026-12-03T14:03:00Z');
+
+    expect(await leadTimeKpi()).toEqual({ name: 'AVERAGE_LEAD_TIME_DAYS', value: 5.5, status: 'WARNING' });
+  });
+
+  it('AC3: rounds the average to one decimal', async () => {
+    // 6 days, and 6 days and 4 hours: 6.08 on average
+    await deliverNewOrder('2026-12-02T14:03:00Z');
+    await deliverNewOrder('2026-12-02T18:03:00Z');
+
+    expect((await leadTimeKpi()).value).toBe(6.1);
+  });
+
+  it('AC3: counts a re-delivered order by its first delivery', async () => {
+    const orderId = await receiveOrder();
+    await deliver(orderId, '2026-12-01T14:03:00Z');
+    await deliver(orderId, '2026-12-05T14:03:00Z');
+
+    expect((await leadTimeKpi()).value).toBe(5);
+  });
+
+  it('AC3: shows no value and no status when no order was delivered in the period', async () => {
+    await receiveOrder();
+
+    expect(await leadTimeKpi()).toEqual({ name: 'AVERAGE_LEAD_TIME_DAYS', value: null, status: null });
+  });
+
+  it.each([
+    ['2026-12-01T14:03:00Z', 5, 'OK'],
+    ['2026-12-02T14:03:00Z', 6, 'WARNING'],
+    ['2026-12-02T16:27:00Z', 6.1, 'CRITICAL'],
+  ])('AC3: delivered at %s is %s days, status %s (green up to the promised 5 days, orange up to 120%%)', async (at, days, status) => {
+    await deliverNewOrder(at);
+
+    expect(await leadTimeKpi()).toEqual({ name: 'AVERAGE_LEAD_TIME_DAYS', value: days, status });
   });
 
   it('answers 400 VALIDATION_FAILED for an invalid date', async () => {

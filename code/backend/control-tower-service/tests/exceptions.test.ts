@@ -179,8 +179,8 @@ describe('US-CT-18 revised delivery date of a DHL delay', () => {
   });
 });
 
-/** Tests for US-CT-19: an order that can't be delivered in 6 days shows why. */
-describe('US-CT-19 not within 6 days', () => {
+/** Tests for US-CT-19: an order that can't be delivered in 5 days shows why. */
+describe('US-CT-19 not within 5 days', () => {
   it('AC2: stock.out_of_stock saves the SKU that is short on the issue', async () => {
     await report('stock.out_of_stock', 'WAREHOUSE', exceptionInfo('OUT_OF_STOCK', 'QUANTITY'), {
       sku: 'TSH-WHT-M-001',

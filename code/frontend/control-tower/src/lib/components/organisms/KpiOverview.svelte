@@ -9,7 +9,8 @@
   const KPIS: Record<Kpi['name'], { label: string; unit: string }> = {
     ON_TIME_PERCENTAGE: { label: 'On-time delivery', unit: '%' },
     // "now": the caption above says "Last 12 weeks", but this one counts the issues open today
-    OPEN_EXCEPTIONS: { label: 'Open issues now', unit: '' }
+    OPEN_EXCEPTIONS: { label: 'Open issues now', unit: '' },
+    AVERAGE_LEAD_TIME_DAYS: { label: 'Average lead time', unit: ' days' }
   };
 </script>
 

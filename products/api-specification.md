@@ -408,13 +408,13 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 
 **Kpi**
 
-Calculated from `ORDER_EVENT` and `ORDER_EXCEPTION` when requested. "Delivered" is the first `shipment.delivered` of the `PRINTZ_TO_CUSTOMER` leg of an order, on a day of the period. The thresholds of the status are a team choice, except the lead time: 120% of the promised 6 days is the limit the client set.
+Calculated from `ORDER_EVENT` and `ORDER_EXCEPTION` when requested. "Delivered" is the first `shipment.delivered` of the `PRINTZ_TO_CUSTOMER` leg of an order, on a day of the period. The thresholds of the status are a team choice, except the lead time: 120% of the promised 5 days is the limit the client set (CT-FR028).
 
 | `name` | `value` | `OK` | `WARNING` | `CRITICAL` |
 |---|---|---|---|---|
 | `ON_TIME_PERCENTAGE` | Percentage of the delivered orders delivered on or before their `promised_delivery_date`, one decimal | 95 or more | 85 up to 95 | Below 85 |
 | `OPEN_EXCEPTIONS` | Number of exceptions that are not resolved on the open orders of the overview, now, whatever the period | 0 to 4 | 5 to 9 | 10 or more |
-| `AVERAGE_LEAD_TIME_DAYS` | Average days from `order.received` to delivered, of the delivered orders, one decimal | 6 or less | Up to 7.2 | More than 7.2 |
+| `AVERAGE_LEAD_TIME_DAYS` | Average days from `order.received` to delivered, of the delivered orders, one decimal | 5 or less | Up to 6 | More than 6 |
 
 ### Request bodies
 

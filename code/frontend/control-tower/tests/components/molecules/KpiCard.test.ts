@@ -28,10 +28,12 @@ describe('KpiCard', () => {
     expect(badge).toHaveTextContent(icon);
   });
 
-  it('US-CT-35 AC1: colours an off-target KPI yellow and a far-off-target KPI magenta, as warnings and problems elsewhere', () => {
-    render(KpiCard, { props: { label: 'A', value: '90%', status: 'WARNING' } });
-    render(KpiCard, { props: { label: 'B', value: '80%', status: 'CRITICAL' } });
+  it('US-CT-35 AC1: gives an on-target KPI a blue check, an off-target one yellow and a far-off-target one magenta', () => {
+    render(KpiCard, { props: { label: 'A', value: '96%', status: 'OK' } });
+    render(KpiCard, { props: { label: 'B', value: '90%', status: 'WARNING' } });
+    render(KpiCard, { props: { label: 'C', value: '80%', status: 'CRITICAL' } });
 
+    expect(screen.getByText('On target').parentElement).toHaveClass('[&_.material-icons]:text-blue');
     expect(screen.getByText('Off target').parentElement).toHaveClass('bg-yellow');
     expect(screen.getByText('Far off target').parentElement).toHaveClass('border-magenta');
   });

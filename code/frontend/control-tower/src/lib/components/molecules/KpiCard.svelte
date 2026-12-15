@@ -8,9 +8,9 @@
    */
   let { label, value, status }: { label: string; value: string; status: KpiStatus | null } = $props();
 
-  /** Label, icon and tone per status: yellow for a warning, magenta for a problem, as everywhere in the Control Tower. */
+  /** Label, icon and tone per status: a blue check when on target, yellow for a warning, magenta for a problem, as everywhere in the Control Tower. */
   const BADGES = {
-    OK: { label: 'On target', icon: 'check_circle', tone: 'default' },
+    OK: { label: 'On target', icon: 'check_circle', tone: 'good' },
     WARNING: { label: 'Off target', icon: 'warning', tone: 'warning' },
     CRITICAL: { label: 'Far off target', icon: 'error', tone: 'exception' }
   } as const;
