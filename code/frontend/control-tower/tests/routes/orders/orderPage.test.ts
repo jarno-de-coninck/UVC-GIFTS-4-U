@@ -9,7 +9,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Page from '../../../src/routes/orders/[orderId]/+page.svelte';
 import { fetchOrder, fetchOrderEvents, setPriority } from '../../../src/lib/api.js';
-import { order, orderEvent, orderReturn } from '../../helpers/testData.js';
+import { order, orderEvent, orderException, orderReturn } from '../../helpers/testData.js';
 import type { OrderEvent, TrackedOrder } from '../../../src/lib/types.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
@@ -100,6 +100,24 @@ describe('order detail page', () => {
     unmount();
 
     expect(live.close).toHaveBeenCalled();
+  });
+
+  it('US-CT-09 AC3: shows the open issues of the order with when they were reported', async () => {
+    vi.mocked(fetchOrder).mockResolvedValue(order({ open_exceptions: [orderException({ created_at: '2026-11-29T09:00:00.000Z' })] }));
+
+    render(Page, { props: { data: { orderId: '1' } } });
+
+    expect(await screen.findByRole('heading', { name: 'Issues' })).toBeInTheDocument();
+    expect(screen.getByText('29 Nov, 10:00')).toBeInTheDocument();
+  });
+
+  it('US-CT-09 AC4: shows no Issues card for an order without open issues', async () => {
+    vi.mocked(fetchOrder).mockResolvedValue(order({ order_number: 'G4U-1', open_exceptions: [] }));
+
+    render(Page, { props: { data: { orderId: '1' } } });
+    await screen.findByRole('heading', { name: 'G4U-1' });
+
+    expect(screen.queryByRole('heading', { name: 'Issues' })).not.toBeInTheDocument();
   });
 
   it('US-CT-12 AC2: shows the reason and agreed outcome of the return of the order', async () => {

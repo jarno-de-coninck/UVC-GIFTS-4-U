@@ -5,6 +5,7 @@
   import CustomerTypeBadge from '#lib/components/molecules/CustomerTypeBadge.svelte';
   import Timeline from '#lib/components/organisms/Timeline.svelte';
   import ActionsCard from '#lib/components/organisms/ActionsCard.svelte';
+  import IssuesCard from '#lib/components/organisms/IssuesCard.svelte';
   import ReturnCard from '#lib/components/organisms/ReturnCard.svelte';
   import PriorityDialog from '#lib/components/organisms/PriorityDialog.svelte';
   import { fetchOrder, fetchOrderEvents, subscribeToOrders } from '#lib/api.js';
@@ -97,7 +98,11 @@
   <div class="mt-6 grid items-start gap-6 lg:grid-cols-[2fr_1fr] xl:grid-cols-[1fr_380px]">
     <Timeline {events} />
     <div class="flex flex-col gap-6">
-      <!-- The return first: what was agreed decides which action is next, such as a reprint -->
+      <!-- The issues first: they are what the actions below solve -->
+      {#if order.open_exceptions.length}
+        <IssuesCard exceptions={order.open_exceptions} />
+      {/if}
+      <!-- The return above the actions: what was agreed decides which action is next, such as a reprint -->
       {#if order.latest_return}
         <ReturnCard orderReturn={order.latest_return} />
       {/if}
