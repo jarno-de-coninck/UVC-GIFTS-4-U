@@ -30,6 +30,7 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
   order_id: order.orderId,
   order_number: order.orderNumber,
   customer_type: order.customerType,
+  is_priority: order.isPriority,
   skus: order.items.map((item) => item.sku),
   items: order.items.map((item) => ({ order_item_id: item.id, sku: item.sku, quantity: item.quantity })),
   current_status: order.currentStatus,

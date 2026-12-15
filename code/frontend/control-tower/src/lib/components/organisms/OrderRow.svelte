@@ -25,7 +25,16 @@
   <td class="border-b border-gray-300 p-2">
     <a class="underline" href={resolve('/orders/[orderId]', { orderId: order.order_id })}>{order.order_number}</a>
   </td>
-  <td class="border-b border-gray-300 p-2"><Badge label={order.customer_type} /></td>
+  <!-- A priority order gets a yellow customer type with a star, so it doesn't rely on colour (US-CT-14) -->
+  <td class="border-b border-gray-300 p-2">
+    <Badge
+      label={order.customer_type}
+      icon={order.is_priority ? 'star' : undefined}
+      tone={order.is_priority ? 'warning' : 'default'}
+    />
+    <!-- The star is hidden from screen readers, so they hear the priority here (US-CT-20) -->
+    {#if order.is_priority}<span class="sr-only">Priority order</span>{/if}
+  </td>
   <!-- An order can have several products -->
   <td class="border-b border-gray-300 p-2">{order.skus.join(', ')}</td>
   <!-- The exceptions under the status, as in the prototype: the status stays visible too. The return last (US-CT-12) -->
