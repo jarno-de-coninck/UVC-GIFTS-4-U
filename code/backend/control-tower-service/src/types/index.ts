@@ -132,6 +132,8 @@ export interface StockTrend {
   week_start_date: string;
   /** Number of orders the webshop received that week */
   order_count: number;
+  /** Only when an SKU is asked for: its stock level at the end of the week, or null before its first known level */
+  stock_level?: number | null;
 }
 
 /** The days the insights are about, as dates in Amsterdam; both days are included. */
