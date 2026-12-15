@@ -6,10 +6,10 @@ The backend of the GIFTS-4-U supply chain platform: one microservice per partner
 
 | Service | Port | Status | Description |
 | --- | --- | --- | --- |
-| [api-gateway-service](api-gateway-service/) | 3000 | From the starter | Single entry point. Proxies `/cars` to `car-service`, `/auth` to `auth-service` and `/api/control-tower` to `control-tower-service`. See [api-gateway-service/README.md](api-gateway-service/README.md) |
+| [api-gateway-service](api-gateway-service/) | 3000 | From the starter | Single entry point. Proxies `/cars` to `car-service`, `/auth` to `auth-service`, `/api/webshop` to `webshop-service` and `/api/control-tower` to `control-tower-service`. See [api-gateway-service/README.md](api-gateway-service/README.md) |
 | [car-service](car-service/) | 4000 | From the starter | Example Express + Prisma/SQLite API with `GET /cars`. See [car-service/README.md](car-service/README.md) |
 | [auth-service](auth-service/) | 4001 | From the starter | JWT auth API: register, login and me. See [auth-service/README.md](auth-service/README.md) |
-| [webshop-service](webshop-service/) | 4002 | In progress | The product catalogue (`GET /products`). `POST /orders` is still a proof of concept that publishes the order to the `orders` exchange in RabbitMQ. See [webshop-service/README.md](webshop-service/README.md) |
+| [webshop-service](webshop-service/) | 4002 | In progress | The product catalogue (`GET /products`), with the stock saved from `stock.level_changed` events. `POST /orders` is still a proof of concept that publishes the order to the `orders` exchange in RabbitMQ. See [webshop-service/README.md](webshop-service/README.md) |
 | [warehouse-service](warehouse-service/) | 4003 | Proof of concept | Consumes orders from the `orders` exchange (queue `warehouse.orders`) |
 | [control-tower-service](control-tower-service/) | 4007 | In progress | Saves orders from the `orders` exchange (queue `control-tower.orders`) |
 | [printz-service](printz-service/) | 4004 | In progress | Print jobs at PRINTZ. See [printz-service/README.md](printz-service/README.md) |
@@ -39,6 +39,7 @@ This starts RabbitMQ, all services in [docker-compose.yml](docker-compose.yml) a
 | `http://localhost:3000/api/control-tower/health` | Control Tower service, through the gateway |
 | `http://localhost:8080` | Control Tower frontend |
 | `http://localhost:8081` | Webshop frontend |
+| `http://localhost:3000/api/webshop/products` | The webshop catalogue, through the gateway |
 | `http://localhost:4002` | Webshop service, try `POST /orders` |
 | `http://localhost:15672` | RabbitMQ management UI (`guest` / `guest`) |
 

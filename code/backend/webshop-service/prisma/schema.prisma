@@ -10,11 +10,17 @@ datasource db {
 }
 
 // The fixed catalogue of six SKUs (WS-FR001), see PRODUCT in the webshop ERD (products/erd.md).
+// The webshop does not manage stock: cached_stock_level is a copy of the warehouse's available stock,
+// kept up to date by the stock.level_changed events (WS-FR009, WS-NFR001).
 model Product {
-  sku         String  @id
-  name        String
-  description String
-  unitPrice   Decimal @map("unit_price")
+  sku              String    @id
+  name             String
+  description      String
+  unitPrice        Decimal   @map("unit_price")
+  // Quantity available (on hand minus reserved) as the warehouse last reported it
+  cachedStockLevel Int       @default(0) @map("cached_stock_level")
+  // The occurred_at of the stock.level_changed event the level comes from; null until the first event
+  stockUpdatedAt   DateTime? @map("stock_updated_at")
 
   @@map("product")
 }

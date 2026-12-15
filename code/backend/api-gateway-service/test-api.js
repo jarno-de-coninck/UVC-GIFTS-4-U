@@ -35,6 +35,7 @@ async function request(method, path, { body, token } = {}) {
 const tests = [
   { name: 'Health check', expect: 200, fn: () => request('GET', '/health') },
   { name: 'GET /cars -> car-service', expect: 200, fn: () => request('GET', '/cars') },
+  { name: 'GET /api/webshop/products -> webshop-service', expect: 200, fn: () => request('GET', '/api/webshop/products') },
   {
     name: 'POST /auth/register -> auth-service (body is forwarded)', expect: 201,
     fn: () => request('POST', '/auth/register', { body: { email, password } }),

@@ -22,6 +22,7 @@ const mug: Product = {
 /** Fake product service, standing in for the real one in `services/index.ts`. */
 const productService = {
   listProducts: jest.fn<(pagination: PaginationParams) => Promise<ProductList>>(),
+  getProduct: jest.fn<(sku: string) => Promise<Product>>(),
 };
 /** The orders router imports this too, so the fake module must export it; these tests never call it. */
 const orderService = {};
@@ -29,6 +30,7 @@ jest.unstable_mockModule('../../src/services/index.js', () => ({ orderService, p
 
 // ESM mocks only apply to modules imported after the mock is registered
 const { app } = await import('../../src/app.js');
+const { NotFoundError } = await import('../../src/lib/errors.js');
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -77,5 +79,27 @@ describe('GET /products', () => {
 
     expect(res.status).toBe(500);
     expect(res.body).toEqual({ error: { code: 'INTERNAL_ERROR', message: 'Something went wrong.' } });
+  });
+});
+
+/** Tests for `GET /products/:sku`. */
+describe('GET /products/:sku', () => {
+  it('returns the product of the service', async () => {
+    productService.getProduct.mockResolvedValue(mug);
+
+    const res = await request(app).get('/products/MUG-001');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(mug);
+    expect(productService.getProduct).toHaveBeenCalledWith('MUG-001');
+  });
+
+  it('responds 404 NOT_FOUND for a SKU that is not in the catalogue', async () => {
+    productService.getProduct.mockRejectedValue(new NotFoundError("Product 'NOPE-999' not found."));
+
+    const res = await request(app).get('/products/NOPE-999');
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: "Product 'NOPE-999' not found." } });
   });
 });
