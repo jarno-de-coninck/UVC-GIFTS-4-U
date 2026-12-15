@@ -4,6 +4,7 @@
   import StockCard from '#lib/components/organisms/StockCard.svelte';
   import RestockCard from '#lib/components/organisms/RestockCard.svelte';
   import StatusFilter from '#lib/components/molecules/StatusFilter.svelte';
+  import Pagination, { PAGE_SIZES, type PageSize } from '#lib/components/molecules/Pagination.svelte';
   import { fetchOrders, fetchRestockOrders, fetchStock, subscribeToOrders } from '#lib/api.js';
   import { STATUS, type OrderStatus } from '#lib/status.js';
   import type { RestockOverview, StockItem, TrackedOrder } from '#lib/types.js';
@@ -26,28 +27,66 @@
     }
   }
 
+  /** Where the browser keeps the selected page size, so a reload shows as many orders per page. */
+  const PAGE_SIZE_KEY = 'control-tower.page-size';
+
+  /** The saved page size, or the default when nothing or no size of the dropdown is saved. */
+  function savedPageSize(): PageSize {
+    try {
+      const saved = Number(localStorage.getItem(PAGE_SIZE_KEY));
+      return PAGE_SIZES.find((size) => size === saved) ?? PAGE_SIZES[0];
+    } catch {
+      // The browser blocks storage: start with the default page size instead of breaking the page
+      return PAGE_SIZES[0];
+    }
+  }
+
   let orders: TrackedOrder[] = $state([]);
   let stock: StockItem[] = $state([]);
   let restocks: RestockOverview[] = $state([]);
   /** The status filter: only the orders with this status, or '' for all open orders. */
   let status: OrderStatus | '' = $state(savedStatus());
+  /** The page of orders shown, counted from 1 (US-CT-01 AC1). */
+  let page = $state(1);
+  let pageSize: PageSize = $state(savedPageSize());
+  /** How many open orders there are on all pages together. */
+  let total = $state(0);
 
   /** Counts the loads, so only the newest one shows its result. */
   let latestLoad = 0;
 
-  /** Loads orders, stock and restock orders side by side. allSettled: when one fails, the others still update and the failed one keeps its last list */
-  async function load() {
+  /**
+   * Loads one page of orders, the stock and the restock orders side by side.
+   * allSettled: when one fails, the others still update and the failed one keeps its last list, on its own page.
+   *
+   * @param nextPage - The page of orders to show; by default the page shown now, e.g. after a live update.
+   */
+  async function load(nextPage = page) {
     const thisLoad = ++latestLoad;
     const [ordersResult, stockResult, restocksResult] = await Promise.allSettled([
-      fetchOrders(status),
+      fetchOrders(status, nextPage, pageSize),
       fetchStock(),
       fetchRestockOrders()
     ]);
     // A burst of events starts several loads that can finish in any order: an older one must not overwrite a newer one
     if (thisLoad !== latestLoad) return;
-    if (ordersResult.status === 'fulfilled') orders = ordersResult.value.data;
     if (stockResult.status === 'fulfilled') stock = stockResult.value;
     if (restocksResult.status === 'fulfilled') restocks = restocksResult.value;
+    if (ordersResult.status !== 'fulfilled') return;
+    const lastPage = Math.max(1, Math.ceil(ordersResult.value.total / pageSize));
+    // Delivered orders left the list and emptied this page: show the new last page instead of "No open orders"
+    if (nextPage > lastPage) return load(lastPage);
+    page = nextPage;
+    orders = ordersResult.value.data;
+    total = ordersResult.value.total;
+  }
+
+  /** Empties the list before a load from page 1, because the old orders don't match the new filter or page size. */
+  function reloadFromFirstPage() {
+    // A failed load must not leave them on screen either
+    orders = [];
+    total = 0;
+    load(1);
   }
 
   /** Shows the orders of another status: the API filters, so every page of orders is searched. */
@@ -58,15 +97,25 @@
     } catch {
       // The browser blocks storage: the filter still works, it just isn't remembered after a reload
     }
-    // The orders of the old status don't match the new filter, so a failed load must not leave them on screen
-    orders = [];
-    load();
+    reloadFromFirstPage();
+  }
+
+  /** Shows another number of orders per page, from the first page. */
+  function selectPageSize(value: PageSize) {
+    pageSize = value;
+    try {
+      localStorage.setItem(PAGE_SIZE_KEY, String(value));
+    } catch {
+      // The browser blocks storage: the page size still works, it just isn't remembered after a reload
+    }
+    reloadFromFirstPage();
   }
 
   onMount(() => {
     load();
-    // The API sends a message after every event, restock events too, so the overview reloads everything without a page reload
-    return subscribeToOrders(load);
+    // The API sends a message after every event, restock events too, so the overview reloads everything without a page reload.
+    // A wrapper, so the message is not taken as a page number
+    return subscribeToOrders(() => load());
   });
 </script>
 
@@ -80,6 +129,7 @@
     <StatusFilter bind:value={() => status, selectStatus} />
     <!-- With a filter, the message says why the list is empty (US-CT-13 AC3) -->
     <OrdersTable {orders} emptyMessage={status ? 'No open orders with this status' : undefined} />
+    <Pagination {page} {pageSize} {total} onpagechange={load} onpagesizechange={selectPageSize} />
   </div>
   <!-- The restock orders under the stock, as in the prototype -->
   <aside class="flex flex-col gap-6">

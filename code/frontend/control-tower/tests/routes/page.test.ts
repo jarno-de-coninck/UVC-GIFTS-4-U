@@ -192,7 +192,7 @@ describe('overview page', () => {
     expect(await screen.findByText('G4U-2')).toBeInTheDocument();
     expect(screen.queryByText('G4U-1')).not.toBeInTheDocument();
     // The API filters, so orders on later pages are found too
-    expect(fetchOrders).toHaveBeenLastCalledWith('IN_TRANSIT');
+    expect(fetchOrders).toHaveBeenLastCalledWith('IN_TRANSIT', 1, 25);
   });
 
   it('US-CT-13 AC1: shows no orders of the old status when the new status fails to load', async () => {
@@ -220,7 +220,7 @@ describe('overview page', () => {
 
     live.sendUpdate();
 
-    expect(fetchOrders).toHaveBeenLastCalledWith('IN_TRANSIT');
+    expect(fetchOrders).toHaveBeenLastCalledWith('IN_TRANSIT', 1, 25);
     expect(await screen.findByText('G4U-2')).toBeInTheDocument();
   });
 
@@ -238,7 +238,7 @@ describe('overview page', () => {
 
     expect(await screen.findByText('G4U-1')).toBeInTheDocument();
     expect(screen.getByText('G4U-2')).toBeInTheDocument();
-    expect(fetchOrders).toHaveBeenLastCalledWith('');
+    expect(fetchOrders).toHaveBeenLastCalledWith('', 1, 25);
   });
 
   it('US-CT-13 AC3: shows "No open orders with this status" when no order has the selected status', async () => {
@@ -276,7 +276,7 @@ describe('overview page', () => {
 
     expect(await screen.findByText('G4U-2')).toBeInTheDocument();
     expect(screen.getByLabelText('Status')).toHaveValue('IN_TRANSIT');
-    expect(fetchOrders).toHaveBeenLastCalledWith('IN_TRANSIT');
+    expect(fetchOrders).toHaveBeenLastCalledWith('IN_TRANSIT', 1, 25);
   });
 
   it('US-CT-13 AC5: saves every selected filter, also "All statuses"', async () => {
@@ -317,7 +317,7 @@ describe('overview page', () => {
     render(Page);
 
     expect(screen.getByLabelText('Status')).toHaveValue('');
-    expect(fetchOrders).toHaveBeenLastCalledWith('');
+    expect(fetchOrders).toHaveBeenLastCalledWith('', 1, 25);
   });
 
   it('US-CT-22 AC1: shows the stock it loaded from the API next to the orders', async () => {
