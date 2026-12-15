@@ -160,6 +160,24 @@ describe('GET /orders', () => {
     expect(res.body).toMatchObject({ current_status: 'DELIVERED' });
   });
 
+  it('US-CT-11 AC8: lists a delivered order again while its return has no outcome, also in the total', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    await handleEvent(envelope('return.requested', { return_id: RETURN_ID, order_id: ORDER_ID, reason: 'DAMAGED' }, 'WEBSHOP'));
+
+    const res = await request(app).get('/orders');
+    expect(res.body).toMatchObject({ data: [expect.objectContaining({ order_number: 'G4U-2026-000123', current_status: 'DELIVERED' })], total: 1 });
+  });
+
+  it('US-CT-11 AC8: leaves the delivered order out again once the outcome of its return is agreed', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+    await handleEvent(envelope('return.requested', { return_id: RETURN_ID, order_id: ORDER_ID, reason: 'DAMAGED' }, 'WEBSHOP'));
+
+    await handleEvent(envelope('return.resolved', { return_id: RETURN_ID, order_id: ORDER_ID, resolution: 'REFUND' }, 'WEBSHOP'));
+
+    expect((await request(app).get('/orders')).body).toMatchObject({ data: [], total: 0 });
+  });
+
   it('US-CT-09 AC1: returns the open exceptions of every order', async () => {
     // The order from beforeEach; LOST_PACKAGE is a quantity problem (products/api-message-design.md)
     await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
@@ -255,7 +273,7 @@ describe('GET /orders', () => {
     });
   });
 
-  it('US-CT-13 AC1: returns no orders for status DELIVERED, because delivered orders are not open', async () => {
+  it('US-CT-13 AC1: returns no orders for status DELIVERED while no delivered order has an open return', async () => {
     await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
 
     const res = await request(app).get('/orders?status=DELIVERED');
