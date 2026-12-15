@@ -5,7 +5,7 @@
  *
  * @module tests/printEvents
  */
-import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { describe, it, expect, jest, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
 import { envelope, orderReceived, ORDER_ID } from './helpers/events.js';
 
@@ -60,5 +60,26 @@ describe('print events', () => {
     await handleEvent(envelope('print.ready_to_ship', { ...printJob, parcel, ready_at: '2026-11-28T12:00:00Z' }, 'PRINTZ'));
 
     expect(await findOrder()).toMatchObject({ currentStatus: 'READY_TO_SHIP', responsiblePartner: { name: 'DHL' } });
+  });
+
+  it.each([
+    ['print.started', { expected_ready_date: '2026-11-28T12:00:00Z' }],
+    ['print.completed', { quantity_printed: 25 }],
+    ['print.ready_to_ship', { parcel: { weight_kg: 4.2, volume_cm3: 12000 }, ready_at: '2026-11-28T12:00:00Z' }],
+  ])('AC4: %s for an unknown order creates no order and logs a warning', async (eventType, fields) => {
+    // mockImplementation keeps the warning out of the test output
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+    const event = envelope(eventType, { ...printJob, order_id: unknownOrderId, ...fields }, 'PRINTZ', unknownOrderId);
+
+    await handleEvent(event);
+
+    // Only the order from beforeEach, and it did not change
+    expect(await prisma.trackedOrder.count()).toBe(1);
+    expect((await findOrder())?.currentStatus).toBe('SENT_TO_PRINT');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(unknownOrderId));
+    // Still in the event log, without an order
+    expect(await prisma.orderEvent.findUnique({ where: { eventId: event.event_id } })).toMatchObject({ orderId: null });
+    warn.mockRestore();
   });
 });
