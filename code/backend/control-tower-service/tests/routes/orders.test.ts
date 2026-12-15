@@ -273,7 +273,7 @@ describe('GET /orders', () => {
     });
   });
 
-  it('US-CT-13 AC1: returns no orders for status DELIVERED, because delivered orders are not open', async () => {
+  it('US-CT-13 AC1: returns no orders for status DELIVERED while no delivered order has an open return', async () => {
     await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
 
     const res = await request(app).get('/orders?status=DELIVERED');
