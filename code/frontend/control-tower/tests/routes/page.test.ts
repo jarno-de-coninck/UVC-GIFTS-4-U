@@ -65,6 +65,8 @@ describe('overview page', () => {
     localStorage.clear();
     // The page saves the page shown too
     sessionStorage.clear();
+    // Previous and Next scroll to stay in place, but jsdom has no scrolling: it would warn in every paging test
+    vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
   });
 
   it('shows the Orders heading', () => {
@@ -348,6 +350,21 @@ describe('overview page', () => {
     expect(screen.queryByText('G4U-1')).not.toBeInTheDocument();
     expect(screen.getByText('Orders 26–30 of 30')).toBeInTheDocument();
     expect(fetchOrders).toHaveBeenLastCalledWith('', 2, 25);
+  });
+
+  it('US-CT-01 AC1: keeps Previous and Next in place on screen when the next page is longer', async () => {
+    vi.mocked(fetchOrders).mockResolvedValueOnce(pageOf(30, printing)).mockResolvedValueOnce(pageOf(30, inTransit));
+    render(Page);
+    await screen.findByText('G4U-1');
+    // jsdom has no layout: the bar is 800px from the top before the load and 1000px after it
+    const bar = screen.getByRole('navigation', { name: 'Pages of orders' }).parentElement!;
+    vi.spyOn(bar, 'getBoundingClientRect')
+      .mockReturnValueOnce({ top: 800 } as DOMRect)
+      .mockReturnValueOnce({ top: 1000 } as DOMRect);
+
+    await clickNext();
+
+    await vi.waitFor(() => expect(window.scrollBy).toHaveBeenCalledWith(0, 200));
   });
 
   it('US-CT-01 AC1: keeps the page shown after a live update', async () => {
