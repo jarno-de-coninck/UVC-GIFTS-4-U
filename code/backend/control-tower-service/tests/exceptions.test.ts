@@ -178,3 +178,22 @@ describe('US-CT-18 revised delivery date of a DHL delay', () => {
     ]);
   });
 });
+
+/** Tests for US-CT-19: an order that can't be delivered in 6 days shows why. */
+describe('US-CT-19 not within 6 days', () => {
+  it('AC2: stock.out_of_stock saves the SKU that is short on the issue', async () => {
+    await report('stock.out_of_stock', 'WAREHOUSE', exceptionInfo('OUT_OF_STOCK', 'QUANTITY'), {
+      sku: 'TSH-WHT-M-001',
+      quantity_requested: 2,
+      quantity_available: 0,
+    });
+
+    expect(await exceptionsOfOrder()).toEqual([expect.objectContaining({ exceptionType: 'OUT_OF_STOCK', sku: 'TSH-WHT-M-001' })]);
+  });
+
+  it('AC2: an issue without a SKU, such as a delay, saves no SKU', async () => {
+    await report('print.delayed', 'PRINTZ', exceptionInfo('MACHINE_BREAKDOWN', 'TIME'), printJob);
+
+    expect(await exceptionsOfOrder()).toEqual([expect.objectContaining({ exceptionType: 'MACHINE_BREAKDOWN', sku: null })]);
+  });
+});
