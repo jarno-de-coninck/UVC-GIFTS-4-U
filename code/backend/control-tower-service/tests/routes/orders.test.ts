@@ -46,6 +46,17 @@ const listedOrderNumbers = async (query = ''): Promise<string[]> => {
   return res.body.data.map((order: { order_number: string }) => order.order_number);
 };
 
+/** PRINTZ reports at `occurredAt` that printing the order from beforeEach is delayed until `readyAt`. */
+const printDelay = (occurredAt: string, readyAt: string) =>
+  handleEvent({
+    ...envelope(
+      'print.delayed',
+      { print_job_id: '4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09', order_id: ORDER_ID, is_reprint: false, ...exceptionInfo('MACHINE_BREAKDOWN', 'TIME', readyAt) },
+      'PRINTZ',
+    ),
+    occurred_at: occurredAt,
+  });
+
 /** A return of the order from beforeEach, for the US-CT-12 tests. */
 const RETURN_ID = '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e';
 
@@ -212,6 +223,20 @@ describe('GET /orders', () => {
 
     expect(res.body.data).toEqual([
       expect.objectContaining({ open_exceptions: [expect.objectContaining({ exception_type: 'LOST_PACKAGE', revised_delivery_date: null })] }),
+    ]);
+  });
+
+  it('US-CT-17 AC4: lists the delays oldest first by event time, also when an older delay arrives late', async () => {
+    // The newer delay arrives first, the older one after it
+    await printDelay('2026-12-01T10:00:00Z', '2026-12-08T12:00:00Z');
+    await printDelay('2026-11-30T10:00:00Z', '2026-12-04T12:00:00Z');
+
+    const res = await request(app).get('/orders');
+
+    // The overview shows the date of the last delay, so the newest one replaces the previous date (ready date + 2 days)
+    expect(res.body.data[0].open_exceptions.map((issue: { revised_delivery_date: string }) => issue.revised_delivery_date)).toEqual([
+      '2026-12-06T12:00:00.000Z',
+      '2026-12-10T12:00:00.000Z',
     ]);
   });
 
