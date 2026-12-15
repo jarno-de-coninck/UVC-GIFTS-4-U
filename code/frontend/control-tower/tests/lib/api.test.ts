@@ -151,6 +151,30 @@ describe('fetchOrders', () => {
 
     expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\?page=1&page_size=25&status=IN_TRANSIT$/));
   });
+
+  it('US-CT-01 AC1: asks the API for the chosen page with the chosen page size', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchOrders('', 3, 50);
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\?page=3&page_size=50$/));
+  });
+
+  it('US-CT-01 AC1: returns the orders of the page with the total of all pages', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(page([order()], 99)));
+
+    const result = await fetchOrders();
+
+    expect(result.data).toEqual([order()]);
+    expect(result.total).toBe(99);
+  });
+
+  it('throws when the API fails, so the overview keeps its last orders', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchOrders()).rejects.toThrow('Could not load the orders (500)');
+  });
 });
 
 /** Tests for loading one order for its detail page. */
