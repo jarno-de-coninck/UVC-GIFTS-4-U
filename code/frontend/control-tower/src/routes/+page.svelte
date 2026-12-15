@@ -73,14 +73,20 @@
 
   /** Counts the loads, so only the newest one shows its result. */
   let latestLoad = 0;
+  /**
+   * The page the newest load asked for. A live update during Previous or Next loads this page, not the page shown:
+   * the newer load throws away the result of the older one, so the click would be lost.
+   */
+  let requestedPage = savedPage();
 
   /**
    * Loads one page of orders, the stock and the restock orders side by side.
    * allSettled: when one fails, the others still update and the failed one keeps its last list, on its own page.
    *
-   * @param nextPage - The page of orders to show; by default the page shown now, e.g. after a live update.
+   * @param nextPage - The page of orders to show; by default the page asked for last, e.g. after a live update.
    */
-  async function load(nextPage = page) {
+  async function load(nextPage = requestedPage) {
+    requestedPage = nextPage;
     const thisLoad = ++latestLoad;
     const [ordersResult, stockResult, restocksResult] = await Promise.allSettled([
       fetchOrders(status, nextPage, pageSize),
@@ -100,18 +106,21 @@
     total = ordersResult.value.total;
   }
 
-  /** The bar with Previous and Next, to keep it in place on screen. */
-  let pagingBar: HTMLElement;
+  /** The bar with Previous and Next, to keep it in place on screen; null once the overview is left. */
+  let pagingBar: HTMLElement | null = null;
 
   /**
    * Shows another page and keeps Previous and Next under the mouse, also when the new page is longer or shorter,
    * so the employee can click again without scrolling.
    */
   async function showPage(nextPage: number) {
-    const before = pagingBar.getBoundingClientRect().top;
+    // Previous and Next are in the bar, so it is there when one is clicked
+    const before = pagingBar!.getBoundingClientRect().top;
     await load(nextPage);
     // Waits until the new rows are on screen, so the bar is measured where it ended up
     await tick();
+    // The overview was left during the load: there is no bar to keep in place, and the other page must not scroll
+    if (!pagingBar) return;
     window.scrollBy(0, pagingBar.getBoundingClientRect().top - before);
   }
 
