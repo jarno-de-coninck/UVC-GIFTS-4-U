@@ -53,8 +53,13 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
   latest_return: toOrderReturn(order.returns[0]),
 });
 
-/** An order is open until it is delivered: the overview only lists open orders. */
-const openOrders = { currentStatus: { not: 'DELIVERED' } } satisfies Prisma.TrackedOrderWhereInput;
+/**
+ * The overview only lists open orders: an order is open until it is delivered,
+ * and again while a return of it has no agreed outcome yet (US-CT-11 AC8).
+ */
+const openOrders = {
+  OR: [{ currentStatus: { not: 'DELIVERED' } }, { returns: { some: { outcome: null } } }],
+} satisfies Prisma.TrackedOrderWhereInput;
 
 /**
  * The order of the overview: priority orders on top (US-CT-14 AC2, US-CT-16 AC2), the earliest promised
@@ -75,7 +80,7 @@ export class OrderService {
    * @param filters - Only the open orders that match, e.g. one status or one SKU.
    */
   async listOrders({ page, pageSize }: Pagination, { status, sku }: OrderFilters = {}): Promise<Page<TrackedOrder>> {
-    // AND, so a filter on DELIVERED can't undo the open orders rule. An undefined filter filters nothing:
+    // AND, so a filter on DELIVERED only finds delivered orders with an open return. An undefined filter filters nothing:
     // items must stay undefined without a SKU, because `some: {}` would leave out orders without items
     const where = {
       AND: [openOrders, { currentStatus: status, items: sku ? { some: { sku } } : undefined }],
