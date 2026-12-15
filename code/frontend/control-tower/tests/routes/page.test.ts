@@ -9,17 +9,18 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
 import { fetchOrders, fetchRestockOrders, fetchStock } from '../../src/lib/api.js';
-import { order, orderException, orderReturn, restockOverview, stockItem } from '../helpers/testData.js';
-import type { TrackedOrder } from '../../src/lib/types.js';
+import { order, orderException, orderReturn, ordersPage, restockOverview, stockItem } from '../helpers/testData.js';
+// As ListPage, because Page is the overview page under test
+import type { Page as ListPage, TrackedOrder } from '../../src/lib/types.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
 const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
 
 // vi.mock runs before the imports, so the test data is imported inside it
 vi.mock('../../src/lib/api.js', async () => {
-  const { order } = await import('../helpers/testData.js');
+  const { order, ordersPage } = await import('../helpers/testData.js');
   return {
-    fetchOrders: vi.fn().mockResolvedValue([order()]),
+    fetchOrders: vi.fn().mockResolvedValue(ordersPage(order())),
     fetchStock: vi.fn().mockResolvedValue([]),
     fetchRestockOrders: vi.fn().mockResolvedValue([]),
     subscribeToOrders: vi.fn((onChange: () => void) => {
@@ -63,8 +64,8 @@ describe('overview page', () => {
 
   it('US-CT-02 AC1: shows a new status after a live update, without a reload', async () => {
     vi.mocked(fetchOrders)
-      .mockResolvedValueOnce([order({ current_status: 'PRINTING' })])
-      .mockResolvedValueOnce([order({ current_status: 'READY_TO_SHIP' })]);
+      .mockResolvedValueOnce(ordersPage(order({ current_status: 'PRINTING' })))
+      .mockResolvedValueOnce(ordersPage(order({ current_status: 'READY_TO_SHIP' })));
     render(Page);
     await findStatusInTable('Printing');
 
@@ -74,11 +75,11 @@ describe('overview page', () => {
   });
 
   it('US-CT-02 AC1: keeps the newest status when an older load finishes last', async () => {
-    let finishOlderLoad: (orders: TrackedOrder[]) => void = () => {};
+    let finishOlderLoad: (orders: ListPage<TrackedOrder>) => void = () => {};
     vi.mocked(fetchOrders)
-      .mockResolvedValueOnce([order({ current_status: 'PRINTING' })])
+      .mockResolvedValueOnce(ordersPage(order({ current_status: 'PRINTING' })))
       .mockReturnValueOnce(new Promise((resolve) => (finishOlderLoad = resolve)))
-      .mockResolvedValueOnce([order({ current_status: 'READY_TO_SHIP' })]);
+      .mockResolvedValueOnce(ordersPage(order({ current_status: 'READY_TO_SHIP' })));
     render(Page);
     await findStatusInTable('Printing');
 
@@ -86,7 +87,7 @@ describe('overview page', () => {
     live.sendUpdate();
     live.sendUpdate();
     await findStatusInTable('Ready to ship');
-    finishOlderLoad([order({ current_status: 'PRINTING' })]);
+    finishOlderLoad(ordersPage(order({ current_status: 'PRINTING' })));
     await new Promise((resolve) => setTimeout(resolve));
 
     expect(screen.getByText('Ready to ship', { selector: 'td *' })).toBeInTheDocument();
@@ -102,8 +103,8 @@ describe('overview page', () => {
 
   it('US-CT-09 AC5: shows a new issue after a live update, without a reload', async () => {
     vi.mocked(fetchOrders)
-      .mockResolvedValueOnce([order({ order_number: 'G4U-1', open_exceptions: [] })])
-      .mockResolvedValueOnce([order({ order_number: 'G4U-1', open_exceptions: [orderException({ exception_type: 'LOST_PACKAGE' })] })]);
+      .mockResolvedValueOnce(ordersPage(order({ order_number: 'G4U-1', open_exceptions: [] })))
+      .mockResolvedValueOnce(ordersPage(order({ order_number: 'G4U-1', open_exceptions: [orderException({ exception_type: 'LOST_PACKAGE' })] })));
     render(Page);
     await screen.findByText('G4U-1');
 
@@ -115,8 +116,8 @@ describe('overview page', () => {
   it('US-CT-02 AC2: shows a new order after a live update, without a reload', async () => {
     const first = order({ order_id: '1', order_number: 'G4U-1' });
     vi.mocked(fetchOrders)
-      .mockResolvedValueOnce([first])
-      .mockResolvedValueOnce([first, order({ order_id: '2', order_number: 'G4U-2' })]);
+      .mockResolvedValueOnce(ordersPage(first))
+      .mockResolvedValueOnce(ordersPage(first, order({ order_id: '2', order_number: 'G4U-2' })));
     render(Page);
     await screen.findByText('G4U-1');
 
@@ -128,9 +129,9 @@ describe('overview page', () => {
   it('US-CT-02 AC3: removes a delivered order after a live update, without a reload, and keeps the other orders', async () => {
     const stillOpen = order({ order_id: '2', order_number: 'G4U-2' });
     vi.mocked(fetchOrders)
-      .mockResolvedValueOnce([order({ order_id: '1', order_number: 'G4U-1' }), stillOpen])
+      .mockResolvedValueOnce(ordersPage(order({ order_id: '1', order_number: 'G4U-1' }), stillOpen))
       // GET /orders leaves out a delivered order
-      .mockResolvedValueOnce([stillOpen]);
+      .mockResolvedValueOnce(ordersPage(stillOpen));
     render(Page);
     await screen.findByText('G4U-1');
 
@@ -142,8 +143,8 @@ describe('overview page', () => {
 
   it('US-CT-02 AC4: shows the time of the new event as the last update after a live update, without a reload', async () => {
     vi.mocked(fetchOrders)
-      .mockResolvedValueOnce([order({ last_updated_at: '2026-11-26T14:03:00.000Z' })])
-      .mockResolvedValueOnce([order({ last_updated_at: '2026-11-29T09:00:00.000Z' })]);
+      .mockResolvedValueOnce(ordersPage(order({ last_updated_at: '2026-11-26T14:03:00.000Z' })))
+      .mockResolvedValueOnce(ordersPage(order({ last_updated_at: '2026-11-29T09:00:00.000Z' })));
     render(Page);
     await screen.findByText('26 Nov, 15:03');
 
@@ -156,8 +157,8 @@ describe('overview page', () => {
   it('US-CT-02 AC5: shows the new responsible partner after a live update, without a reload', async () => {
     // The Warehouse sends the print order, so PRINTZ has to act next
     vi.mocked(fetchOrders)
-      .mockResolvedValueOnce([order({ responsible_partner: 'WAREHOUSE' })])
-      .mockResolvedValueOnce([order({ responsible_partner: 'PRINTZ' })]);
+      .mockResolvedValueOnce(ordersPage(order({ responsible_partner: 'WAREHOUSE' })))
+      .mockResolvedValueOnce(ordersPage(order({ responsible_partner: 'PRINTZ' })));
     render(Page);
     // In the table only: other parts of the page can name a partner too
     await screen.findByText('Warehouse', { selector: 'td' });
@@ -170,8 +171,8 @@ describe('overview page', () => {
 
   it('US-CT-12 AC5: updates the return label after a live update, without a reload', async () => {
     vi.mocked(fetchOrders)
-      .mockResolvedValueOnce([order({ latest_return: orderReturn({ step: 'REQUESTED', outcome: null }) })])
-      .mockResolvedValueOnce([order({ latest_return: orderReturn({ step: 'ASSESSED' }) })]);
+      .mockResolvedValueOnce(ordersPage(order({ latest_return: orderReturn({ step: 'REQUESTED', outcome: null }) })))
+      .mockResolvedValueOnce(ordersPage(order({ latest_return: orderReturn({ step: 'ASSESSED' }) })));
     render(Page);
     await screen.findByText('Return requested');
 
@@ -182,7 +183,7 @@ describe('overview page', () => {
   });
 
   it('US-CT-13 AC1: shows only the orders of the selected status', async () => {
-    vi.mocked(fetchOrders).mockResolvedValueOnce([printing, inTransit]).mockResolvedValueOnce([inTransit]);
+    vi.mocked(fetchOrders).mockResolvedValueOnce(ordersPage(printing, inTransit)).mockResolvedValueOnce(ordersPage(inTransit));
     render(Page);
     await screen.findByText('G4U-1');
 
@@ -196,7 +197,7 @@ describe('overview page', () => {
 
   it('US-CT-13 AC1: shows no orders of the old status when the new status fails to load', async () => {
     vi.mocked(fetchOrders)
-      .mockResolvedValueOnce([printing, inTransit])
+      .mockResolvedValueOnce(ordersPage(printing, inTransit))
       .mockRejectedValueOnce(new Error('Could not load the orders (500)'));
     render(Page);
     await screen.findByText('G4U-1');
@@ -210,9 +211,9 @@ describe('overview page', () => {
 
   it('US-CT-13 AC1: keeps the selected status after a live update', async () => {
     vi.mocked(fetchOrders)
-      .mockResolvedValueOnce([printing, inTransit])
-      .mockResolvedValueOnce([inTransit])
-      .mockResolvedValueOnce([inTransit]);
+      .mockResolvedValueOnce(ordersPage(printing, inTransit))
+      .mockResolvedValueOnce(ordersPage(inTransit))
+      .mockResolvedValueOnce(ordersPage(inTransit));
     render(Page);
     await screen.findByText('G4U-1');
     await selectStatus('IN_TRANSIT');
@@ -225,9 +226,9 @@ describe('overview page', () => {
 
   it('US-CT-13 AC2: shows all open orders again with "All statuses"', async () => {
     vi.mocked(fetchOrders)
-      .mockResolvedValueOnce([printing, inTransit])
-      .mockResolvedValueOnce([inTransit])
-      .mockResolvedValueOnce([printing, inTransit]);
+      .mockResolvedValueOnce(ordersPage(printing, inTransit))
+      .mockResolvedValueOnce(ordersPage(inTransit))
+      .mockResolvedValueOnce(ordersPage(printing, inTransit));
     render(Page);
     await screen.findByText('G4U-1');
     await selectStatus('IN_TRANSIT');
@@ -241,7 +242,7 @@ describe('overview page', () => {
   });
 
   it('US-CT-13 AC3: shows "No open orders with this status" when no order has the selected status', async () => {
-    vi.mocked(fetchOrders).mockResolvedValueOnce([printing]).mockResolvedValueOnce([]);
+    vi.mocked(fetchOrders).mockResolvedValueOnce(ordersPage(printing)).mockResolvedValueOnce(ordersPage());
     render(Page);
     await screen.findByText('G4U-1');
 
@@ -252,10 +253,10 @@ describe('overview page', () => {
 
   it('US-CT-13 AC4: removes an order from the filtered list when it moves to another status, without a reload', async () => {
     vi.mocked(fetchOrders)
-      .mockResolvedValueOnce([printing, inTransit])
-      .mockResolvedValueOnce([printing])
+      .mockResolvedValueOnce(ordersPage(printing, inTransit))
+      .mockResolvedValueOnce(ordersPage(printing))
       // The order is ready to ship now, so the API no longer returns it for PRINTING
-      .mockResolvedValueOnce([]);
+      .mockResolvedValueOnce(ordersPage());
     render(Page);
     await screen.findByText('G4U-1');
     await selectStatus('PRINTING');
@@ -269,7 +270,7 @@ describe('overview page', () => {
 
   it('US-CT-13 AC5: opens with the filter that was selected before the reload', async () => {
     localStorage.setItem(FILTER_KEY, 'IN_TRANSIT');
-    vi.mocked(fetchOrders).mockResolvedValueOnce([inTransit]);
+    vi.mocked(fetchOrders).mockResolvedValueOnce(ordersPage(inTransit));
 
     render(Page);
 
@@ -299,7 +300,7 @@ describe('overview page', () => {
       getItem.mockRestore();
       setItem.mockRestore();
     });
-    vi.mocked(fetchOrders).mockResolvedValueOnce([printing, inTransit]).mockResolvedValueOnce([inTransit]);
+    vi.mocked(fetchOrders).mockResolvedValueOnce(ordersPage(printing, inTransit)).mockResolvedValueOnce(ordersPage(inTransit));
     render(Page);
     await screen.findByText('G4U-1');
 

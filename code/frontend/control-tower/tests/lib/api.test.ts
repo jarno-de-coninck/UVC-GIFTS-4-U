@@ -140,7 +140,7 @@ describe('fetchOrders', () => {
 
     await fetchOrders();
 
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders$/));
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\?page=1&page_size=25$/));
   });
 
   it('US-CT-13 AC1: asks the API for the orders of the chosen status', async () => {
@@ -149,7 +149,7 @@ describe('fetchOrders', () => {
 
     await fetchOrders('IN_TRANSIT');
 
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\?status=IN_TRANSIT$/));
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\?page=1&page_size=25&status=IN_TRANSIT$/));
   });
 });
 

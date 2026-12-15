@@ -3,7 +3,7 @@
  *
  * @module tests/helpers/testData
  */
-import type { OrderEvent, OrderException, OrderReturn, RestockOverview, StockItem, TrackedOrder } from '../../src/lib/types.js';
+import type { OrderEvent, OrderException, OrderReturn, Page, RestockOverview, StockItem, TrackedOrder } from '../../src/lib/types.js';
 
 /** An open OrderException as the API returns it, for component tests: a lost package, so without a revised date. */
 export const orderException = (overrides: Partial<OrderException> = {}): OrderException => ({
@@ -69,4 +69,12 @@ export const orderEvent = (overrides: Partial<OrderEvent> = {}): OrderEvent => (
   occurred_at: '2026-11-26T14:03:00.000Z',
   producer: 'WEBSHOP',
   ...overrides
+});
+
+/** The first page of open orders as the API returns it, with these orders as the only ones. */
+export const ordersPage = (...orders: TrackedOrder[]): Page<TrackedOrder> => ({
+  data: orders,
+  page: 1,
+  page_size: 25,
+  total: orders.length
 });

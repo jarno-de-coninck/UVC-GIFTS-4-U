@@ -45,7 +45,7 @@
     ]);
     // A burst of events starts several loads that can finish in any order: an older one must not overwrite a newer one
     if (thisLoad !== latestLoad) return;
-    if (ordersResult.status === 'fulfilled') orders = ordersResult.value;
+    if (ordersResult.status === 'fulfilled') orders = ordersResult.value.data;
     if (stockResult.status === 'fulfilled') stock = stockResult.value;
     if (restocksResult.status === 'fulfilled') restocks = restocksResult.value;
   }

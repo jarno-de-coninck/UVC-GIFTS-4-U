@@ -1,18 +1,26 @@
 /** Calls to the Control Tower API, through the API gateway. */
 import { ConflictError } from './errors';
-import type { ActionRequest, OrderEvent, RestockOverview, StockItem, StockTrend, TrackedOrder } from './types';
+import type { ActionRequest, OrderEvent, Page, RestockOverview, StockItem, StockTrend, TrackedOrder } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
 
 /**
- * The open orders for the overview.
+ * One page of the open orders for the overview, with the total of all pages (US-CT-01 AC1).
  *
  * @param status - Only the orders with this status; '' for all open orders.
+ * @param page - The page number, counted from 1.
+ * @param pageSize - How many orders one page has.
  */
-export async function fetchOrders(status: TrackedOrder['current_status'] | '' = ''): Promise<TrackedOrder[]> {
-  const res = await fetch(`${API_URL}/orders${status ? `?status=${status}` : ''}`);
+export async function fetchOrders(
+  status: TrackedOrder['current_status'] | '' = '',
+  page = 1,
+  pageSize = 25
+): Promise<Page<TrackedOrder>> {
+  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  if (status) query.set('status', status);
+  const res = await fetch(`${API_URL}/orders?${query}`);
   if (!res.ok) throw new Error(`Could not load the orders (${res.status})`);
-  return (await res.json()).data;
+  return res.json();
 }
 
 /** One order for its detail page, or null when the Control Tower doesn't know it (US-CT-21 AC7). */
