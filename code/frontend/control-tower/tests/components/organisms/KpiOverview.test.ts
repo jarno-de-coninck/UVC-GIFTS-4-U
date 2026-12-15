@@ -21,7 +21,7 @@ describe('KpiOverview', () => {
   it('US-CT-35 AC2: shows the number of open issues without a unit, with its status', () => {
     render(KpiOverview, { props: { kpis: [{ name: 'OPEN_EXCEPTIONS', value: 7, status: 'WARNING' }] } });
 
-    const card = screen.getByRole('region', { name: 'Open issues' });
+    const card = screen.getByRole('region', { name: 'Open issues now' });
     // The whole number is exactly "7": no unit after it
     expect(within(card).getByText('7')).toBeInTheDocument();
     expect(card).toHaveTextContent('Off target');
@@ -30,7 +30,7 @@ describe('KpiOverview', () => {
   it('US-CT-35 AC2: shows 0 open issues as 0, not "-"', () => {
     render(KpiOverview, { props: { kpis: [{ name: 'OPEN_EXCEPTIONS', value: 0, status: 'OK' }] } });
 
-    const card = screen.getByRole('region', { name: 'Open issues' });
+    const card = screen.getByRole('region', { name: 'Open issues now' });
     expect(within(card).getByText('0')).toBeInTheDocument();
     expect(card).toHaveTextContent('On target');
   });
