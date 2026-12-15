@@ -9,6 +9,8 @@
   let stock: StockItem[] = $state([]);
   /** The SKU whose stock level is shown per week (US-CT-34 AC2); '' for none */
   let sku = $state('');
+  /** The SKU the loaded trends have the stock level of, so the chart never shows another SKU's numbers */
+  let loadedSku = $state('');
 
   /** Counts the loads, so only the newest one shows its result. */
   let latestLoad = 0;
@@ -17,9 +19,13 @@
   async function load() {
     const thisLoad = ++latestLoad;
     const [trendsResult, stockResult] = await Promise.allSettled([fetchTrends(sku), fetchStock()]);
-    // A burst of events starts several loads that can finish in any order: an older one must not overwrite a newer one
+    // A burst of events starts several loads that can finish in any order: an older one must not overwrite a newer one.
+    // A new SKU also starts a new load, so past this line the SKU is still the one this load asked for
     if (thisLoad !== latestLoad) return;
-    if (trendsResult.status === 'fulfilled') trends = trendsResult.value;
+    if (trendsResult.status === 'fulfilled') {
+      trends = trendsResult.value;
+      loadedSku = sku;
+    }
     if (stockResult.status === 'fulfilled') stock = stockResult.value;
   }
 
@@ -54,7 +60,8 @@
         {/each}
       </select>
     </label>
-    {#if sku}
+    <!-- Only once the numbers of this SKU are loaded: until then, or when that load fails, no chart under its name -->
+    {#if sku && loadedSku === sku}
       <WeeklyChart
         title="Stock of {sku} per week"
         weeks={trends.map((week) => ({ week_start_date: week.week_start_date, value: week.stock_level ?? null }))}

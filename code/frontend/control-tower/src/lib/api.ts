@@ -130,9 +130,12 @@ export async function fetchTrends(sku = ''): Promise<StockTrend[]> {
   return (await res.json()).data;
 }
 
-/** The last known stock per SKU, for the stock card of the overview. */
+/** The page size of {@link fetchStock}: more than the 24 SKUs there are, so every SKU is in one page. */
+const STOCK_PAGE_SIZE = 100;
+
+/** The last known stock of every SKU, for the stock card of the overview and the SKU select of the Insights page. */
 export async function fetchStock(): Promise<StockItem[]> {
-  const res = await fetch(`${API_URL}/stock`);
+  const res = await fetch(`${API_URL}/stock?page_size=${STOCK_PAGE_SIZE}`);
   if (!res.ok) throw new Error(`Could not load the stock (${res.status})`);
   return (await res.json()).data;
 }

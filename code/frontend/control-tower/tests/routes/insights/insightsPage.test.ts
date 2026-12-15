@@ -87,6 +87,30 @@ describe('insights page', () => {
     expect(screen.getByLabelText('Week of 23 Nov 2026: 40')).toBeInTheDocument();
   });
 
+  it('US-CT-34 AC2: never shows the stock of the previous SKU under the name of a new one whose load failed', async () => {
+    onTestFinished(() => {
+      vi.mocked(fetchStock).mockResolvedValue([]);
+      vi.mocked(fetchTrends).mockResolvedValue([]);
+    });
+    vi.mocked(fetchStock).mockResolvedValue([
+      { sku: 'MUG-WHT-330ML-001', product_name: 'Mug', current_stock: 40, reorder_point: 100, is_stock_risk: true },
+      { sku: 'TSH-WHT-M-001', product_name: 'T-shirt', current_stock: 80, reorder_point: 50, is_stock_risk: false }
+    ]);
+    vi.mocked(fetchTrends).mockImplementation(async (sku) => {
+      if (sku === 'TSH-WHT-M-001') throw new Error('Could not load the trends (500)');
+      return [{ week_start_date: '2026-11-23', order_count: 5, ...(sku && { stock_level: 40 }) }];
+    });
+    render(Page);
+    await screen.findByRole('option', { name: 'T-shirt (TSH-WHT-M-001)' });
+    await fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'MUG-WHT-330ML-001' } });
+    await screen.findByText('Stock of MUG-WHT-330ML-001 per week');
+
+    await fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'TSH-WHT-M-001' } });
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(screen.queryByText(/^Stock of/)).not.toBeInTheDocument();
+  });
+
   it('closes the live stream when the page is left', () => {
     const { unmount } = render(Page);
 
