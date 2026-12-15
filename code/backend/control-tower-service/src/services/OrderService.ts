@@ -66,10 +66,17 @@ const overviewOrder = [
   { orderNumber: 'asc' },
 ] satisfies Prisma.TrackedOrderOrderByWithRelationInput[];
 
+/**
+ * The order of the orders affected by a short SKU: B2B above B2C (US-CT-23 AC3), then as in the overview.
+ * Not by priority alone: a B2C order can be a priority order too (US-CT-16). 'B2B' sorts before 'B2C'.
+ */
+const affectedOrder = [{ customerType: 'asc' }, ...overviewOrder] satisfies Prisma.TrackedOrderOrderByWithRelationInput[];
+
 /** Reads tracked orders and returns them as API resources. */
 export class OrderService {
   /**
    * One page of the open orders for the overview, in the order of {@link overviewOrder}, also with a filter (US-CT-14 AC4).
+   * With a SKU, the orders affected by that SKU, in the order of {@link affectedOrder}.
    *
    * @param pagination - Which page, and how many orders per page.
    * @param filters - Only the open orders that match, e.g. one status or one SKU.
@@ -82,7 +89,7 @@ export class OrderService {
     } satisfies Prisma.TrackedOrderWhereInput;
     // One transaction, so the page and the total come from the same moment. Both count only the matching orders
     const [orders, total] = await prisma.$transaction([
-      prisma.trackedOrder.findMany({ where, include, orderBy: overviewOrder, skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.trackedOrder.findMany({ where, include, orderBy: sku ? affectedOrder : overviewOrder, skip: (page - 1) * pageSize, take: pageSize }),
       prisma.trackedOrder.count({ where }),
     ]);
     return { data: orders.map(toTrackedOrder), page, page_size: pageSize, total };
