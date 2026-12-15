@@ -14,6 +14,7 @@ import { order } from '../helpers/testData.js';
 import { subscribeToOrders } from '../../src/lib/api.js';
 import { fetchOrder } from '../../src/lib/api.js';
 import { setPriority } from '../../src/lib/api.js';
+import { fetchKpis } from '../../src/lib/api.js';
 import { fetchStock } from '../../src/lib/api.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
@@ -370,5 +371,23 @@ describe('setPriority', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 409 })));
 
     await expect(setPriority('order-1', true)).rejects.toEqual(new ConflictError(body.error.message));
+  });
+});
+
+/** Tests for loading the KPI overview of the Insights page. */
+describe('fetchKpis', () => {
+  it('US-CT-35 AC1: returns the KPIs from GET /kpis', async () => {
+    const kpis = [{ name: 'ON_TIME_PERCENTAGE', value: 91.7, status: 'WARNING' }];
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: kpis })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await fetchKpis()).toEqual(kpis);
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/kpis$/));
+  });
+
+  it('throws when the API answers with an error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchKpis()).rejects.toThrow('Could not load the KPIs (500)');
   });
 });

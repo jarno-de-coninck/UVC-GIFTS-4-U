@@ -141,6 +141,18 @@ export interface StockTrend {
   stock_level?: number | null;
 }
 
+/** How a KPI is doing: OK is green, WARNING orange and CRITICAL red (products/api-specification.md, Kpi). */
+export type KpiStatus = 'OK' | 'WARNING' | 'CRITICAL';
+
+/** The Kpi resource: one number of the KPI overview. More KPIs are added per acceptance criterion. */
+export interface Kpi {
+  name: 'ON_TIME_PERCENTAGE';
+  /** Null when there is no data for it in the period */
+  value: number | null;
+  /** Null together with the value: no data, so no colour */
+  status: KpiStatus | null;
+}
+
 /** The days the insights are about, as dates in Amsterdam; both days are included. */
 export interface Period {
   /** The first day, as 00:00 UTC of that date */

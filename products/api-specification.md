@@ -371,7 +371,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | POST | `/actions` | Start an action at a partner | 202 PartnerAction | Must Have |
 | GET | `/actions` | Actions and their status | 200 PartnerAction[] | Must Have |
 | GET | `/trends` | Orders and stock per SKU per week, from `from` to `to` (`YYYY-MM-DD`). By default the last 12 weeks, at most 104 weeks. Weeks start on Monday 00:00 Amsterdam time. With `sku`, every week also has the stock level of that SKU. Not paginated: returns `{ "data": [...] }` with every week of the period | 200 StockTrend[] | Should Have |
-| GET | `/kpis` | KPI overview | 200 Kpi[] | Could Have |
+| GET | `/kpis` | KPI overview of the period from `from` to `to` (`YYYY-MM-DD`), with the same default and limit as `/trends`. Days are counted in Amsterdam time. Not paginated: returns `{ "data": [...] }` | 200 Kpi[] | Could Have |
 | POST | `/customer-updates` | Send an update to the customers of several orders | 202 | Could Have |
 
 ### Resources
@@ -386,7 +386,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | RestockOverview | `RESTOCK_OVERVIEW` | |
 | PartnerAction | `PARTNER_ACTION` | |
 | StockTrend | `ORDER_EVENT` | Counted per week when requested, so it can't drift from the timeline: `week_start_date` (the Monday) and `order_count` (the `order.received` events of that week). Only with `sku`: `stock_level`, the `quantity_available` of the last `stock.level_changed` of that SKU up to the end of the week, or `null` before its first known level |
-| Kpi | | `name` (`ON_TIME_PERCENTAGE`, `OPEN_EXCEPTIONS` or `AVERAGE_LEAD_TIME_DAYS`), `value` (decimal) and `status` (`OK`, `WARNING` for orange or `CRITICAL` for red) |
+| Kpi | | `name` (`ON_TIME_PERCENTAGE`, `OPEN_EXCEPTIONS` or `AVERAGE_LEAD_TIME_DAYS`), `value` (decimal) and `status` (`OK`, `WARNING` for orange or `CRITICAL` for red). Without data in the period, `value` and `status` are `null`. See below |
 
 **TrackedOrder**
 
@@ -405,6 +405,16 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | `latest_return` | OrderReturn \| null | The newest return of the order: `return_id`, `step` (`REQUESTED`, `ASSESSED` or `RECEIVED`), `reason` (ReturnReason) and `outcome` (ReturnResolution, null until it is agreed); null when the order has no return |
 | `is_flagged` | boolean | |
 | `last_updated_at` | timestamp | |
+
+**Kpi**
+
+Calculated from `ORDER_EVENT` and `ORDER_EXCEPTION` when requested. "Delivered" is the first `shipment.delivered` of the `PRINTZ_TO_CUSTOMER` leg of an order, on a day of the period. The thresholds of the status are a team choice, except the lead time: 120% of the promised 6 days is the limit the client set.
+
+| `name` | `value` | `OK` | `WARNING` | `CRITICAL` |
+|---|---|---|---|---|
+| `ON_TIME_PERCENTAGE` | Percentage of the delivered orders delivered on or before their `promised_delivery_date`, one decimal | 95 or more | 85 up to 95 | Below 85 |
+| `OPEN_EXCEPTIONS` | Number of exceptions that are not resolved, now, whatever the period | 0 to 4 | 5 to 9 | 10 or more |
+| `AVERAGE_LEAD_TIME_DAYS` | Average days from `order.received` to delivered, of the delivered orders, one decimal | 6 or less | Up to 7.2 | More than 7.2 |
 
 ### Request bodies
 
@@ -478,3 +488,4 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | `PATCH /orders/{order_id}` | 409 | The order is already delivered |
 | `GET /trends` | 400 | `from` or `to` is not a date as `YYYY-MM-DD`, or `from` is after `to` (today when not given) |
 | `GET /trends` | 400 | The period is longer than 104 weeks |
+| `GET /kpis` | 400 | The same as `GET /trends` |
