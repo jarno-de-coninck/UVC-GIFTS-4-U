@@ -354,7 +354,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 
 | Method | Path | Description | Success | Priority |
 |---|---|---|---|---|
-| GET | `/orders` | Open orders, filter on `status`, `is_priority` and `sku`. B2B first. | 200 TrackedOrder[] | Must Have |
+| GET | `/orders` | Open orders, filter on `status`, `is_priority` and `sku`. Priority orders (B2B by default) first, then the earliest promised delivery date. | 200 TrackedOrder[] | Must Have |
 | GET | `/orders/{order_id}` | One order with its exceptions | 200 TrackedOrder | Must Have |
 | GET | `/orders/{order_id}/events` | Timeline of the order | 200 OrderEvent[] | Must Have |
 | PATCH | `/orders/{order_id}` | Change the priority | 200 TrackedOrder | Should Have |
@@ -401,7 +401,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | `promised_delivery_date` | timestamp | |
 | `responsible_partner` | Partner | |
 | `open_exceptions` | OrderException[] | Exceptions that are not resolved |
-| `latest_return` | OrderReturn \| null | The newest return of the order: `return_id` and `step` (`REQUESTED`, `ASSESSED` or `RECEIVED`); null when the order has no return |
+| `latest_return` | OrderReturn \| null | The newest return of the order: `return_id`, `step` (`REQUESTED`, `ASSESSED` or `RECEIVED`), `reason` (ReturnReason) and `outcome` (ReturnResolution, null until it is agreed); null when the order has no return |
 | `is_flagged` | boolean | |
 | `last_updated_at` | timestamp | |
 
@@ -411,7 +411,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `is_priority` | boolean | yes | Sends `order.priority_changed` |
+| `is_priority` | boolean | yes | Sends `order.priority_changed`, only when the priority changes |
 
 **POST /orders/{order_id}/flag**
 
@@ -474,5 +474,6 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | `POST /actions` | 400 | The `quantity` of a `REPRINT` is higher than the ordered quantity of the item |
 | `POST /actions` | 404 | Unknown order item (`REPRINT`), order (`REDELIVERY`) or SKU (`EXTRA_RESTOCK`) |
 | `POST /actions` | 409 | `REDELIVERY` for an order that is not `IN_TRANSIT`: not picked up yet, or already delivered |
+| `PATCH /orders/{order_id}` | 409 | The order is already delivered |
 | `GET /trends` | 400 | `from` or `to` is not a date as `YYYY-MM-DD`, or `from` is after `to` (today when not given) |
 | `GET /trends` | 400 | The period is longer than 104 weeks |

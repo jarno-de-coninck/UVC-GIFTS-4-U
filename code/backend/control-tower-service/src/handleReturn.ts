@@ -6,6 +6,7 @@
  */
 import { returnReceivedSchema, returnRequestedSchema, returnResolvedSchema, type EventEnvelope } from './events.js';
 import { prisma } from './lib/prisma.js';
+import { findKnownOrder } from './lib/orders.js';
 import type { ReturnResolution, ReturnStep } from './generated/prisma/enums.js';
 
 /**
@@ -44,17 +45,14 @@ async function hasNewerResolution(orderId: string, returnId: string, occurredAt:
  * Saves a new return on its order, with the reason of the customer and step REQUESTED,
  * or the further step and the outcome of a return.resolved or return.received that was already handled.
  * A return that is already saved stays as it is, so a redelivered or late request changes nothing.
- * A return about an order the Control Tower doesn't know only logs a warning, as in handleException.
+ * A return about an order the Control Tower doesn't know only logs a warning, see {@link findKnownOrder}.
  *
  * @param event - The received return.requested event.
  * @throws {ZodError} When the data has no valid return_id or reason. Nothing is saved then.
  */
 export async function handleReturnRequested(event: EventEnvelope): Promise<void> {
   const { return_id, reason } = returnRequestedSchema.parse(event.data);
-  if (!(await prisma.trackedOrder.findUnique({ where: { orderId: event.correlation_id } }))) {
-    console.warn(`Unknown order ${event.correlation_id}: ${event.event_type} not registered as a return`);
-    return;
-  }
+  if (!(await findKnownOrder(event))) return;
   await prisma.orderReturn.upsert({
     where: { returnId: return_id },
     // Already saved: messages can arrive twice or late (products/api-message-design.md, Reliability), so the step never moves back

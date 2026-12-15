@@ -3,7 +3,7 @@
  *
  * @module types
  */
-import type { ActionStatus, ActionType, ExceptionType, OrderStatus, RestockStatus, ReturnStep } from '../generated/prisma/enums.js';
+import type { ActionStatus, ActionType, ExceptionType, OrderStatus, RestockStatus, ReturnReason, ReturnResolution, ReturnStep } from '../generated/prisma/enums.js';
 
 /** The OrderException resource: a problem a partner reported on an order. More fields are added per acceptance criterion. */
 export interface OrderException {
@@ -31,6 +31,8 @@ export interface TrackedOrder {
   order_number: string;
   /** CustomerType from products/api-message-design.md */
   customer_type: 'B2B' | 'B2C';
+  /** True for a priority order: every B2B order, until the employee changes it (US-CT-14, US-CT-16) */
+  is_priority: boolean;
   /** The SKU of every product in the order */
   skus: string[];
   /** Every item of the order, so an action such as a reprint can name the item */
@@ -54,6 +56,10 @@ export interface OrderReturn {
   return_id: string;
   /** How far the return is: REQUESTED, ASSESSED or RECEIVED */
   step: ReturnStep;
+  /** ReturnReason from products/api-message-design.md, for example `WRONG_PRINT` (US-CT-12 AC2) */
+  reason: ReturnReason;
+  /** The agreed outcome, ReturnResolution from products/api-message-design.md, for example `REPRINT`; null until it is agreed (US-CT-12 AC3) */
+  outcome: ReturnResolution | null;
 }
 
 /** The filters of `GET /orders`; a filter that is left out filters nothing. */

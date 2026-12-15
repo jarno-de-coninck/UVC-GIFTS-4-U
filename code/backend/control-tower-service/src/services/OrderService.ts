@@ -4,9 +4,9 @@
  * @module services/OrderService
  */
 import { prisma } from '../lib/prisma.js';
-import { NotFoundError } from '../lib/errors.js';
+import { ConflictError, NotFoundError } from '../lib/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import type { OrderFilters, Page, Pagination, TrackedOrder } from '../types/index.js';
+import type { OrderFilters, OrderReturn, Page, Pagination, TrackedOrder } from '../types/index.js';
 
 /**
  * What is loaded with every order: the id, SKU and quantity of each of its items, the name of its responsible partner,
@@ -26,11 +26,18 @@ const include = {
 /** A tracked order row as loaded with {@link include}. */
 type TrackedOrderRow = Prisma.TrackedOrderGetPayload<{ include: typeof include }>;
 
+/** Maps the newest return of an order to the OrderReturn of the API spec; null for an order without a return. */
+const toOrderReturn = (orderReturn: TrackedOrderRow['returns'][number] | undefined): OrderReturn | null =>
+  orderReturn
+    ? { return_id: orderReturn.returnId, step: orderReturn.step, reason: orderReturn.reason, outcome: orderReturn.outcome }
+    : null;
+
 /** Maps a database row to the TrackedOrder resource of the API spec, in snake_case. */
 const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
   order_id: order.orderId,
   order_number: order.orderNumber,
   customer_type: order.customerType,
+  is_priority: order.isPriority,
   skus: order.items.map((item) => item.sku),
   items: order.items.map((item) => ({ order_item_id: item.id, sku: item.sku, quantity: item.quantity })),
   current_status: order.currentStatus,
@@ -43,16 +50,26 @@ const toTrackedOrder = (order: TrackedOrderRow): TrackedOrder => ({
     revised_delivery_date: exception.revisedDeliveryDate?.toISOString() ?? null,
     created_at: exception.createdAt.toISOString(),
   })),
-  latest_return: order.returns[0] ? { return_id: order.returns[0].returnId, step: order.returns[0].step } : null,
+  latest_return: toOrderReturn(order.returns[0]),
 });
 
 /** An order is open until it is delivered: the overview only lists open orders. */
 const openOrders = { currentStatus: { not: 'DELIVERED' } } satisfies Prisma.TrackedOrderWhereInput;
 
+/**
+ * The order of the overview: priority orders on top (US-CT-14 AC2, US-CT-16 AC2), the earliest promised
+ * delivery date first within each group (US-CT-14 AC3), and the order number last, so every page stays the same.
+ */
+const overviewOrder = [
+  { isPriority: 'desc' },
+  { promisedDeliveryDate: 'asc' },
+  { orderNumber: 'asc' },
+] satisfies Prisma.TrackedOrderOrderByWithRelationInput[];
+
 /** Reads tracked orders and returns them as API resources. */
 export class OrderService {
   /**
-   * One page of the open orders for the overview, sorted by order number so every page stays the same.
+   * One page of the open orders for the overview, in the order of {@link overviewOrder}, also with a filter (US-CT-14 AC4).
    *
    * @param pagination - Which page, and how many orders per page.
    * @param filters - Only the open orders that match, e.g. one status or one SKU.
@@ -65,7 +82,7 @@ export class OrderService {
     } satisfies Prisma.TrackedOrderWhereInput;
     // One transaction, so the page and the total come from the same moment. Both count only the matching orders
     const [orders, total] = await prisma.$transaction([
-      prisma.trackedOrder.findMany({ where, include, orderBy: { orderNumber: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.trackedOrder.findMany({ where, include, orderBy: overviewOrder, skip: (page - 1) * pageSize, take: pageSize }),
       prisma.trackedOrder.count({ where }),
     ]);
     return { data: orders.map(toTrackedOrder), page, page_size: pageSize, total };
@@ -80,6 +97,32 @@ export class OrderService {
   async getOrder(orderId: string): Promise<TrackedOrder> {
     const order = await prisma.trackedOrder.findUnique({ where: { orderId }, include });
     if (!order) throw new NotFoundError(`Order ${orderId} not found.`);
+    return toTrackedOrder(order);
+  }
+
+  /**
+   * Changes the priority of an order and tells the Warehouse and PRINTZ with `order.priority_changed` (US-CT-16).
+   * The change and the message are saved in one transaction (outbox pattern, products/api-message-design.md):
+   * the background job sends the message, also when RabbitMQ is down right now.
+   *
+   * Nothing is saved or sent when the priority stays the same, so the partners only hear about real changes.
+   *
+   * @param orderId - The id of the order.
+   * @param isPriority - True makes it a priority order, false a normal one.
+   * @throws {NotFoundError} When the Control Tower doesn't know the order.
+   * @throws {ConflictError} When the order is delivered: the partners are done with it (US-CT-16 AC1: an open order).
+   */
+  async setPriority(orderId: string, isPriority: boolean): Promise<TrackedOrder> {
+    const current = await prisma.trackedOrder.findUnique({ where: { orderId } });
+    if (!current) throw new NotFoundError(`Order ${orderId} not found.`);
+    if (current.currentStatus === 'DELIVERED') throw new ConflictError(`Order ${current.orderNumber} is already delivered.`);
+    if (current.isPriority === isPriority) return this.getOrder(orderId);
+    const [order] = await prisma.$transaction([
+      prisma.trackedOrder.update({ where: { orderId }, data: { isPriority }, include }),
+      prisma.outboxEvent.create({
+        data: { eventType: 'order.priority_changed', correlationId: orderId, payload: { order_id: orderId, is_priority: isPriority } },
+      }),
+    ]);
     return toTrackedOrder(order);
   }
 }

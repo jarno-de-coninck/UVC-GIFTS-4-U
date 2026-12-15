@@ -52,7 +52,10 @@ model TrackedOrder {
   orderId       String       @id @map("order_id")
   orderNumber   String       @unique @map("order_number")
   customerType         CustomerType @map("customer_type")
-  currentStatus        OrderStatus  @map("current_status")
+  /// is_priority of order.received (true for B2B). Its own column, so US-CT-16 can change it without the customer type.
+  /// The default only fills orders that already exist; the migration sets it for their B2B orders
+  isPriority           Boolean      @default(false) @map("is_priority")
+  currentStatus       OrderStatus  @map("current_status")
   promisedDeliveryDate DateTime     @map("promised_delivery_date")
   /// occurred_at of the latest event about this order. The default only fills orders that already exist
   lastUpdatedAt        DateTime     @default(now()) @map("last_updated_at")
