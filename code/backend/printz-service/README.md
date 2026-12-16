@@ -59,12 +59,15 @@ src/
 │   └── index.ts                # The consumer instances, wired to the PRINTZ database
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
-│   ├── rabbitmq.ts             # The shared connection instance; on connect declares the topology and starts consuming
+│   ├── rabbitmq.ts             # The shared connection and sender; on connect declares the topology, opens the sender and starts consuming
 │   └── prisma.ts               # The shared Prisma client for the PRINTZ database
 └── messaging/
     ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
     ├── consume.ts          # Reads a queue, acks each message only after it is handled and requeues a failed one once after 2 seconds
-    └── incomingSchemas.ts  # zod schemas of the messages PRINTZ receives (the shared event contract)
+    ├── incomingSchemas.ts  # zod schemas of the messages PRINTZ receives (the shared event contract)
+    ├── schemas.ts          # zod schemas of the events PRINTZ publishes (the shared event contract)
+    ├── EventPublisher.ts   # Validates every event against the schemas before sending it
+    └── ChannelSender.ts    # Sends events over a RabbitMQ confirm channel and waits for the broker's confirm
 prisma/
 ├── schema.prisma           # Database models, see "Database" below
 ├── migrations/             # SQL migrations, applied with prisma migrate
@@ -85,7 +88,10 @@ tests/
 │   ├── topology.test.ts    # Declare tests with a mocked channel
 │   ├── consume.test.ts     # Ack, requeue and drop tests with a fake channel
 │   ├── incomingSchemas.test.ts # Which print orders the print.requested schema accepts and rejects
-│   └── fixtures.ts         # A valid print.requested, for the tests to change
+│   ├── schemas.test.ts     # Which PRINTZ events match the event contract
+│   ├── EventPublisher.test.ts  # Valid events are sent, invalid ones are logged and not sent
+│   ├── ChannelSender.test.ts   # Publishing and broker confirms with a fake confirm channel
+│   └── fixtures.ts         # Valid examples of every message PRINTZ receives and publishes, for the tests to change
 └── prisma/
     └── seed.test.ts        # Seed tests on a fresh, migrated SQLite file
 
@@ -125,6 +131,22 @@ Following the RabbitMQ setup in the API Message Design ([products/api-message-de
 | Publishes | `print.started`, `print.completed`, `print.ready_to_ship`, `print.delayed`, `print.failed`, `transport.requested` | None: each receiving service declares its own queue |
 
 PRINTZ declares the exchange, its queues and the bindings after every (re)connect. Declaring is safe to repeat: it only creates what is missing, so the topology comes back after RabbitMQ restarts without its data.
+
+### Event contract
+
+Every event PRINTZ publishes is checked against the shared event contract from the API Message Design before it is sent (US-PZ-16 AC2). The contract is written as [zod](https://zod.dev) schemas in [src/messaging/schemas.ts](src/messaging/schemas.ts): the envelope (`event_id`, `event_type`, `event_version`, `occurred_at`, `producer`, `correlation_id`, `causation_id`, `data`) and the `data` of each PRINTZ event: `print.started`, `print.completed`, `print.ready_to_ship`, `print.delayed`, `print.failed` and `transport.requested`.
+
+Where the design fixes a value for PRINTZ, the schemas check it too: `producer` is `PRINTZ`, every print event has the `PrintJobBase` fields (`print_job_id`, `order_id`, `is_reprint`), a machine breakdown is a `TIME` problem with a `revised_date`, a failed print is a `QUALITY` problem, transport is always `PRINTZ_TO_CUSTOMER` for an `ORDER`, and `correlation_id` is the order the event is about.
+
+`EventPublisher.publish()` sends a valid event to `gifts4u.events` with its `event_type` as routing key. `ChannelSender` does the sending over a confirm channel, so it only resolves once RabbitMQ has the message. An invalid event is not published; PRINTZ logs it with every field that is wrong:
+
+```text
+Not publishing print.failed: it does not match the event contract
+✖ Invalid input: expected "QUALITY"
+  → at data.exception.problem_dimension
+```
+
+When the API Message Design changes, update the schemas and the examples in `tests/messaging/fixtures.ts` together.
 
 ### Receiving print orders
 
@@ -186,7 +208,7 @@ PRINTZ starts without any other service running (US-PZ-14). The HTTP server star
 
 - When RabbitMQ is not reachable yet, PRINTZ does not crash but retries with a growing wait: 1s, 2s, 4s, ... up to 30s between attempts.
 - When an open connection is lost, PRINTZ starts reconnecting the same way.
-- After connecting, PRINTZ declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)) and starts consuming `printz.print-requests`. If that fails, the attempt counts as failed and PRINTZ retries.
+- After connecting, PRINTZ declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)), opens the channel it publishes on and starts consuming `printz.print-requests`. If that fails, the attempt counts as failed and PRINTZ retries.
 - `/health` keeps responding the whole time and shows the connection in `broker`.
 
 RabbitMQ can take around 30 seconds to start, so a few failed attempts in the log right after `docker compose up` are normal.

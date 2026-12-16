@@ -1,5 +1,5 @@
 /**
- * Valid examples of the messages PRINTZ receives, following the API Message Design.
+ * Valid examples of the messages PRINTZ receives and publishes, following the API Message Design.
  *
  * Tests copy one and change a single field, so each test shows exactly which
  * field it is about.
@@ -40,5 +40,68 @@ export const printRequested = () => ({
     ],
     ship_to: { street: 'Edisonweg 4', postal_code: '4382 NW', city: 'Vlissingen', country: 'NL' },
     required_ready_date: '2026-12-16T00:00:00Z',
+  },
+});
+
+/** The envelope of an event PRINTZ publishes, about the order of the print job above. */
+const printzEnvelope = (eventType: string) => ({
+  event_id: '7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d',
+  event_type: eventType,
+  event_version: 1,
+  occurred_at: '2026-12-16T09:00:00Z',
+  producer: 'PRINTZ',
+  correlation_id: ORDER_ID,
+});
+
+const printJobBase = { print_job_id: PRINT_JOB_ID, order_id: ORDER_ID, is_reprint: false };
+
+export const printStarted = () => ({
+  ...printzEnvelope('print.started'),
+  data: { ...printJobBase, expected_ready_date: '2026-12-16T00:00:00Z' },
+});
+
+export const printCompleted = () => ({
+  ...printzEnvelope('print.completed'),
+  data: { ...printJobBase, quantity_printed: 3 },
+});
+
+export const printReadyToShip = () => ({
+  ...printzEnvelope('print.ready_to_ship'),
+  data: { ...printJobBase, parcel: { weight_kg: 0.87, volume_cm3: 4100 }, ready_at: '2026-12-16T14:00:00Z' },
+});
+
+export const printDelayed = () => ({
+  ...printzEnvelope('print.delayed'),
+  data: {
+    ...printJobBase,
+    exception: {
+      exception_type: 'MACHINE_BREAKDOWN',
+      problem_dimension: 'TIME',
+      reason: 'Print head broken',
+      revised_date: '2026-12-18T00:00:00Z',
+    },
+  },
+});
+
+export const printFailed = () => ({
+  ...printzEnvelope('print.failed'),
+  data: {
+    ...printJobBase,
+    exception: { exception_type: 'PRINT_FAILED', problem_dimension: 'QUALITY', reason: 'Photo printed blurry' },
+  },
+});
+
+export const transportRequested = () => ({
+  ...printzEnvelope('transport.requested'),
+  data: {
+    request_id: 'd4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f7a',
+    leg: 'PRINTZ_TO_CUSTOMER',
+    reference_type: 'ORDER',
+    reference_id: ORDER_ID,
+    origin: { street: 'Industrieweg 10', postal_code: '4338 PG', city: 'Middelburg', country: 'NL' },
+    destination: { street: 'Edisonweg 4', postal_code: '4382 NW', city: 'Vlissingen', country: 'NL' },
+    parcel: { weight_kg: 0.87, volume_cm3: 4100 },
+    is_priority: false,
+    requested_pickup_date: '2026-12-17T08:00:00Z',
   },
 });

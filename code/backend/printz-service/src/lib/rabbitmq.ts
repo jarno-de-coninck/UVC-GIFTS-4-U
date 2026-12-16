@@ -11,15 +11,20 @@ import type { ChannelModel } from 'amqplib';
 import { RabbitMQConnection } from './RabbitMQConnection.js';
 import { PRINT_REQUESTS_QUEUE, declareTopology } from '../messaging/topology.js';
 import { consume } from '../messaging/consume.js';
+import { ChannelSender } from '../messaging/ChannelSender.js';
 import { printRequestConsumer } from '../consumers/index.js';
+
+/** Shared sender for PRINTZ's events; it has an open channel while PRINTZ is connected. */
+export const channelSender = new ChannelSender();
 
 /**
  * Runs on every (re)connect: declares PRINTZ's exchange and queues first,
- * because RabbitMQ may have restarted without them, then starts consuming,
- * because that needs the queue to exist.
+ * because RabbitMQ may have restarted without them, then opens the channel to
+ * publish on and starts consuming, because both need the exchange and queue to exist.
  */
 async function setUpBroker(connection: ChannelModel): Promise<void> {
   await declareTopology(connection);
+  await channelSender.open(connection);
   await consume(connection, PRINT_REQUESTS_QUEUE, (message) => printRequestConsumer.handle(message));
 }
 
