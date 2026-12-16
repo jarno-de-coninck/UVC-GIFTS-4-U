@@ -73,7 +73,7 @@ tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── noHttpClients.test.ts   # Fails when an HTTP client is added to package.json (PZ-TR004)
 ├── consumers/
-│   └── PrintRequestConsumer.test.ts # Saving print orders, duplicates and acks, on a real test database
+│   └── PrintRequestConsumer.test.ts # Saving and rejecting print orders, duplicates and acks, on a real test database
 ├── helpers/
 │   ├── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
 │   └── fakeChannel.ts      # A fake RabbitMQ channel, so tests can deliver messages without RabbitMQ
@@ -84,6 +84,7 @@ tests/
 ├── messaging/
 │   ├── topology.test.ts    # Declare tests with a mocked channel
 │   ├── consume.test.ts     # Ack, requeue and drop tests with a fake channel
+│   ├── incomingSchemas.test.ts # Which print orders the print.requested schema accepts and rejects
 │   └── fixtures.ts         # A valid print.requested, for the tests to change
 └── prisma/
     └── seed.test.ts        # Seed tests on a fresh, migrated SQLite file
@@ -134,7 +135,27 @@ PRINTZ consumes `print.requested` from its queue `printz.print-requests` (US-PZ-
 - a `print_job` with status `WAITING_FOR_BLANKS`, `is_priority` (B2B first), `is_reprint`, `action_id`, the delivery address `ship_to` (for the transport to the customer later) and `required_ready_date` as `expected_ready_date`
 - a `print_job_item` for every order line, with its SKU, quantity and personalisation
 
-The job is not `QUEUED` yet: PRINTZ can only print it once DHL has delivered the blanks (`shipment.delivered`, leg `WAREHOUSE_TO_PRINTZ`), as the API Message Design describes. A message that does not match the contract is not saved: PRINTZ logs its `event_id`, `print_job_id` and what is wrong.
+The job is not `QUEUED` yet: PRINTZ can only print it once DHL has delivered the blanks (`shipment.delivered`, leg `WAREHOUSE_TO_PRINTZ`), as the API Message Design describes.
+
+#### Rejected print orders
+
+PRINTZ rejects a print order as a whole when one of these is true (US-PZ-01 AC2):
+
+| Rule | Why |
+| --- | --- |
+| An item has no `personalisation` | PRINTZ can not print an item without an image or a text. The API Message Design allows it (a blank product), but such an item never needs PRINTZ. |
+| `type` `TEXT` without a `text`, or `PHOTO` / `LOGO` without an `asset_url` | There is nothing to print (API Message Design > Personalisation) |
+| `items` is empty, or an item has a `quantity` below 1 | There is nothing to print |
+| `is_reprint` is true without an `action_id` | A reprint always comes from a Control Tower action |
+| The envelope is wrong: a missing field, another `event_type`, a `producer` other than `WAREHOUSE`, or a `correlation_id` that is not the `order_id` | The message does not follow the shared event contract |
+
+A rejected print order is not saved, not even one of its items. PRINTZ logs its `event_id`, its `print_job_id` and every field that is wrong, and acknowledges the message, because it would fail the same way every time:
+
+```text
+Rejected print order (event_id 5f0c3a52-..., print_job_id 3c9a1f2e-...): it does not match the event contract
+✖ asset_url is required when personalisation type is PHOTO or LOGO
+  → at data.items[0].personalisation.asset_url
+```
 
 The message is acknowledged only after it is saved, so it is not lost when PRINTZ stops halfway; RabbitMQ then delivers it again. A print order that arrives twice is ignored and logged as a duplicate: `print_job_id` is the primary key (US-PZ-01 AC3).
 
@@ -155,7 +176,7 @@ docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routi
 docker compose logs printz-service
 ```
 
-The log shows `Print job 3c9a1f2e-... saved as WAITING_FOR_BLANKS (order G4U-2026-000123, 1 item(s))`. Publish it again to see the duplicate being ignored. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `print.requested`.
+The log shows `Print job 3c9a1f2e-... saved as WAITING_FOR_BLANKS (order G4U-2026-000123, 1 item(s))`. Publish it again to see the duplicate being ignored. Remove the `"text"` from the personalisation (and change the `print_job_id`, or it is ignored as a duplicate) to see a print order being rejected. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `print.requested`.
 
 ---
 
