@@ -1,5 +1,6 @@
 /**
- * Integration tests for US-CT-07: the order status follows the happy flow.
+ * Integration tests for US-CT-07: the order status follows the happy flow,
+ * and for US-CT-41: the Control Tower ends with the same status as the partners.
  *
  * Runs against a real SQLite database in `data/test-happy-flow.sqlite`.
  *
@@ -7,7 +8,7 @@
  */
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
-import { envelope, exceptionInfo, orderReceived, ORDER_ID } from './helpers/events.js';
+import { envelope, exceptionInfo, orderReceived, OCCURRED_AT, ORDER_ID } from './helpers/events.js';
 import type { EventEnvelope } from '../src/events.js';
 // Only the enum values, not the client, so this import can come before the test database exists
 import { OrderStatus } from '../src/generated/prisma/enums.js';
@@ -88,5 +89,31 @@ describe('happy flow', () => {
 
     expect(await statusOfOrder()).toBe('PRINTING');
     expect(await prisma.orderEvent.findUnique({ where: { eventId: late.event_id } })).not.toBeNull();
+  });
+});
+
+/**
+ * Sends the happy flow event at `index` of HAPPY_FLOW, `index + 1` minutes after order.received,
+ * so every event has its own moment, as from a real partner.
+ */
+const sendStep = (index: number) => {
+  const [eventType, producer] = HAPPY_FLOW[index];
+  const occurredAt = new Date(Date.parse(OCCURRED_AT) + (index + 1) * 60_000).toISOString();
+  // The leg is only read by the shipment events
+  return handleEvent({ ...envelope(eventType, { order_id: ORDER_ID, leg: 'PRINTZ_TO_CUSTOMER' }, producer), occurred_at: occurredAt });
+};
+
+/** The moment of the last happy flow event, shipment.delivered from DHL. */
+const DELIVERED_AT = new Date(Date.parse(OCCURRED_AT) + HAPPY_FLOW.length * 60_000);
+
+/** Tests for US-CT-41: the Control Tower ends with the same status as the partners. */
+describe('consistency with the partners', () => {
+  it('AC1: after the whole happy flow the order has the status and the time of the partner that reported last', async () => {
+    for (const index of HAPPY_FLOW.keys()) await sendStep(index);
+
+    const order = await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } });
+    // DHL reported last: the parcel is delivered
+    expect(order?.currentStatus).toBe('DELIVERED');
+    expect(order?.lastUpdatedAt).toEqual(DELIVERED_AT);
   });
 });
