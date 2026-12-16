@@ -21,6 +21,9 @@ export const transitDaysSchema = z
 const DHL_TRANSIT_DAYS = transitDaysSchema.parse(process.env.DHL_TRANSIT_DAYS);
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
+/** The partners that can be responsible for a problem in the supply chain (US-CT-10). */
+const RESPONSIBLE_PARTNERS: readonly EventEnvelope['producer'][] = ['WAREHOUSE', 'PRINTZ', 'DHL', 'HK_EXPORT'];
+
 /**
  * The new expected delivery date to the customer of a delay, or null when the event doesn't give one.
  * PRINTZ reports when printing is ready, so the DHL transit time is added.
@@ -42,6 +45,8 @@ function revisedDeliveryDate(event: EventEnvelope, revisedDate?: string): Date |
  * A delay also saves its revised delivery date to the customer, see {@link revisedDeliveryDate},
  * and an out-of-stock issue the SKU that is short (US-CT-19 AC2).
  * An issue on a B2B order is also emailed, see {@link queueB2bAlert} (US-CT-26).
+ * The partner that reports the problem is the one that has to solve it (US-CT-10). Any other sender, such as the
+ * webshop, is not a partner in the supply chain: then the exception gets no partner and a warning is logged.
  * An event about an order the Control Tower doesn't know only logs a warning, see {@link findKnownOrder}.
  *
  * @param event - The received problem event.
@@ -51,8 +56,13 @@ export async function handleException(event: EventEnvelope): Promise<void> {
   const { exception, sku } = exceptionEventSchema.parse(event.data);
   const order = await findKnownOrder(event);
   if (!order) return;
+  const isResponsiblePartner = RESPONSIBLE_PARTNERS.includes(event.producer);
+  if (!isResponsiblePartner) {
+    console.warn(`Issue of event ${event.event_id} from ${event.producer} has no known responsible partner`);
+  }
   await prisma.orderException.create({
     data: {
+      ...(isResponsiblePartner && { responsiblePartner: { connect: { name: event.producer } } }),
       eventId: event.event_id,
       exceptionType: exception.exception_type,
       reason: exception.reason,
