@@ -235,7 +235,7 @@ No HK event is lost when RabbitMQ is down (US-HK-10):
 - **HK keeps working (AC2).** The API only writes to the database, never to RabbitMQ, so `POST .../dispatch` and `POST .../scenarios/delay` still answer `200` and `202`. Their events stay pending: `published_at` is empty.
 - **Sent in order afterwards (AC3).** HK reconnects by itself (see [Startup and RabbitMQ](#startup-and-rabbitmq)). The first relay round after that publishes the pending events oldest first and sets `published_at`, which means sent.
 
-`restock.dispatched` and `transport.requested` of one dispatch get the same `created_at`. Between those two, the order comes from SQLite, which reads rows in the order they were inserted. That is fine: they go to different services (the warehouse and DHL) through their own queues, so neither can see which of the two was sent first.
+The relay only sorts on `created_at`. `restock.dispatched` and `transport.requested` of one dispatch are saved at the same moment, so `transport.requested` gets a `created_at` 1 ms later: otherwise their order would depend on how SQLite happens to read the rows. The time inside the events (`dispatched_at`, `occurred_at`) stays the same.
 
 **Try it yourself.** Stop RabbitMQ, dispatch or delay an order as in [Endpoints](#endpoints), and list the pending events:
 
