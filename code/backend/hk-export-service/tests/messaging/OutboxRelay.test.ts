@@ -1,5 +1,5 @@
 /**
- * Tests for {@link OutboxRelay} (US-HK-02 AC2, US-HK-03 AC1 + AC2, US-HK-09 AC1).
+ * Tests for {@link OutboxRelay} (US-HK-02 AC2, US-HK-03 AC1 + AC2, US-HK-09 AC1, US-HK-10 AC2 + AC3).
  *
  * Uses a real, migrated SQLite test database and a fake sender, so the tests
  * prove which outbox rows are published and marked, without RabbitMQ.
@@ -283,6 +283,64 @@ describe('Publishing a scenario with the default relay settings (US-HK-09)', () 
     expect(sender.send.mock.calls[0]![1]).toBe('restock.delayed');
     expect(elapsed).toBeLessThan(TWO_SECONDS);
   }, TWO_SECONDS * 4);
+});
+
+describe('Dispatching and delaying while RabbitMQ is down (US-HK-10)', () => {
+  const RESTOCK_ORDER_ID = '11111111-1111-4111-8111-111111111111';
+  // express.json() as in app.ts, so the POST body is parsed
+  const app = () => express().use(express.json()).use(createRestockOrdersRouter(prisma));
+
+  /** Dispatches 20 of the 50 items and then delays the rest through the API, while RabbitMQ is down. */
+  const dispatchAndDelayWhileDown = async () => {
+    await prisma.supplierRestockOrder.create({
+      data: {
+        restockOrderId: RESTOCK_ORDER_ID,
+        sku: 'MUG-WHT-330ML-001',
+        quantityOrdered: 50,
+        expectedDeliveryDate: new Date('2026-12-16T10:00:00Z'),
+      },
+    });
+    brokerDown();
+
+    const dispatch = await request(app()).post(`/restock-orders/${RESTOCK_ORDER_ID}/dispatch`).send({ quantity_dispatched: 20 });
+    // So restock.delayed gets a later createdAt than the two dispatch events
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const delay = await request(app())
+      .post(`/restock-orders/${RESTOCK_ORDER_ID}/scenarios/delay`)
+      .send({ reason: 'Container ship delayed', problem_dimension: 'TIME', delay_days: 5 });
+    await relay.runOnce();
+    return { dispatch, delay };
+  };
+
+  it('still dispatches and delays, because the API only writes to the database (AC2)', async () => {
+    const { dispatch, delay } = await dispatchAndDelayWhileDown();
+
+    expect(dispatch.status).toBe(200);
+    expect(delay.status).toBe(202);
+    const list = await request(app()).get('/restock-orders').expect(200);
+    expect(list.body.data[0]).toMatchObject({ status: 'PARTIALLY_DISPATCHED', expected_delivery_date: '2026-12-21T10:00:00.000Z' });
+  });
+
+  it('keeps restock.dispatched, transport.requested and restock.delayed pending (AC2)', async () => {
+    await dispatchAndDelayWhileDown();
+
+    const rows = await prisma.outboxEvent.findMany({ orderBy: { createdAt: 'asc' } });
+    expect(rows.map((row) => [row.eventType, row.publishedAt])).toEqual([
+      ['restock.dispatched', null],
+      ['transport.requested', null],
+      ['restock.delayed', null],
+    ]);
+  });
+
+  it('publishes them in the order they were created and marks them sent once RabbitMQ is back (AC3)', async () => {
+    await dispatchAndDelayWhileDown();
+
+    sender.send.mockReset().mockResolvedValue(undefined);
+    await expect(relay.runOnce()).resolves.toBe(3);
+
+    expect(sender.send.mock.calls.map(([, routingKey]) => routingKey)).toEqual(['restock.dispatched', 'transport.requested', 'restock.delayed']);
+    expect(await unpublished()).toBe(0);
+  });
 });
 
 describe('OutboxRelay.start', () => {
