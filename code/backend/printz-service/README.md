@@ -52,7 +52,7 @@ On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server s
 ```text
 src/
 ├── app.ts                  # Express app with /health and the print job routes, kept separate so tests can import it
-├── server.ts               # Loads .env, starts the HTTP server, then connects to RabbitMQ
+├── server.ts               # Loads .env, starts the HTTP server, connects to RabbitMQ and starts the outbox relay
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
 ├── consumers/
 │   ├── PrintRequestConsumer.ts # Validates print.requested messages and saves them as print jobs with their order lines
@@ -72,7 +72,8 @@ src/
     ├── incomingSchemas.ts  # zod schemas of the messages PRINTZ receives (the shared event contract)
     ├── schemas.ts          # zod schemas of the events PRINTZ publishes (the shared event contract)
     ├── EventPublisher.ts   # Validates every event against the schemas before sending it
-    └── ChannelSender.ts    # Sends events over a RabbitMQ confirm channel and waits for the broker's confirm
+    ├── ChannelSender.ts    # Sends events over a RabbitMQ confirm channel and waits for the broker's confirm
+    └── OutboxRelay.ts      # Background job that publishes the pending outbox events, oldest first
 prisma/
 ├── schema.prisma           # Database models, see "Database" below
 ├── migrations/             # SQL migrations, applied with prisma migrate
@@ -100,6 +101,7 @@ tests/
 │   ├── schemas.test.ts     # Which PRINTZ events match the event contract
 │   ├── EventPublisher.test.ts  # Valid events are sent, invalid ones are logged and not sent
 │   ├── ChannelSender.test.ts   # Publishing and broker confirms with a fake confirm channel
+│   ├── OutboxRelay.test.ts     # Pending, published and in-order outbox events with a fake sender
 │   └── fixtures.ts         # Valid examples of every message PRINTZ receives and publishes, for the tests to change
 └── prisma/
     └── seed.test.ts        # Seed tests on a fresh, migrated SQLite file
@@ -156,6 +158,23 @@ Not publishing print.failed: it does not match the event contract
 ```
 
 When the API Message Design changes, update the schemas and the examples in `tests/messaging/fixtures.ts` together.
+
+### Outbox
+
+PRINTZ does not send its events to RabbitMQ directly. It saves each event in the `outbox_event` table, and a background job, the `OutboxRelay` in [src/messaging/OutboxRelay.ts](src/messaging/OutboxRelay.ts), sends them (outbox pattern, API Message Design). That way no print status gets lost when RabbitMQ is down (US-PZ-13):
+
+- About every 500 ms the relay reads the events without `published_at`, oldest first, and publishes them with the `EventPublisher`.
+- An event only gets a `published_at` after RabbitMQ has confirmed it. Until then it is "Pending".
+- When RabbitMQ is down, the round stops at the first event and the rest stay pending. PRINTZ keeps working, because the API only writes to the database. Once RabbitMQ is back, the next round sends the pending events in the order they were created (AC2 + AC3).
+- PRINTZ logs only the first failed round, not one line every half second:
+
+  ```text
+  Could not publish outbox events (No open RabbitMQ channel), retrying every round
+  ```
+
+- An event that breaks the [event contract](#event-contract) is logged, not published and stays in the outbox. That can only be a bug in PRINTZ; the valid events after it are still sent.
+
+`OUTBOX_RELAY_INTERVAL_MS` and `OUTBOX_RELAY_BATCH_SIZE` in `.env` change the time between rounds and the most events per round. Every status change writes its event in the same transaction as the change itself (AC1), see [Endpoints](#endpoints).
 
 ### Receiving print orders
 
@@ -218,6 +237,7 @@ PRINTZ starts without any other service running (US-PZ-14). The HTTP server star
 - When RabbitMQ is not reachable yet, PRINTZ does not crash but retries with a growing wait: 1s, 2s, 4s, ... up to 30s between attempts.
 - When an open connection is lost, PRINTZ starts reconnecting the same way.
 - After connecting, PRINTZ declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)), opens the channel it publishes on and starts consuming `printz.print-requests`. If that fails, the attempt counts as failed and PRINTZ retries.
+- The [outbox relay](#outbox) starts right away. While RabbitMQ is down its rounds leave the events pending.
 - `/health` keeps responding the whole time and shows the connection in `broker`.
 
 RabbitMQ can take around 30 seconds to start, so a few failed attempts in the log right after `docker compose up` are normal.
@@ -298,6 +318,8 @@ cp .env.example .env
 | --- | --- | --- |
 | `DATABASE_URL` | The PRINTZ SQLite database. The only database PRINTZ connects to | `file:./data/database.sqlite` |
 | `RABBITMQ_URL` | AMQP URL of the message broker | `amqp://guest:guest@localhost:5672` |
+| `OUTBOX_RELAY_INTERVAL_MS` | Time between two outbox relay rounds, in milliseconds | `500` |
+| `OUTBOX_RELAY_BATCH_SIZE` | The most outbox events one round publishes | `100` |
 | `PORT` | Port the service listens on | `4004` |
 | `NODE_ENV` | Runtime environment | `development` |
 | `SEED_DATABASE` | Docker only: `true` runs the seed in `entrypoint.sh` after the migrations | not seeded |
