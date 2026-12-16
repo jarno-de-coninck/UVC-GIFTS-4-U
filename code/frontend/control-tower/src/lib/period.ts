@@ -22,3 +22,26 @@ export const defaultPeriod = (today = new Date()): Period => {
   from.setDate(from.getDate() - ((from.getDay() + 6) % 7) - (DEFAULT_WEEKS - 1) * 7);
   return { from: isoDay(from), to: isoDay(today) };
 };
+
+/**
+ * Writes a YYYY-MM-DD day as DD-MM-YYYY, as Dutch employees write it.
+ *
+ * @example toDayMonthYear('2025-12-15') // '15-12-2025'
+ */
+export const toDayMonthYear = (day: string) => day.split('-').reverse().join('-');
+
+/**
+ * Reads a DD-MM-YYYY day the employee typed. A single digit day or month, such as 1-2-2026, is fine too.
+ *
+ * @returns The day as YYYY-MM-DD, or '' when the text is not a real date.
+ * @example fromDayMonthYear('15-12-2025') // '2025-12-15'
+ */
+export const fromDayMonthYear = (text: string) => {
+  const match = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(text.trim());
+  if (!match) return '';
+  const [, day, month, year] = match;
+  const iso = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  // The round trip rejects days that don't exist, such as 31-02-2026
+  const date = new Date(`${iso}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(iso) ? iso : '';
+};
