@@ -89,7 +89,7 @@ tests/
 ├── routes/
 │   └── printJobs.test.ts   # Supertest tests for the /print-jobs endpoints on a real test database
 ├── printJobs/
-│   └── advancePrintJob.test.ts # Status change, print.started in the outbox and the rollback when the outbox write fails
+│   └── advancePrintJob.test.ts # Status changes, print.started and print.completed in the outbox, and the rollback when the outbox write fails
 ├── lib/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 │   ├── prisma.test.ts      # Tests that the migrations create the tables from the PRINTZ ERD
@@ -273,7 +273,7 @@ The seed only creates days that don't have a capacity yet. A capacity that was a
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "printz-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while PRINTZ is (re)connecting to RabbitMQ |
-| `POST` | `/print-jobs/:printJobId/advance` | Moves a `QUEUED` job to `PRINTING`, writes a `print.started` to the outbox in the same transaction and returns the job. `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that cannot be advanced (yet). The next steps, `PRINTED` and `READY_TO_SHIP`, follow |
+| `POST` | `/print-jobs/:printJobId/advance` | Moves the job to its next status, writes the event of that step to the outbox in the same transaction and returns the job: `QUEUED` → `PRINTING` with `print.started`, `PRINTING` → `PRINTED` with `print.completed` (`quantity_printed` is the quantities of all its items together, and `completed_at` is set). `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that cannot be advanced (yet). The step to `READY_TO_SHIP` follows |
 
 The endpoints follow the PRINTZ section of [products/api-specification.md](../../../products/api-specification.md#printz). A print job is returned as a `PrintJob`: the `print_job` columns in `snake_case`, the `ship_to_*` columns as one `ship_to` address and `items` with each order line's `personalisation_*` columns as one `personalisation` object, the same shapes as in `print.requested`. Dates are ISO 8601 in UTC; `scheduled_date` and `completed_at` are `null` until they are set:
 
