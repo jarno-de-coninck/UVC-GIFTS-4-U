@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
-import { envelope, orderReceived, ORDER_ID } from './helpers/events.js';
+import { envelope, exceptionInfo, orderReceived, ORDER_ID } from './helpers/events.js';
 import { fakeConnection } from './helpers/connection.js';
 import { subscribe } from '../src/lib/live.js';
 
@@ -44,6 +44,17 @@ describe('handleEvent', () => {
 
     await expect(handleEvent(command)).resolves.toBeUndefined();
     expect(await prisma.orderEvent.count()).toBe(0);
+  });
+
+  it('US-CT-41 AC3: skips a message that arrives again, without an error and without handling it twice', async () => {
+    await handleEvent(envelope('order.received', orderReceived));
+    const delayed = envelope('print.delayed', { order_id: ORDER_ID, print_job_id: '4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09', is_reprint: false, ...exceptionInfo('MACHINE_BREAKDOWN', 'TIME') }, 'PRINTZ');
+    await handleEvent(delayed);
+
+    await expect(handleEvent(delayed)).resolves.toBeUndefined();
+
+    expect(await prisma.orderException.count()).toBe(1);
+    expect(await prisma.orderEvent.count({ where: { eventId: delayed.event_id } })).toBe(1);
   });
 
   it('AC5: saves the event with its type, time and reporting partner', async () => {

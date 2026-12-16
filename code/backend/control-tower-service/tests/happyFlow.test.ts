@@ -130,4 +130,20 @@ describe('consistency with the partners', () => {
     // No event is lost: order.received and all six happy flow events are in the event log
     expect(await prisma.orderEvent.count({ where: { orderId: ORDER_ID } })).toBe(HAPPY_FLOW.length + 1);
   });
+
+  it('AC3: after a restart, a message that arrives again and the events that waited in the queue end with the right status', async () => {
+    const reserved = { ...envelope('stock.reserved', { order_id: ORDER_ID }, 'WAREHOUSE'), occurred_at: new Date(Date.parse(OCCURRED_AT) + 60_000).toISOString() };
+    await handleEvent(reserved);
+
+    // The Control Tower went down before its ack, so RabbitMQ delivers stock.reserved again after the restart,
+    // followed by everything the partners published while it was down, waiting in the durable queue
+    await expect(handleEvent(reserved)).resolves.toBeUndefined();
+    for (const index of HAPPY_FLOW.keys()) if (index > 0) await sendStep(index);
+
+    const order = await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } });
+    expect(order?.currentStatus).toBe('DELIVERED');
+    expect(order?.lastUpdatedAt).toEqual(DELIVERED_AT);
+    // Every event once: the message that arrived twice is not saved twice
+    expect(await prisma.orderEvent.count({ where: { orderId: ORDER_ID } })).toBe(HAPPY_FLOW.length + 1);
+  });
 });
