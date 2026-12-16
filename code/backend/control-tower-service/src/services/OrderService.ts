@@ -10,14 +10,18 @@ import type { OrderFilters, OrderReturn, Page, Pagination, TrackedOrder } from '
 
 /**
  * What is loaded with every order: the id, SKU and quantity of each of its items, the name of its responsible partner,
- * its exceptions that are not resolved, oldest first, and its newest return.
+ * its exceptions that are not resolved, oldest first, each with the name of its responsible partner, and its newest return.
  */
 const include = {
   items: { select: { id: true, sku: true, quantity: true } },
   responsiblePartner: { select: { name: true } },
   // The follow-up status, not resolved_at: PATCH /exceptions changes the follow-up status (api-specification.md)
   // The id decides between two issues reported at the same moment, so their order never changes between loads
-  exceptions: { where: { followUpStatus: { not: 'RESOLVED' } }, orderBy: [{ createdAt: 'asc' }, { exceptionId: 'asc' }] },
+  exceptions: {
+    where: { followUpStatus: { not: 'RESOLVED' } },
+    orderBy: [{ createdAt: 'asc' }, { exceptionId: 'asc' }],
+    include: { responsiblePartner: { select: { name: true } } },
+  },
   // Only the newest: the overview shows one return label per order (US-CT-12).
   // The id decides between two returns requested at the same moment, so the label never switches between loads
   returns: { orderBy: [{ requestedAt: 'desc' }, { returnId: 'asc' }], take: 1 },
@@ -70,6 +74,7 @@ const toTrackedOrder = (order: TrackedOrderRow, restockDates: RestockDates): Tra
         ? (restockDates.get(exception.sku)?.toISOString() ?? null)
         : null,
     created_at: exception.createdAt.toISOString(),
+    responsible_partner: exception.responsiblePartner?.name ?? null,
   })),
   latest_return: toOrderReturn(order.returns[0]),
 });
