@@ -8,6 +8,8 @@ The table updates itself (US-HK-06 AC2): the page listens to `GET /restock-order
 
 Every `CONFIRMED` or `PARTIALLY_DISPATCHED` order has a Dispatch button (US-HK-06 AC3). A click sends everything that is still open (ordered minus dispatched) with `POST /restock-orders/{restock_order_id}/dispatch`, and the row shows the new status as soon as the API answers. While the request runs, every Dispatch button is disabled, so the same order can't be sent twice, and the clicked one says "Dispatching...". Each button also carries the SKU as text for screen readers only, so they read "Dispatch MUG-WHT-330ML-001" and also hear the "Dispatching..." state. When HK refuses, for example because the order no longer exists (404), was already fully dispatched (409) or more is sent than is open (422), HK's own message is shown above the table: it is written for people. The message disappears as soon as the table reloads, because the table then shows the latest state. Any other error, such as the gateway answering `502` while HK is down, shows a plain message instead of the technical one. A `DISPATCHED` order has no button.
 
+Next to Dispatch, every open order has a Dispatch delay button (US-HK-07). It opens a form above the table with a reason and a new expected delivery date. The date field starts at the current expected delivery date. A date that is the same or earlier is refused in the form, with a message that names the current date, and nothing is sent (AC3). Otherwise the form sends the number of days between the two dates as `delay_days` with `POST /restock-orders/{restock_order_id}/scenarios/delay`, and the row shows the new expected delivery date as soon as the API answers (AC1). For now every delay is sent as a `TIME` problem; choosing the category comes with #450. The form counts the days from the date the order has when it is saved, so a live update while the form is open can't make it send the wrong number. When HK refuses, for example because the order was fully dispatched in the meantime (409), the form stays open and shows HK's own message; other errors show a plain message. After saving or Cancel, the focus goes back to the button that opened the form.
+
 ## Quick Start
 
 Needs Node.js 24.15 or newer (required by `jsdom`; `.npmrc` sets `engine-strict`, so `npm install` refuses older versions).
@@ -44,7 +46,7 @@ docker compose up --build -d --no-deps api-gateway-service
 npm run dev
 ```
 
-Publish a `restock.ordered` as described in the `hk-export-service` README ("Receiving restock orders") and it appears in the table without reloading the page. Click Dispatch to send it: the status changes to Dispatched and the button disappears.
+Publish a `restock.ordered` as described in the `hk-export-service` README ("Receiving restock orders") and it appears in the table without reloading the page. Click Dispatch to send it: the status changes to Dispatched and the button disappears. Or click Dispatch delay, enter a reason and a later date, and save: the Expected delivery column shows the new date.
 
 ## Structure (Atomic Design)
 
@@ -53,32 +55,37 @@ src/
 ├── app.html                # HTML shell with the fonts
 ├── app.css                 # Tailwind import, the prototype colours and fonts (@theme) and base styles
 ├── lib/
-│   ├── api/hkApi.ts        # getHkApiBase(), fetchRestockOrders(), dispatchRestockOrder() and subscribeToRestockOrders(): calls to the HK Export API
+│   ├── api/hkApi.ts        # getHkApiBase(), fetchRestockOrders(), dispatchRestockOrder(), delayRestockOrder() and subscribeToRestockOrders(): calls to the HK Export API
 │   ├── assets/favicon.svg
 │   ├── components/
 │   │   ├── atoms/StatusBadge.svelte      # A restock order status as a readable label
-│   │   ├── molecules/PageHeader.svelte   # Page title with an optional subtitle
+│   │   ├── molecules/
+│   │   │   ├── DelayForm.svelte          # The Dispatch delay form: reason and new date, refuses a date that is not later
+│   │   │   └── PageHeader.svelte         # Page title with an optional subtitle
 │   │   └── organisms/
 │   │       ├── AppHeader.svelte          # GIFTS-4-U HK EXPORT logo and the navigation
-│   │       └── RestockOrderTable.svelte  # The restock orders table with a Dispatch button per open order
+│   │       └── RestockOrderTable.svelte  # The restock orders table with a Dispatch and a Dispatch delay button per open order
 │   ├── errors.ts           # RefusedError: HK refused a request (404, 409 or 422), with a message for people
-│   ├── format.ts           # Date formatting with a fixed time zone
+│   ├── format.ts           # Date formatting with a fixed time zone, the value of a date field and the days between two dates
 │   ├── status.ts           # Readable label per restock order status
-│   ├── types.ts            # The RestockOrder type of the API
+│   ├── types.ts            # The RestockOrder and DelayRequest types of the API
 │   └── index.ts            # Exports of src/lib, imported as #lib
 └── routes/
     ├── +layout.svelte      # AppHeader around every page
     ├── +layout.ts          # Browser only, no server-side rendering
-    └── +page.svelte        # The Restock orders page: table, empty state or error message, reloaded on every live update, dispatches an order
+    └── +page.svelte        # The Restock orders page: table, empty state or error message, reloaded on every live update, dispatches and delays an order
 tests/
 ├── helpers/testData.ts     # A RestockOrder as the API returns it
 ├── components/
 │   ├── atoms/StatusBadge.test.ts             # The label of every status
+│   ├── molecules/DelayForm.test.ts           # Start date, sending delay_days, the refused date and reason, refusals and errors
 │   └── organisms/
 │       ├── AppHeader.test.ts                 # Brand and the current page in the navigation
-│       └── RestockOrderTable.test.ts         # Columns, the values of an order, one row per order, the Dispatch button per status
-├── lib/hkApi.test.ts       # Base URL, GET /restock-orders, an error status, the dispatch request and its refusals, and the live stream
-└── routes/page.test.ts     # Heading, the table, the empty state, the error message, live updates and dispatching
+│       └── RestockOrderTable.test.ts         # Columns, the values of an order, one row per order, the Dispatch and Dispatch delay buttons per status
+├── lib/
+│   ├── format.test.ts      # The date, the value of a date field and the days between two dates
+│   └── hkApi.test.ts       # Base URL, GET /restock-orders, an error status, the dispatch and delay requests and their refusals, and the live stream
+└── routes/page.test.ts     # Heading, the table, the empty state, the error message, live updates, dispatching and the delay form
 ```
 
 Style components with Tailwind classes, not `<style>` blocks. The prototype colours and fonts from `@theme` in `app.css` are available as classes such as `bg-page`, `text-ink`, `text-muted`, `bg-yellow` and `font-display`.
