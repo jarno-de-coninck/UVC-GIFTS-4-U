@@ -3,8 +3,10 @@
  *
  * @module services/OrderService
  */
+import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { ConflictError, NotFoundError } from '../lib/errors.js';
+import { categoryOf } from '../handleEvent.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { OrderFilters, OrderReturn, Page, Pagination, TrackedOrder } from '../types/index.js';
 
@@ -138,6 +140,7 @@ export class OrderService {
    * Changes the priority of an order and tells the Warehouse and PRINTZ with `order.priority_changed` (US-CT-16).
    * The change and the message are saved in one transaction (outbox pattern, products/api-message-design.md):
    * the background job sends the message, also when RabbitMQ is down right now.
+   * The message also goes in the event history of the order, with its time, reported by the Control Tower (US-CT-16 AC4).
    *
    * Nothing is saved or sent when the priority stays the same, so the partners only hear about real changes.
    *
@@ -151,10 +154,24 @@ export class OrderService {
     if (!current) throw new NotFoundError(`Order ${orderId} not found.`);
     if (current.currentStatus === 'DELIVERED') throw new ConflictError(`Order ${current.orderNumber} is already delivered.`);
     if (current.isPriority === isPriority) return this.getOrder(orderId);
+    // One id and one time for the message and its event in the history, so they are the same event, as for a partner action
+    const eventId = randomUUID();
+    const changedAt = new Date();
+    const eventType = 'order.priority_changed';
+    const payload = { order_id: orderId, is_priority: isPriority };
     const [order] = await prisma.$transaction([
       prisma.trackedOrder.update({ where: { orderId }, data: { isPriority }, include }),
-      prisma.outboxEvent.create({
-        data: { eventType: 'order.priority_changed', correlationId: orderId, payload: { order_id: orderId, is_priority: isPriority } },
+      prisma.outboxEvent.create({ data: { eventId, eventType, correlationId: orderId, payload, createdAt: changedAt } }),
+      prisma.orderEvent.create({
+        data: {
+          eventId,
+          eventType,
+          category: categoryOf(eventType),
+          payload,
+          occurredAt: changedAt,
+          partner: { connect: { name: 'CONTROL_TOWER' } },
+          order: { connect: { orderId } },
+        },
       }),
     ]);
     return toTrackedOrder(order, await findRestockDates());
