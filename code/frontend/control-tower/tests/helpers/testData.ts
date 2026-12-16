@@ -5,7 +5,7 @@
  */
 import type { OrderEvent, OrderException, OrderReturn, Page, RestockOverview, StockItem, TrackedOrder } from '../../src/lib/types.js';
 
-/** An open OrderException as the API returns it, for component tests: a lost package, so without a revised date. */
+/** An open OrderException as the API returns it, for component tests: a lost package from DHL, so without a revised date. */
 export const orderException = (overrides: Partial<OrderException> = {}): OrderException => ({
   exception_id: '7d1e4b2a-3c5f-4e6a-9b8c-0d2e4f6a8b1c',
   exception_type: 'LOST_PACKAGE',
@@ -13,6 +13,7 @@ export const orderException = (overrides: Partial<OrderException> = {}): OrderEx
   sku: null,
   expected_restock_date: null,
   created_at: '2026-11-27T08:00:00.000Z',
+  responsible_partner: 'DHL',
   ...overrides
 });
 

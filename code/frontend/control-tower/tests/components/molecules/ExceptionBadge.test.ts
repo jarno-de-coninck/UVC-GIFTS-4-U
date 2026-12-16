@@ -13,7 +13,7 @@ describe('ExceptionBadge', () => {
   it('shows the readable label of the exception type, not its code', () => {
     render(ExceptionBadge, { props: { exception: orderException({ exception_type: 'CUSTOMS_DELAY' }) } });
 
-    expect(screen.getByText('Stuck in customs')).toBeInTheDocument();
+    expect(screen.getByText('Stuck in customs · DHL')).toBeInTheDocument();
     expect(screen.queryByText('CUSTOMS_DELAY')).not.toBeInTheDocument();
   });
 
@@ -23,9 +23,26 @@ describe('ExceptionBadge', () => {
     expect(container.querySelector('.material-icons')).toHaveTextContent('error');
   });
 
+  it.each([
+    ['WAREHOUSE', 'Out of stock · Warehouse'],
+    ['PRINTZ', 'Out of stock · PRINTZ'],
+    ['DHL', 'Out of stock · DHL'],
+    ['HK_EXPORT', 'Out of stock · Hong Kong Novelty Goods']
+  ] as const)('US-CT-10 AC4: shows partner %s by its name next to the label', (partner, label) => {
+    render(ExceptionBadge, { props: { exception: orderException({ exception_type: 'OUT_OF_STOCK', responsible_partner: partner }) } });
+
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it('US-CT-10 AC5: shows "Unknown" when the issue has no responsible partner, instead of leaving it empty', () => {
+    render(ExceptionBadge, { props: { exception: orderException({ responsible_partner: null }) } });
+
+    expect(screen.getByText('Lost package · Unknown')).toBeInTheDocument();
+  });
+
   it('US-CT-45 AC5: lets a long label wrap, so the overview fits a 1366px screen', () => {
     render(ExceptionBadge, { props: { exception: orderException({ exception_type: 'VEHICLE_SHORTAGE' }) } });
 
-    expect(screen.getByText('Carrier capacity shortage (vehicles)').parentElement).toHaveClass('whitespace-normal');
+    expect(screen.getByText('Carrier capacity shortage (vehicles) · DHL').parentElement).toHaveClass('whitespace-normal');
   });
 });
