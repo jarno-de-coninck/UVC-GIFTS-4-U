@@ -7,7 +7,7 @@
  */
 import { jest, describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
-import { envelope, orderReceived, ORDER_ID } from './helpers/events.js';
+import { envelope, exceptionInfo, orderReceived, ORDER_ID } from './helpers/events.js';
 
 /** Fake mailer: records every email instead of sending it. */
 const sendEmail = jest.fn<(to: string, subject: string, text: string) => Promise<void>>();
@@ -18,8 +18,18 @@ createTestDatabase('test-duplicates');
 // Imported after the mock and the test database, because they are used when these modules load
 const { prisma } = await import('../src/lib/prisma.js');
 const { handleEvent } = await import('../src/handleEvent.js');
+const { sendB2bAlert, sendAllB2bAlerts } = await import('../src/lib/b2bAlerts.js');
+
+/** The problem of a machine breakdown reported with exceptionInfo(): its type and reason, as the B2B email names it. */
+const BREAKDOWN = 'MACHINE_BREAKDOWN: Test: MACHINE_BREAKDOWN';
+
+/** PRINTZ reports a machine breakdown on the test order. Each call is a new event with its own event_id. */
+const breakdown = () =>
+  envelope('print.delayed', { order_id: ORDER_ID, print_job_id: '4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09', is_reprint: false, ...exceptionInfo('MACHINE_BREAKDOWN', 'TIME') }, 'PRINTZ');
 
 beforeEach(async () => {
+  // A B2B email an earlier test queued but did not send goes out now, before the fake mailer is reset
+  await sendAllB2bAlerts();
   sendEmail.mockReset().mockResolvedValue();
   await clearOrders(prisma);
   // The order of the helpers is a B2B order
@@ -44,5 +54,27 @@ describe('an event that arrives again', () => {
     expect(await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } })).toEqual(before);
     // order.received, print.started and print.ready_to_ship: print.started only once
     expect(await prisma.orderEvent.count({ where: { orderId: ORDER_ID } })).toBe(3);
+  });
+
+  it('AC3: creates no second issue for an issue event that arrives again, and no error', async () => {
+    const delayed = breakdown();
+    await handleEvent(delayed);
+
+    await expect(handleEvent(delayed)).resolves.toBeUndefined();
+
+    expect(await prisma.orderException.count({ where: { orderId: ORDER_ID } })).toBe(1);
+  });
+
+  it('AC4: sends no second B2B email for an issue on a B2B order that arrives again', async () => {
+    const delayed = breakdown();
+    await handleEvent(delayed);
+    await handleEvent(delayed);
+
+    await sendB2bAlert(BREAKDOWN);
+    // Nothing waits anymore: the duplicate queued no second email
+    await sendAllB2bAlerts();
+
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail.mock.calls[0][2].match(/G4U-2026-000123/g)).toHaveLength(1);
   });
 });
