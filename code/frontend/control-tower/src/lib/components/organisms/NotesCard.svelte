@@ -52,7 +52,7 @@
   <h2 id={headingId} class="mb-2 font-display text-[19px] leading-tight">Notes</h2>
   <form onsubmit={submit}>
     <textarea
-      class="mb-3 w-full border-2 border-ink p-2"
+      class="mb-3 min-h-32 w-full resize-y border-2 border-ink p-2"
       rows="5"
       maxlength={MAX_NOTES_LENGTH}
       aria-labelledby={headingId}
