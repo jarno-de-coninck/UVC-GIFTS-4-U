@@ -1,5 +1,5 @@
 /**
- * Tests for {@link dispatchRestockOrder} (US-HK-04, US-HK-05 and US-HK-06 AC2).
+ * Tests for {@link dispatchRestockOrder} (US-HK-04, US-HK-05, US-HK-06 AC2 and US-HK-10 AC1).
  *
  * Uses a real, migrated SQLite test database, so the tests prove what ends
  * up in the restock order and in the outbox.
@@ -7,7 +7,7 @@
  * @module tests/restock/dispatchRestockOrder
  */
 import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
-import { createTestDatabase } from '../helpers/testDatabase.js';
+import { createTestDatabase, failOutboxWrites } from '../helpers/testDatabase.js';
 import { fakeConnection } from '../helpers/connection.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { subscribe } from '../../src/lib/live.js';
@@ -210,6 +210,24 @@ describe('dispatchRestockOrder', () => {
     const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
     expect(order).toEqual(first);
     expect(await prisma.outboxEvent.findMany()).toEqual(outboxBefore);
+  });
+
+  describe('one transaction with the outbox (US-HK-10 AC1)', () => {
+    it('rolls back the dispatch and restock.dispatched when writing transport.requested to the outbox fails', async () => {
+      // The last of the three writes fails, so the update and the first event were already done
+      const restore = await failOutboxWrites(prisma, 'transport.requested');
+
+      try {
+        // Prisma replaces the trigger's message with its own, but names the call that failed
+        await expect(dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20)).rejects.toThrow('outboxEvent.create()');
+      } finally {
+        await restore();
+      }
+
+      const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
+      expect(order).toMatchObject({ status: 'CONFIRMED', quantityDispatched: 0, dispatchedAt: null });
+      expect(await prisma.outboxEvent.count()).toBe(0);
+    });
   });
 
   describe('live updates (US-HK-06 AC2)', () => {
