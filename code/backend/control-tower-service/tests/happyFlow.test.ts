@@ -116,4 +116,18 @@ describe('consistency with the partners', () => {
     expect(order?.currentStatus).toBe('DELIVERED');
     expect(order?.lastUpdatedAt).toEqual(DELIVERED_AT);
   });
+
+  it.each([
+    ['in reverse', [5, 4, 3, 2, 1, 0]],
+    // print.requested first, delivered halfway and print.started last
+    ['mixed up', [1, 0, 5, 3, 4, 2]],
+  ])('AC2: happy flow events that arrive %s still end with the status and the time of the last step', async (_name, order) => {
+    for (const index of order) await sendStep(index);
+
+    const saved = await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } });
+    expect(saved?.currentStatus).toBe('DELIVERED');
+    expect(saved?.lastUpdatedAt).toEqual(DELIVERED_AT);
+    // No event is lost: order.received and all six happy flow events are in the event log
+    expect(await prisma.orderEvent.count({ where: { orderId: ORDER_ID } })).toBe(HAPPY_FLOW.length + 1);
+  });
 });
