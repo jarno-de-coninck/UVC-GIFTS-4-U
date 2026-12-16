@@ -7,6 +7,7 @@
  */
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi, onTestFinished } from 'vitest';
+import { tick } from 'svelte';
 import Page from '../../../src/routes/insights/+page.svelte';
 import { fetchKpis, fetchStock, fetchTrends } from '../../../src/lib/api.js';
 import { defaultPeriod } from '../../../src/lib/period.js';
@@ -23,6 +24,13 @@ vi.mock('../../../src/lib/api.js', () => ({
     return live.close;
   })
 }));
+
+/** Picks a start date as a browser does: `input` updates the bound value, `change` follows when the pick is done. */
+const chooseFrom = async (value: string) => {
+  const from = screen.getByLabelText('From');
+  await fireEvent.input(from, { target: { value } });
+  await fireEvent.change(from);
+};
 
 /** The orders of the week of 23 November. */
 const week = (orderCount: number) => [{ week_start_date: '2026-11-23', order_count: orderCount }];
@@ -82,7 +90,28 @@ describe('insights page', () => {
   it('US-CT-35 AC1: says which period the KPIs are about', () => {
     render(Page);
 
-    expect(screen.getByText('Last 12 weeks')).toBeInTheDocument();
+    expect(screen.getByLabelText('From')).toHaveValue(defaultPeriod().from);
+    expect(screen.getByLabelText('To')).toHaveValue(defaultPeriod().to);
+  });
+
+  it('US-CT-34 AC3: loads the trends and the KPIs of the period the employee chooses', async () => {
+    render(Page);
+
+    await chooseFrom('2026-11-02');
+
+    const chosen = { from: '2026-11-02', to: defaultPeriod().to };
+    expect(fetchTrends).toHaveBeenLastCalledWith(chosen, '');
+    expect(fetchKpis).toHaveBeenLastCalledWith(chosen);
+  });
+
+  it('US-CT-34 AC3: keeps what it shows when a typed start date is after the end date', async () => {
+    render(Page);
+    await tick();
+    vi.mocked(fetchTrends).mockClear();
+
+    await chooseFrom('2099-01-01');
+
+    expect(fetchTrends).not.toHaveBeenCalled();
   });
 
   it('US-CT-34 AC3: loads the trends and the KPIs of the last 12 weeks until another period is chosen', () => {

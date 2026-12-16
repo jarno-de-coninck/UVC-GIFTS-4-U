@@ -2,12 +2,13 @@
   import { onMount } from 'svelte';
   import WeeklyChart from '#lib/components/organisms/WeeklyChart.svelte';
   import KpiOverview from '#lib/components/organisms/KpiOverview.svelte';
+  import PeriodPicker from '#lib/components/molecules/PeriodPicker.svelte';
   import { fetchKpis, fetchStock, fetchTrends, subscribeToOrders } from '#lib/api.js';
   import { defaultPeriod } from '#lib/period.js';
   import type { Kpi, StockItem, StockTrend } from '#lib/types.js';
 
-  /** The weeks the KPIs and charts are about (US-CT-34 AC3) */
-  const period = defaultPeriod();
+  /** The weeks the KPIs and charts are about (US-CT-34 AC3), by default the last 12 weeks */
+  let period = $state(defaultPeriod());
   let trends: StockTrend[] = $state([]);
   let kpis: Kpi[] = $state([]);
   /** The SKUs to choose from */
@@ -23,7 +24,9 @@
   /** Loads the trends, the SKUs and the KPIs. When one fails, it keeps what it showed. */
   async function load() {
     const thisLoad = ++latestLoad;
-    const [trendsResult, stockResult, kpisResult] = await Promise.allSettled([fetchTrends(period, sku), fetchStock(), fetchKpis(period)]);
+    // The dates of this moment, not the live state that changes with the next pick
+    const asked = $state.snapshot(period);
+    const [trendsResult, stockResult, kpisResult] = await Promise.allSettled([fetchTrends(asked, sku), fetchStock(), fetchKpis(asked)]);
     // A burst of events starts several loads that can finish in any order: an older one must not overwrite a newer one.
     // A new SKU also starts a new load, so past this line the SKU is still the one this load asked for
     if (thisLoad !== latestLoad) return;
@@ -43,8 +46,15 @@
 </script>
 
 <h1>Insights</h1>
-<!-- The KPI cards on top, as in the prototype. The period they are about, until the employee can choose one (US-CT-34 AC3) -->
-<p class="mb-2 text-sm opacity-70">Last 12 weeks</p>
+<!-- The period on top, as everything below is about it; then the KPI cards, as in the prototype -->
+<PeriodPicker
+  bind:from={period.from}
+  bind:to={period.to}
+  onchange={() => {
+    // A cleared or typed date can make the period incomplete or reversed: then the API would refuse it, so keep what is shown
+    if (period.from && period.to && period.from <= period.to) load();
+  }}
+/>
 <KpiOverview {kpis} />
 <!-- Two columns from lg, as in the prototype; the second column is for the next insights -->
 <div class="grid items-start gap-6 lg:grid-cols-2">
