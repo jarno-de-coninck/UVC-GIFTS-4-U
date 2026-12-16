@@ -1,0 +1,128 @@
+/**
+ * Supertest tests for the print job endpoints (US-PZ-02 AC1).
+ *
+ * Mounts the router on its own Express app with a real, migrated SQLite test
+ * database, so the tests prove what the API returns from the PRINTZ database.
+ *
+ * @module tests/routes/printJobs
+ */
+import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
+import express from 'express';
+import request from 'supertest';
+import { createTestDatabase } from '../helpers/testDatabase.js';
+import type { PrintJobStatus, PrismaClient } from '../../src/generated/prisma/client.js';
+import { PrintRequestConsumer } from '../../src/consumers/PrintRequestConsumer.js';
+import { createPrintJobsRouter } from '../../src/routes/printJobs.js';
+import { ORDER_ID, PRINT_JOB_ID, printRequested } from '../messaging/fixtures.js';
+
+const UNKNOWN_ID = '99999999-9999-4999-8999-999999999999';
+
+let prisma: PrismaClient;
+let app: express.Express;
+
+/** Saves the print job of `printRequested()` the way the consumer does, then gives it `status`. */
+const addPrintJob = async (status: PrintJobStatus = 'QUEUED') => {
+  await new PrintRequestConsumer(prisma).handle(printRequested());
+  await prisma.printJob.update({ where: { printJobId: PRINT_JOB_ID }, data: { status } });
+};
+
+const advance = (printJobId = PRINT_JOB_ID) => request(app).post(`/print-jobs/${printJobId}/advance`);
+
+beforeAll(async () => {
+  createTestDatabase('test-print-jobs-api');
+  // Imported after the test database is created, because prisma.ts reads DATABASE_URL on load
+  prisma = (await import('../../src/lib/prisma.js')).prisma;
+  // express.json() as in app.ts
+  app = express().use(express.json()).use(createPrintJobsRouter(prisma));
+});
+
+beforeEach(async () => {
+  await prisma.outboxEvent.deleteMany();
+  await prisma.printJobItem.deleteMany();
+  await prisma.printJob.deleteMany();
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
+describe('POST /print-jobs/:printJobId/advance', () => {
+  it('returns 200 with the job in status PRINTING', async () => {
+    await addPrintJob();
+
+    const res = await advance().expect(200);
+
+    expect(res.body).toMatchObject({ print_job_id: PRINT_JOB_ID, status: 'PRINTING' });
+  });
+
+  it('returns the PrintJob with the fields of the API specification', async () => {
+    await addPrintJob();
+
+    const res = await advance().expect(200);
+
+    expect(res.body).toEqual({
+      print_job_id: PRINT_JOB_ID,
+      order_id: ORDER_ID,
+      order_number: 'G4U-2026-000123',
+      is_priority: false,
+      is_reprint: false,
+      action_id: null,
+      status: 'PRINTING',
+      ship_to: { street: 'Edisonweg 4', postal_code: '4382 NW', city: 'Vlissingen', country: 'NL' },
+      scheduled_date: null,
+      expected_ready_date: '2026-12-16T00:00:00.000Z',
+      created_at: expect.any(String),
+      completed_at: null,
+      items: expect.arrayContaining(printRequested().data.items),
+    });
+    expect(res.body.items).toHaveLength(2);
+  });
+
+  it('returns each personalisation with only the field of its type', async () => {
+    await addPrintJob();
+
+    const res = await advance().expect(200);
+
+    const bySku = Object.fromEntries(res.body.items.map((item: { sku: string; personalisation: object }) => [item.sku, item.personalisation]));
+    expect(bySku['MUG-WHT-330ML-001']).toEqual({ type: 'PHOTO', asset_url: 'https://cdn.gifts4u.local/uploads/photo-123.jpg' });
+    expect(bySku['TSH-BLK-M-001']).toEqual({ type: 'TEXT', text: 'Happy birthday!' });
+  });
+
+  it('puts exactly one print.started in the outbox', async () => {
+    await addPrintJob();
+
+    await advance().expect(200);
+
+    const rows = await prisma.outboxEvent.findMany();
+    expect(rows.map((row) => [row.eventType, row.correlationId])).toEqual([['print.started', ORDER_ID]]);
+  });
+
+  it('returns 404 for an unknown print job', async () => {
+    const res = await advance(UNKNOWN_ID).expect(404);
+
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Print job ${UNKNOWN_ID} does not exist` } });
+  });
+
+  it('returns 409 for a job that is still waiting for blanks and changes nothing', async () => {
+    await addPrintJob('WAITING_FOR_BLANKS');
+
+    const res = await advance().expect(409);
+
+    expect(res.body.error).toMatchObject({ code: 'CONFLICT' });
+    expect(res.body.error.message).toContain('WAITING_FOR_BLANKS');
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('returns 500 and does not crash when the database fails', async () => {
+    jest.spyOn(prisma.printJob, 'findUnique').mockRejectedValueOnce(new Error('database is locked'));
+    // Express logs the error of the default error handler
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    await advance().expect(500);
+  });
+});
