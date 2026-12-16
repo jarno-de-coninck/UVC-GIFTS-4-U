@@ -72,10 +72,17 @@ export const RestockDispatchedData = RestockBase.extend({
   quantity_dispatched: quantity,
   is_partial: z.boolean(),
   dispatched_at: timestamp,
-}).refine((data) => data.quantity_dispatched <= data.quantity_ordered, {
-  message: 'quantity_dispatched can not be higher than quantity_ordered',
-  path: ['quantity_dispatched'],
-});
+  /** `QUANTITY` for a partial delivery (US-HK-08 AC3); left out for a full dispatch. */
+  problem_dimension: ProblemDimension.optional(),
+})
+  .refine((data) => data.quantity_dispatched <= data.quantity_ordered, {
+    message: 'quantity_dispatched can not be higher than quantity_ordered',
+    path: ['quantity_dispatched'],
+  })
+  .refine((data) => data.problem_dimension === (data.is_partial ? 'QUANTITY' : undefined), {
+    message: 'problem_dimension must be QUANTITY for a partial delivery and left out for a full dispatch',
+    path: ['problem_dimension'],
+  });
 
 export const RestockDelayedData = RestockBase.extend({
   exception: DispatchDelayException,
