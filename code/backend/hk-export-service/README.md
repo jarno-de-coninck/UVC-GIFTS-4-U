@@ -361,9 +361,12 @@ HK can send less than ordered and the rest later (US-HK-05). The order keeps the
 | Order `quantity_dispatched` | 20 | 50 (the total) |
 | `restock.dispatched` `quantity_dispatched` | 20 | 30 (this shipment) |
 | `restock.dispatched` `is_partial` | `true` | `false`: nothing is open any more |
+| `restock.dispatched` `problem_dimension` | `QUANTITY` | left out |
 | `transport.requested` `parcel` | 20 items | 30 items |
 
 `dispatched_at` is the time of the latest shipment.
+
+A partial delivery is a quantity problem, so its `restock.dispatched` has `problem_dimension: QUANTITY` (US-HK-08 AC3), the same category field a delay has in its `exception`. A shipment that completes the order, also when everything is sent at once, has no problem and leaves the field out. The field is optional in the [API Message Design](../../../products/api-message-design.md#restockdispatched-event), so consumers that don't know it ignore it. The event contract refuses `QUANTITY` on a full dispatch and a partial delivery without it, so HK can't publish the wrong category.
 
 #### Invalid quantities
 
