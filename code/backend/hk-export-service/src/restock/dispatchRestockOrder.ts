@@ -102,7 +102,8 @@ export async function dispatchRestockOrder(
         eventType: transport.event_type,
         correlationId: transport.correlation_id,
         payload: JSON.stringify(transport),
-        createdAt: dispatchedAt,
+        // 1 ms after restock.dispatched: the relay sorts on createdAt only, so this fixes which one goes first
+        createdAt: new Date(dispatchedAt.getTime() + 1),
       },
     }),
   ]);

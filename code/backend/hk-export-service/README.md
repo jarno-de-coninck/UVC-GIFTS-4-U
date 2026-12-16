@@ -84,7 +84,7 @@ tests/
 ├── helpers/
 │   ├── connection.ts       # A fake open stream that records what is written to it
 │   ├── fakeChannel.ts      # A fake RabbitMQ channel: the test delivers messages and checks the acks and nacks
-│   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
+│   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file, and makes outbox writes fail for the rollback tests
 ├── consumers/
 │   └── RestockOrderConsumer.test.ts  # Valid orders saved as CONFIRMED with one restock.confirmed in the outbox and a live update, invalid ones and duplicates not saved, exactly once after a failed save or a redelivery
 ├── lib/
@@ -98,11 +98,11 @@ tests/
 │   ├── schemas.test.ts     # Valid events pass, missing or wrong fields fail
 │   ├── EventPublisher.test.ts  # Invalid events are logged and not sent
 │   ├── ChannelSender.test.ts   # Publishes persistent JSON, resolves on the confirm, rejects on a nack, a close or no channel
-│   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down, confirms 1 and 50 orders within 5 seconds, publishes a delay within 2 seconds
+│   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down, confirms 1 and 50 orders within 5 seconds, publishes a delay within 2 seconds, dispatch and delay keep working while RabbitMQ is down and their events are published in order afterwards
 ├── restock/
 │   ├── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year, and + delay days
-│   ├── delayRestockOrder.test.ts   # Saved exception, moved date, one valid restock.delayed in the outbox, a second delay, unknown order, live update, dispatched order refused, partly dispatched order delayed
-│   ├── dispatchRestockOrder.test.ts  # DISPATCHED with quantity and time, one valid restock.dispatched and transport.requested in the outbox, parcel from the dispatched quantity, partial delivery and its rest, unknown SKU or order, already dispatched order and more than is open refused, live update only after a dispatch
+│   ├── delayRestockOrder.test.ts   # Saved exception, moved date, one valid restock.delayed in the outbox, a second delay, unknown order, live update, dispatched order refused, partly dispatched order delayed, everything rolled back when the outbox write fails
+│   ├── dispatchRestockOrder.test.ts  # DISPATCHED with quantity and time, one valid restock.dispatched and transport.requested in the outbox, parcel from the dispatched quantity, partial delivery and its rest, unknown SKU or order, already dispatched order and more than is open refused, everything rolled back when the outbox write fails, live update only after a dispatch
 │   └── skuDimensions.test.ts   # All 24 SKUs, parcel = unit × quantity rounded to grams, unknown SKU
 └── routes/
     └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404, stream answers as an event stream, dispatch 200 with both messages in the outbox, partial 200, 400 for invalid quantities, 404, 409 and 422, delay 202 with restock.delayed in the outbox, 400 for every invalid field, 404 and 409
@@ -226,6 +226,27 @@ docker compose exec rabbitmq rabbitmqadmin delete queue name=try.restock-confirm
 ```
 
 The payload is the `restock.confirmed` for your order.
+
+### When RabbitMQ is down
+
+No HK event is lost when RabbitMQ is down (US-HK-10):
+
+- **One transaction (AC1).** A dispatch saves the order, `restock.dispatched` and `transport.requested` together, and a delay saves the exception, the new date and `restock.delayed` together. When writing the outbox fails, everything is rolled back, so there is never a change without its event or the other way around.
+- **HK keeps working (AC2).** The API only writes to the database, never to RabbitMQ, so `POST .../dispatch` and `POST .../scenarios/delay` still answer `200` and `202`. Their events stay pending: `published_at` is empty.
+- **Sent in order afterwards (AC3).** HK reconnects by itself (see [Startup and RabbitMQ](#startup-and-rabbitmq)). The first relay round after that publishes the pending events oldest first and sets `published_at`, which means sent.
+
+The relay only sorts on `created_at`. `restock.dispatched` and `transport.requested` of one dispatch are saved at the same moment, so `transport.requested` gets a `created_at` 1 ms later: otherwise their order would depend on how SQLite happens to read the rows. The time inside the events (`dispatched_at`, `occurred_at`) stays the same.
+
+**Try it yourself.** Stop RabbitMQ, dispatch or delay an order as in [Endpoints](#endpoints), and list the pending events:
+
+```bash
+docker compose stop rabbitmq
+# dispatch or delay a restock order here: HK still answers 200 or 202
+docker compose exec hk-export-service node -e 'const db = new (require("better-sqlite3"))(process.env.DATABASE_URL.replace("file:", "")); console.table(db.prepare("SELECT event_type, created_at, published_at FROM outbox_event WHERE published_at IS NULL ORDER BY created_at").all())'
+docker compose start rabbitmq
+```
+
+Wait until `/health` shows `"broker":"connected"` (up to about 30 seconds) and run the `node -e` line again: the list is empty, because every event was sent. Measured in Docker: a dispatch of 20 items and a delay while RabbitMQ was down left `restock.dispatched`, `transport.requested` and `restock.delayed` pending; 17 seconds after RabbitMQ started, HK was connected and all three were published within 20 ms, in that order.
 
 ### Confirming within 5 seconds
 
