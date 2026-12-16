@@ -8,20 +8,13 @@
  * @module messaging/incomingSchemas
  */
 import { z } from 'zod';
+import { Address } from './schemas.js';
 import { RoutingKey } from './topology.js';
 
 const uuid = z.uuid();
 /** ISO 8601 in UTC, e.g. `2026-12-02T10:00:00Z`. */
 const timestamp = z.iso.datetime();
 const nonEmpty = z.string().min(1);
-
-const Address = z.object({
-  street: nonEmpty,
-  postal_code: nonEmpty,
-  city: nonEmpty,
-  /** 2-letter code, e.g. `NL`. */
-  country: z.string().regex(/^[A-Z]{2}$/),
-});
 
 /** What has to be printed on one order line: a text, or a photo or logo behind `asset_url`. */
 const Personalisation = z
