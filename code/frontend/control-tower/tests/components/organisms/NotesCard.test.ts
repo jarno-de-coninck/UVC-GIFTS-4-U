@@ -8,6 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 import NotesCard from '../../../src/lib/components/organisms/NotesCard.svelte';
 import { saveNotes } from '../../../src/lib/api.js';
 import { order } from '../../helpers/testData.js';
+import type { TrackedOrder } from '../../../src/lib/types.js';
 
 vi.mock('../../../src/lib/api.js', () => ({ saveNotes: vi.fn() }));
 
@@ -71,6 +72,19 @@ describe('NotesCard', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The note could not be saved. Try again.');
     expect(notesField()).toHaveValue('Customer called about the colour');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('makes the field read-only while the note is saving, so the answer cannot overwrite new typing', async () => {
+    let finishSave: (saved: TrackedOrder) => void = () => {};
+    vi.mocked(saveNotes).mockReturnValueOnce(new Promise((resolve) => (finishSave = resolve)));
+    render(NotesCard, { props: { orderId: '1', notes: null } });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Save note' }));
+    expect(notesField()).toHaveAttribute('readonly');
+
+    finishSave(order({ order_id: '1', notes: 'A note' }));
+    await screen.findByRole('status');
+    expect(notesField()).not.toHaveAttribute('readonly');
   });
 
   it('accepts at most 2000 characters, as the API does', () => {

@@ -28,7 +28,7 @@
   let status = $state('');
   /** Why the last save failed */
   let error = $state('');
-  /** True while the note is on its way, so a double click doesn't send it twice */
+  /** True while the note is on its way: a double click doesn't send it twice, and the field is read-only so the answer can't overwrite new typing */
   let saving = $state(false);
 
   /** Saves the note and shows the text the API saved. */
@@ -56,6 +56,7 @@
       rows="5"
       maxlength={MAX_NOTES_LENGTH}
       aria-labelledby={headingId}
+      readonly={saving}
       bind:value={draft}
       oninput={() => (status = '')}
     ></textarea>
