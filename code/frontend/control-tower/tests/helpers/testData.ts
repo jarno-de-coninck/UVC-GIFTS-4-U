@@ -30,6 +30,7 @@ export const order = (overrides: Partial<TrackedOrder> = {}): TrackedOrder => ({
   responsible_partner: 'PRINTZ',
   open_exceptions: [],
   latest_return: null,
+  notes: null,
   ...overrides
 });
 
