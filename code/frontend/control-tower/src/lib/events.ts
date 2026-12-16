@@ -4,6 +4,8 @@
  */
 const EVENT_LABELS: Partial<Record<string, string>> = {
   'order.received': 'Order received',
+  // Sent by the Control Tower itself when the employee changes the priority (US-CT-16 AC4)
+  'order.priority_changed': 'Priority changed',
   'stock.reserved': 'Stock reserved',
   'stock.out_of_stock': 'Out of stock',
   'print.requested': 'Sent to print',

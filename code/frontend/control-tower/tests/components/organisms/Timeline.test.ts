@@ -121,3 +121,21 @@ describe('Timeline with actions', () => {
     expect(screen.queryByText('Issue')).not.toBeInTheDocument();
   });
 });
+
+/** Tests for US-CT-16 AC4: a priority change shows in the timeline. */
+describe('Timeline with a priority change', () => {
+  it('AC4: shows a priority change with its time, made in the Control Tower, as a normal event', () => {
+    render(Timeline, {
+      props: { events: [orderEvent({ event_type: 'order.priority_changed', producer: 'CONTROL_TOWER', occurred_at: '2026-12-01T09:00:00.000Z' })] }
+    });
+
+    const [change] = screen.getAllByRole('listitem');
+    expect(change).toHaveTextContent('Priority changed');
+    expect(change).toHaveTextContent('1 Dec, 10:00');
+    expect(change).toHaveTextContent('Control Tower');
+    // Not the code of the event, and no issue or return mark
+    expect(change).not.toHaveTextContent('order.priority_changed');
+    expect(screen.queryByText('Issue')).not.toBeInTheDocument();
+    expect(screen.queryByText('Return')).not.toBeInTheDocument();
+  });
+});
