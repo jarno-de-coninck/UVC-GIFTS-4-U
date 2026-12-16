@@ -72,6 +72,7 @@ const toTrackedOrder = (order: TrackedOrderRow, restockDates: RestockDates): Tra
     created_at: exception.createdAt.toISOString(),
   })),
   latest_return: toOrderReturn(order.returns[0]),
+  notes: order.notes,
 });
 
 /**

@@ -404,6 +404,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | `open_exceptions` | OrderException[] | Exceptions that are not resolved |
 | `latest_return` | OrderReturn \| null | The newest return of the order: `return_id`, `step` (`REQUESTED`, `ASSESSED` or `RECEIVED`), `reason` (ReturnReason) and `outcome` (ReturnResolution, null until it is agreed); null when the order has no return |
 | `is_flagged` | boolean | |
+| `notes` | string \| null | The employee's own note on the order; null until one is saved |
 | `last_updated_at` | timestamp | |
 
 **Kpi**

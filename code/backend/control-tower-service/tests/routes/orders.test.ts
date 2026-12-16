@@ -560,6 +560,20 @@ describe('GET /orders/:orderId', () => {
     ]);
   });
 
+  it('US-CT-21 AC8: returns the note of the order', async () => {
+    await prisma.trackedOrder.update({ where: { orderId: ORDER_ID }, data: { notes: 'Customer called about the colour' } });
+
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.body.notes).toBe('Customer called about the colour');
+  });
+
+  it('US-CT-21 AC8: returns null as note until one is saved', async () => {
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.body.notes).toBeNull();
+  });
+
   it('answers 404 NOT_FOUND for an unknown order', async () => {
     const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
 

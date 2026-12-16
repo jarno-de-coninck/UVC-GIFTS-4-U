@@ -49,6 +49,8 @@ describe('tracked_order', () => {
       // Filled by its default, the time of saving
       lastUpdatedAt: expect.any(Date),
       responsiblePartnerId: null,
+      // Empty until the employee saves a note (US-CT-21 AC8)
+      notes: null,
     });
   });
 
