@@ -7,4 +7,5 @@
   let { exception }: { exception: OrderException } = $props();
 </script>
 
-<Badge label={EXCEPTION_LABELS[exception.exception_type]} icon="error" tone="exception" />
+<!-- wrap: the longest label, "Carrier capacity shortage (vehicles)", made the overview wider than 1366px (US-CT-45 AC5) -->
+<Badge label={EXCEPTION_LABELS[exception.exception_type]} icon="error" tone="exception" wrap />
