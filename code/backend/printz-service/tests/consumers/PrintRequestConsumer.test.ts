@@ -1,5 +1,5 @@
 /**
- * Tests for {@link PrintRequestConsumer} (US-PZ-01 AC1 + AC3).
+ * Tests for {@link PrintRequestConsumer} (US-PZ-01 AC1 + AC2 + AC3).
  *
  * Uses a real, migrated SQLite test database, so the tests prove the print
  * job really ends up in the PRINTZ database.
@@ -12,7 +12,7 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { PrintRequestConsumer } from '../../src/consumers/PrintRequestConsumer.js';
 import { consume } from '../../src/messaging/consume.js';
 import { fakeChannel, message } from '../helpers/fakeChannel.js';
-import { ORDER_ID, PRINT_JOB_ID, printRequested } from '../messaging/fixtures.js';
+import { EVENT_ID, ORDER_ID, PRINT_JOB_ID, printRequested } from '../messaging/fixtures.js';
 
 const ACTION_ID = 'c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f';
 
@@ -120,6 +120,58 @@ describe('PrintRequestConsumer with a duplicate (US-PZ-01 AC3)', () => {
   });
 });
 
+describe('PrintRequestConsumer with an invalid print order (US-PZ-01 AC2)', () => {
+  /** The valid print order with the personalisation of its first item replaced (or removed with `undefined`). */
+  const withPersonalisation = (personalisation: Record<string, unknown> | undefined) => {
+    const event = printRequested();
+    const [first, ...rest] = event.data.items;
+    return withData({ items: [{ ...first, personalisation }, ...rest] });
+  };
+  const withoutEventId = () => {
+    const event: Record<string, unknown> = printRequested();
+    delete event.event_id;
+    return event;
+  };
+
+  let errorLog: ReturnType<typeof jest.spyOn>;
+
+  beforeEach(() => {
+    errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it.each([
+    ['with an item without a personalisation', withPersonalisation(undefined)],
+    ['with a TEXT personalisation without a text', withPersonalisation({ type: 'TEXT' })],
+    ['with a PHOTO personalisation without an asset_url', withPersonalisation({ type: 'PHOTO' })],
+    ['without an event_id', withoutEventId()],
+    ['that does not come from the warehouse', { ...printRequested(), producer: 'WEBSHOP' }],
+  ])('does not save a print order %s', async (_case, message) => {
+    await consumer.handle(message);
+
+    expect(await prisma.printJob.count()).toBe(0);
+    expect(await prisma.printJobItem.count()).toBe(0);
+  });
+
+  it('logs the event_id, the print_job_id and what is wrong', async () => {
+    await consumer.handle(withPersonalisation({ type: 'PHOTO' }));
+
+    const logged = String(errorLog.mock.calls[0]?.[0]);
+    expect(logged).toContain(EVENT_ID);
+    expect(logged).toContain(PRINT_JOB_ID);
+    expect(logged).toContain('data.items[0].personalisation.asset_url');
+  });
+
+  it('resolves, so the message is acked instead of redelivered', async () => {
+    await expect(consumer.handle(withPersonalisation(undefined))).resolves.toBeUndefined();
+  });
+
+  it('does not crash on something that is not a print order at all', async () => {
+    await expect(consumer.handle('hello')).resolves.toBeUndefined();
+
+    expect(String(errorLog.mock.calls[0]?.[0])).toContain('event_id unknown, print_job_id unknown');
+  });
+});
+
 describe('PrintRequestConsumer behind the queue', () => {
   const body = () => JSON.stringify(printRequested());
   let fake: ReturnType<typeof fakeChannel>;
@@ -163,5 +215,19 @@ describe('PrintRequestConsumer behind the queue', () => {
     expect(fake.channel.nack).toHaveBeenCalledWith(first, false, true);
     expect(fake.channel.ack).toHaveBeenCalledWith(redelivery);
     expect(await prisma.printJob.count()).toBe(1);
+  });
+
+  it('acks and drops a print order without a personalisation instead of requeueing it (US-PZ-01 AC2)', async () => {
+    const event = printRequested();
+    const [first, ...rest] = event.data.items;
+    const invalid = message(
+      JSON.stringify({ ...event, data: { ...event.data, items: [{ ...first, personalisation: undefined }, ...rest] } }),
+    );
+
+    await fake.deliver(invalid);
+
+    expect(fake.channel.ack).toHaveBeenCalledWith(invalid);
+    expect(fake.channel.nack).not.toHaveBeenCalled();
+    expect(await prisma.printJob.count()).toBe(0);
   });
 });
