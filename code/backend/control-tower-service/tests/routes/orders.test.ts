@@ -10,6 +10,8 @@ import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
 import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
 import { envelope, exceptionInfo, OCCURRED_AT, ORDER_ID } from '../helpers/events.js';
+import { fakeConnection } from '../helpers/connection.js';
+import { subscribe } from '../../src/lib/live.js';
 import type { OrderReceived } from '../../src/events.js';
 
 createTestDatabase('test-orders-api');
@@ -668,6 +670,27 @@ describe('PATCH /orders/:orderId', () => {
     const res = await request(app).get(`/orders/${ORDER_ID}/events`);
 
     expect(res.body.data).toContainEqual(expect.objectContaining({ event_type: 'order.priority_changed', producer: 'CONTROL_TOWER' }));
+  });
+
+  it('US-CT-16 AC5: tells every open overview, so another browser updates without a reload', async () => {
+    const otherBrowser = fakeConnection();
+    subscribe(otherBrowser.res);
+
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    expect(otherBrowser.write).toHaveBeenCalledWith('data: orders-changed\n\n');
+    otherBrowser.close();
+  });
+
+  it('tells no open overview when the priority stays the same', async () => {
+    const otherBrowser = fakeConnection();
+    subscribe(otherBrowser.res);
+
+    // The order from beforeEach is already a normal order
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: false });
+
+    expect(otherBrowser.write).not.toHaveBeenCalledWith('data: orders-changed\n\n');
+    otherBrowser.close();
   });
 
   it('US-CT-16 AC1: answers 409 CONFLICT and sends nothing for a delivered order, because only an open order can change', async () => {

@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { ConflictError, NotFoundError } from '../lib/errors.js';
 import { categoryOf } from '../handleEvent.js';
+import { notifyOrdersChanged } from '../lib/live.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { OrderFilters, OrderReturn, Page, Pagination, TrackedOrder } from '../types/index.js';
 
@@ -140,7 +141,8 @@ export class OrderService {
    * Changes the priority of an order and tells the Warehouse and PRINTZ with `order.priority_changed` (US-CT-16).
    * The change and the message are saved in one transaction (outbox pattern, products/api-message-design.md):
    * the background job sends the message, also when RabbitMQ is down right now.
-   * The message also goes in the event history of the order, with its time, reported by the Control Tower (US-CT-16 AC4).
+   * The message also goes in the event history of the order, with its time, reported by the Control Tower (US-CT-16 AC4),
+   * and every open page is told, so it updates without a reload (US-CT-16 AC5).
    *
    * Nothing is saved or sent when the priority stays the same, so the partners only hear about real changes.
    *
@@ -174,6 +176,8 @@ export class OrderService {
         },
       }),
     ]);
+    // Every open page hears that something changed, so another browser shows the new priority without a reload (US-CT-16 AC5)
+    notifyOrdersChanged();
     return toTrackedOrder(order, await findRestockDates());
   }
 }
