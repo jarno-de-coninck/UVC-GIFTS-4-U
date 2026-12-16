@@ -122,6 +122,15 @@ describe('dispatchRestockOrder', () => {
     expect(event.data.request_id).not.toBe(event.event_id);
   });
 
+  it('saves transport.requested later than restock.dispatched, so the relay always publishes them in that order (US-HK-10 AC3)', async () => {
+    await dispatchAndRead();
+
+    const dispatched = await prisma.outboxEvent.findFirstOrThrow({ where: { eventType: 'restock.dispatched' } });
+    const transport = await prisma.outboxEvent.findFirstOrThrow({ where: { eventType: 'transport.requested' } });
+    // Strictly later: with the same time, the order would depend on how SQLite happens to read the rows
+    expect(transport.createdAt.getTime()).toBeGreaterThan(dispatched.createdAt.getTime());
+  });
+
   it('bases the parcel on the dispatched quantity, not the ordered one (US-HK-05 AC3)', async () => {
     await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20);
 
