@@ -1,14 +1,14 @@
 /**
  * Component tests for the Restock orders page.
  *
- * `fetchRestockOrders`, `subscribeToRestockOrders` and `dispatchRestockOrder` are mocked, so the tests don't need the API gateway.
+ * The calls of `hkApi` are mocked, so the tests don't need the API gateway.
  *
  * @module tests/routes/page
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
-import { dispatchRestockOrder, fetchRestockOrders } from '../../src/lib/api/hkApi.js';
+import { delayRestockOrder, dispatchRestockOrder, fetchRestockOrders } from '../../src/lib/api/hkApi.js';
 import { RefusedError } from '../../src/lib/errors.js';
 import { restockOrder } from '../helpers/testData.js';
 import type { RestockOrder } from '../../src/lib/types.js';
@@ -19,6 +19,7 @@ const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
 vi.mock('../../src/lib/api/hkApi.js', () => ({
   fetchRestockOrders: vi.fn(),
   dispatchRestockOrder: vi.fn(),
+  delayRestockOrder: vi.fn(),
   subscribeToRestockOrders: vi.fn((onChange: () => void) => {
     live.sendUpdate = onChange;
     return live.close;
@@ -181,6 +182,62 @@ describe('restock orders page', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'The restock order could not be dispatched. Check that the HK Export API is running and try again.'
       );
+    });
+  });
+
+  describe('dispatch delay (US-HK-07)', () => {
+    /** Shows the given orders, opens the delay form of the one with this SKU and returns the button that opened it. */
+    const openDelayForm = async (orders: RestockOrder[], sku = 'MUG-WHT-330ML-001') => {
+      vi.mocked(fetchRestockOrders).mockResolvedValue(orders);
+      render(Page);
+      const button = await screen.findByRole('button', { name: `Dispatch delay ${sku}` });
+      // A real click focuses the button; fireEvent doesn't
+      button.focus();
+      await fireEvent.click(button);
+      return button;
+    };
+
+    it('AC1: saves the delay as a time problem and shows the new expected delivery date in the row', async () => {
+      vi.mocked(delayRestockOrder).mockResolvedValue(restockOrder({ expected_delivery_date: '2026-12-19T10:00:00.000Z' }));
+      const button = await openDelayForm([restockOrder()]);
+
+      await fireEvent.input(screen.getByLabelText('Reason'), { target: { value: 'Production running late' } });
+      await fireEvent.input(screen.getByLabelText('New expected delivery date'), { target: { value: '2026-12-19' } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Save delay' }));
+
+      expect(delayRestockOrder).toHaveBeenCalledWith(FIRST_ID, {
+        reason: 'Production running late',
+        problem_dimension: 'TIME',
+        delay_days: 3
+      });
+      expect(await within(screen.getAllByRole('row')[1]!).findByText('19 Dec 2026')).toBeInTheDocument();
+      expect(screen.queryByRole('form')).not.toBeInTheDocument();
+      expect(button).toHaveFocus();
+    });
+
+    it('closes the form on Cancel and puts the focus back on the button that opened it', async () => {
+      const button = await openDelayForm([restockOrder()]);
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByRole('form')).not.toBeInTheDocument();
+      expect(button).toHaveFocus();
+    });
+
+    it('starts a new form when the delay of another order is opened', async () => {
+      const second = restockOrder({
+        restock_order_id: SECOND_ID,
+        sku: 'TSH-WHT-S-001',
+        expected_delivery_date: '2026-12-20T10:00:00.000Z'
+      });
+      await openDelayForm([restockOrder(), second]);
+      await fireEvent.input(screen.getByLabelText('Reason'), { target: { value: 'Production running late' } });
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Dispatch delay TSH-WHT-S-001' }));
+
+      expect(screen.getByRole('form', { name: 'Dispatch delay for TSH-WHT-S-001' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Reason')).toHaveValue('');
+      expect(screen.getByLabelText('New expected delivery date')).toHaveValue('2026-12-20');
     });
   });
 });
