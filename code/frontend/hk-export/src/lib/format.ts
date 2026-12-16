@@ -18,6 +18,12 @@ export function toDateInputValue(iso: string): string {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
+/** The `<input type="date">` value a number of days later, for example "2026-12-17" for "2026-12-16" and 1. */
+export function addDays(value: string, days: number): string {
+  // Midnight UTC, like daysBetween, so summer time can't move the result to another day
+  return new Date(Date.parse(value) + days * MS_PER_DAY).toISOString().slice(0, 10);
+}
+
 /** Whole days from one `<input type="date">` value to another, for example 3; 0 or less when `to` is not later. */
 export function daysBetween(from: string, to: string): number {
   // Both parse as midnight UTC, so a switch to or from summer time can't add or lose an hour

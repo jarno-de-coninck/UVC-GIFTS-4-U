@@ -4,7 +4,7 @@
  * @module tests/lib/format
  */
 import { describe, it, expect } from 'vitest';
-import { daysBetween, formatDate, toDateInputValue } from '../../src/lib/format.js';
+import { addDays, daysBetween, formatDate, toDateInputValue } from '../../src/lib/format.js';
 
 describe('formatDate', () => {
   it('shows the day, the short month and the year', () => {
@@ -21,6 +21,18 @@ describe('toDateInputValue', () => {
     // 23:30 UTC is already 00:30 the next day in Amsterdam
     expect(toDateInputValue('2026-12-16T23:30:00.000Z')).toBe('2026-12-17');
     expect(formatDate('2026-12-16T23:30:00.000Z')).toBe('17 Dec 2026');
+  });
+});
+
+describe('addDays', () => {
+  it('gives the next day, also at the end of a month and a year', () => {
+    expect(addDays('2026-12-16', 1)).toBe('2026-12-17');
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+  });
+
+  it('stays on whole days across the switch to summer time', () => {
+    expect(addDays('2027-03-27', 1)).toBe('2027-03-28');
+    expect(addDays('2027-03-28', 1)).toBe('2027-03-29');
   });
 });
 

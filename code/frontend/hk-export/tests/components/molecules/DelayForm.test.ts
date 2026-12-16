@@ -31,6 +31,29 @@ describe('DelayForm', () => {
     expect(screen.getByLabelText('New expected delivery date')).toHaveValue('2026-12-16');
   });
 
+  it('only offers dates after the current expected delivery date in the date picker', () => {
+    renderForm();
+
+    expect(screen.getByLabelText('New expected delivery date')).toHaveAttribute('min', '2026-12-17');
+  });
+
+  it('moves the first date the picker offers when a live update moved the order', async () => {
+    const { rerender } = renderForm();
+
+    await rerender({ order: restockOrder({ expected_delivery_date: '2026-12-18T10:00:00.000Z' }) });
+
+    expect(screen.getByLabelText('New expected delivery date')).toHaveAttribute('min', '2026-12-19');
+  });
+
+  it("shows its own message for an empty date, not the browser's", async () => {
+    const { send } = renderForm();
+
+    await fillInAndSave('Production running late', '');
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose a date after 16 Dec 2026');
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('puts the focus on the reason, so a keyboard user starts there', () => {
     renderForm();
 

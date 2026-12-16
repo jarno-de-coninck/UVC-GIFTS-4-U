@@ -1,6 +1,6 @@
 <script lang="ts">
   import { RefusedError } from '#lib/errors.js';
-  import { daysBetween, formatDate, toDateInputValue } from '#lib/format.js';
+  import { addDays, daysBetween, formatDate, toDateInputValue } from '#lib/format.js';
   import type { RestockOrder } from '#lib/types.js';
 
   /**
@@ -28,6 +28,8 @@
   // after that the date is the user's, so a live update must not overwrite it
   // svelte-ignore state_referenced_locally
   let newDate = $state(toDateInputValue(order.expected_delivery_date));
+  /** The first date the picker offers; follows a live update of the order */
+  const earliestDate = $derived(addDays(toDateInputValue(order.expected_delivery_date), 1));
   /** Why the last save was refused, shown above the buttons */
   let error = $state('');
   /** True while the request is on its way, so a double click doesn't save it twice */
@@ -35,7 +37,7 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    // `required` accepts a reason of only spaces, which the API refuses
+    // Also catches a reason of only spaces, which the API refuses
     if (!reason.trim()) {
       error = 'Enter a reason.';
       return;
@@ -65,7 +67,9 @@
   }
 </script>
 
+<!-- novalidate: the checks in submit() show their own, clearer messages instead of the browser's (US-HK-07 AC3) -->
 <form
+  novalidate
   aria-labelledby={titleId}
   class="mb-4 max-w-[440px] border-2 border-ink bg-white p-4 shadow-[4px_4px_0_var(--color-ink)]"
   onsubmit={submit}
@@ -79,7 +83,8 @@
   </label>
   <label class="mb-3 block font-semibold">
     New expected delivery date
-    <input type="date" class="mt-1 block w-full border-2 border-ink p-2 font-normal" required bind:value={newDate} />
+    <!-- min greys out the dates that would be refused, so they can't be picked -->
+    <input type="date" class="mt-1 block w-full border-2 border-ink p-2 font-normal" required min={earliestDate} bind:value={newDate} />
   </label>
   {#if error}
     <p role="alert" class="mb-3 font-semibold">{error}</p>
