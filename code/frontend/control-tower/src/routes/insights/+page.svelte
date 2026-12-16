@@ -4,7 +4,7 @@
   import KpiOverview from '#lib/components/organisms/KpiOverview.svelte';
   import PeriodPicker from '#lib/components/molecules/PeriodPicker.svelte';
   import { fetchKpis, fetchStock, fetchTrends, subscribeToOrders } from '#lib/api.js';
-  import { defaultPeriod } from '#lib/period.js';
+  import { defaultPeriod, periodProblem } from '#lib/period.js';
   import type { Kpi, StockItem, StockTrend } from '#lib/types.js';
 
   /** The weeks the KPIs and charts are about (US-CT-34 AC3), by default the last 12 weeks */
@@ -21,8 +21,13 @@
   /** Counts the loads, so only the newest one shows its result. */
   let latestLoad = 0;
 
+  /** Why the API would refuse the chosen period, such as a cleared date; '' when it is fine */
+  const problem = $derived(periodProblem(period));
+
   /** Loads the trends, the SKUs and the KPIs. When one fails, it keeps what it showed. */
   async function load() {
+    // The API would refuse the period: keep what is shown, the message says what to change
+    if (problem) return;
     const thisLoad = ++latestLoad;
     // The dates of this moment, not the live state that changes with the next pick
     const asked = $state.snapshot(period);
@@ -47,14 +52,10 @@
 
 <h1>Insights</h1>
 <!-- The period on top, as everything below is about it; then the KPI cards, as in the prototype -->
-<PeriodPicker
-  bind:from={period.from}
-  bind:to={period.to}
-  onchange={() => {
-    // A cleared or typed date can make the period incomplete or reversed: then the API would refuse it, so keep what is shown
-    if (period.from && period.to && period.from <= period.to) load();
-  }}
-/>
+<PeriodPicker bind:from={period.from} bind:to={period.to} onchange={load} />
+{#if problem}
+  <p role="alert" class="mb-4 font-semibold text-magenta">{problem}</p>
+{/if}
 <KpiOverview {kpis} />
 <!-- Two columns from lg, as in the prototype; the second column is for the next insights -->
 <div class="grid items-start gap-6 lg:grid-cols-2">

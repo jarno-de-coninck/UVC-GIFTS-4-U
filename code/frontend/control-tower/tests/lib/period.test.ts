@@ -4,7 +4,7 @@
  * @module tests/lib/period
  */
 import { describe, it, expect } from 'vitest';
-import { defaultPeriod, fromDayMonthYear, toDayMonthYear } from '../../src/lib/period.js';
+import { defaultPeriod, fromDayMonthYear, periodProblem, toDayMonthYear, weeksIn } from '../../src/lib/period.js';
 
 /** Tests for the period shown until the employee chooses one. */
 describe('defaultPeriod', () => {
@@ -19,6 +19,47 @@ describe('defaultPeriod', () => {
 
   it('starts this week on a Monday', () => {
     expect(defaultPeriod(new Date(2026, 11, 21))).toEqual({ from: '2026-10-05', to: '2026-12-21' });
+  });
+
+  it('is a period of 12 weeks, as the API counts them', () => {
+    expect(weeksIn(defaultPeriod(new Date(2026, 11, 16)))).toBe(12);
+  });
+});
+
+/** Tests for counting the weeks of a period as the API does. */
+describe('weeksIn', () => {
+  it('counts the week of the start and the week of the end, also when they are not Mondays', () => {
+    // Sunday 1 November is in the week of 26 October; Tuesday 17 November in the week of 16 November
+    expect(weeksIn({ from: '2026-11-01', to: '2026-11-17' })).toBe(4);
+  });
+
+  it('counts a single day as one week', () => {
+    expect(weeksIn({ from: '2026-11-18', to: '2026-11-18' })).toBe(1);
+  });
+
+  it('counts across the change to winter time', () => {
+    // Summer time ends on 25 October 2026
+    expect(weeksIn({ from: '2026-10-19', to: '2026-11-02' })).toBe(3);
+  });
+});
+
+/** Tests for the message that says why the API would refuse a period. */
+describe('periodProblem', () => {
+  it('US-CT-34 AC3: has no problem with a period of 104 weeks, the most the API gives', () => {
+    expect(periodProblem({ from: '2024-12-23', to: '2026-12-20' })).toBe('');
+  });
+
+  it('asks for a shorter period from 105 weeks', () => {
+    expect(periodProblem({ from: '2024-12-16', to: '2026-12-20' })).toBe('Choose a period of at most 104 weeks.');
+  });
+
+  it('asks for a start date on or before the end date', () => {
+    expect(periodProblem({ from: '2026-12-01', to: '2026-11-30' })).toBe('The start date must be on or before the end date.');
+  });
+
+  it('asks for both dates when one is missing or was not a real date', () => {
+    expect(periodProblem({ from: '', to: '2026-11-30' })).toBe('Choose a start and an end date as DD-MM-YYYY.');
+    expect(periodProblem({ from: '2026-11-01', to: '' })).toBe('Choose a start and an end date as DD-MM-YYYY.');
   });
 });
 

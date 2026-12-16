@@ -100,14 +100,39 @@ describe('insights page', () => {
     expect(fetchKpis).toHaveBeenLastCalledWith(chosen);
   });
 
-  it('US-CT-34 AC3: keeps what it shows when a typed start date is after the end date', async () => {
+  it.each([
+    ['a start date after the end date', '01-01-2099', 'The start date must be on or before the end date.'],
+    ['a period longer than 104 weeks', '01-01-2020', 'Choose a period of at most 104 weeks.'],
+    ['a start date that is not a real date', '31-02-2026', 'Choose a start and an end date as DD-MM-YYYY.']
+  ])('US-CT-34 AC3: says what to change and keeps what it shows for %s', async (_case, from, message) => {
     render(Page);
     await tick();
     vi.mocked(fetchTrends).mockClear();
 
-    await chooseFrom('01-01-2099');
+    await chooseFrom(from);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(fetchTrends).not.toHaveBeenCalled();
+  });
+
+  it('US-CT-34 AC3: sends no period the API would refuse on a live update either', async () => {
+    render(Page);
+    await chooseFrom('01-01-2020');
+    vi.mocked(fetchTrends).mockClear();
+
+    live.sendUpdate();
 
     expect(fetchTrends).not.toHaveBeenCalled();
+  });
+
+  it('US-CT-34 AC3: loads again and hides the message once the period is fine', async () => {
+    render(Page);
+    await chooseFrom('01-01-2020');
+
+    await chooseFrom('02-11-2026');
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(fetchTrends).toHaveBeenLastCalledWith({ from: '2026-11-02', to: defaultPeriod().to }, '');
   });
 
   it('US-CT-34 AC3: loads the trends and the KPIs of the last 12 weeks until another period is chosen', () => {
