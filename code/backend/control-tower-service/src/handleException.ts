@@ -41,7 +41,7 @@ function revisedDeliveryDate(event: EventEnvelope, revisedDate?: string): Date |
  * The order status does not change (products/api-message-design.md).
  * A delay also saves its revised delivery date to the customer, see {@link revisedDeliveryDate},
  * and an out-of-stock issue the SKU that is short (US-CT-19 AC2).
- * An issue on a B2B order is also emailed, see {@link queueB2bAlert} (US-CT-26).
+ * An issue on a B2B order is also emailed, with the returns of the order, see {@link queueB2bAlert} (US-CT-26).
  * An event about an order the Control Tower doesn't know only logs a warning, see {@link findKnownOrder}.
  *
  * @param event - The received problem event.
@@ -64,6 +64,8 @@ export async function handleException(event: EventEnvelope): Promise<void> {
   });
   // After saving, so no email goes out for an issue that wasn't saved. One problem (type and reason) is one email
   if (order.customerType === 'B2B') {
-    queueB2bAlert(`${exception.exception_type}: ${exception.reason}`, order.orderNumber, order.promisedDeliveryDate);
+    // The returns of the order are follow-up complaints of the same customer (US-CT-26 AC4)
+    const followUps = await prisma.orderReturn.findMany({ where: { orderId: order.orderId }, orderBy: { requestedAt: 'asc' } });
+    queueB2bAlert(`${exception.exception_type}: ${exception.reason}`, order.orderNumber, order.promisedDeliveryDate, followUps);
   }
 }
