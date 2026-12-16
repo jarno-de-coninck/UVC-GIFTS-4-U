@@ -27,6 +27,9 @@ const BREAKDOWN = 'MACHINE_BREAKDOWN: Test: MACHINE_BREAKDOWN';
 const breakdown = () =>
   envelope('print.delayed', { order_id: ORDER_ID, print_job_id: '4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09', is_reprint: false, ...exceptionInfo('MACHINE_BREAKDOWN', 'TIME') }, 'PRINTZ');
 
+/** Records the info log instead of printing it: every duplicate logs one line (AC5), which would fill the test output. */
+const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+
 beforeEach(async () => {
   // A B2B email an earlier test queued but did not send goes out now, before the fake mailer is reset
   await sendAllB2bAlerts();
@@ -34,9 +37,11 @@ beforeEach(async () => {
   await clearOrders(prisma);
   // The order of the helpers is a B2B order
   await handleEvent(envelope('order.received', orderReceived));
+  info.mockClear();
 });
 
 afterAll(async () => {
+  info.mockRestore();
   await prisma.$disconnect();
 });
 
@@ -79,12 +84,9 @@ describe('an event that arrives again', () => {
   });
 
   it('AC5: logs a skipped event as info, with its event_id and type, and not as an error', async () => {
-    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
     const error = jest.spyOn(console, 'error');
     const delayed = breakdown();
     await handleEvent(delayed);
-    // Only the duplicate counts
-    info.mockClear();
 
     try {
       await handleEvent(delayed);
@@ -93,21 +95,14 @@ describe('an event that arrives again', () => {
       expect(info).toHaveBeenCalledWith(`Skipped duplicate event ${delayed.event_id} (print.delayed): already handled`);
       expect(error).not.toHaveBeenCalled();
     } finally {
-      // Also when an expect fails, so the other tests log as normal
-      info.mockRestore();
+      // Also when an expect fails, so the other tests log errors as normal
       error.mockRestore();
     }
   });
 
   it('logs nothing as info for an event that arrives for the first time', async () => {
-    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+    await handleEvent(breakdown());
 
-    try {
-      await handleEvent(breakdown());
-
-      expect(info).not.toHaveBeenCalled();
-    } finally {
-      info.mockRestore();
-    }
+    expect(info).not.toHaveBeenCalled();
   });
 });

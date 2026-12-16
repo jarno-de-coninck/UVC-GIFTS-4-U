@@ -6,7 +6,7 @@
  *
  * @module tests/happyFlow
  */
-import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
 import { envelope, exceptionInfo, orderReceived, OCCURRED_AT, ORDER_ID } from './helpers/events.js';
 import type { EventEnvelope } from '../src/events.js';
@@ -137,7 +137,12 @@ describe('consistency with the partners', () => {
 
     // The Control Tower went down before its ack, so RabbitMQ delivers stock.reserved again after the restart,
     // followed by everything the partners published while it was down, waiting in the durable queue
+    // The skip is logged as info (US-CT-39 AC5); silenced here, so the test output stays clean
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
     await expect(handleEvent(reserved)).resolves.toBeUndefined();
+    // Before the restore, which also forgets the calls
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('Skipped duplicate event'));
+    info.mockRestore();
     for (const index of HAPPY_FLOW.keys()) if (index > 0) await sendStep(index);
 
     const order = await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } });
