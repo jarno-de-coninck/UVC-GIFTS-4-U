@@ -359,6 +359,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | GET | `/orders/{order_id}` | One order with its exceptions | 200 TrackedOrder | Must Have |
 | GET | `/orders/{order_id}/events` | Timeline of the order | 200 OrderEvent[] | Must Have |
 | PATCH | `/orders/{order_id}` | Change the priority | 200 TrackedOrder | Should Have |
+| PUT | `/orders/{order_id}/notes` | Save the employee's note on the order, replacing the previous one. Also for a delivered order | 200 TrackedOrder | Must Have |
 | POST | `/orders/{order_id}/flag` | Flag the order and send an email | 200 TrackedOrder | Should Have |
 | POST | `/orders/{order_id}/messages` | Send a message to a partner | 202 | Could Have |
 | GET | `/exceptions` | All exceptions | 200 OrderException[] | Must Have |
@@ -425,6 +426,12 @@ Calculated from `ORDER_EVENT` and `ORDER_EXCEPTION` when requested. "Delivered" 
 |---|---|---|---|
 | `is_priority` | boolean | yes | Sends `order.priority_changed`, only when the priority changes |
 
+**PUT /orders/{order_id}/notes**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `notes` | string | yes | At most 2000 characters. Empty, or only spaces, clears the note: saved as `null` |
+
 **POST /orders/{order_id}/flag**
 
 | Field | Type | Required | Notes |
@@ -487,6 +494,7 @@ Calculated from `ORDER_EVENT` and `ORDER_EXCEPTION` when requested. "Delivered" 
 | `POST /actions` | 404 | Unknown order item (`REPRINT`), order (`REDELIVERY`) or SKU (`EXTRA_RESTOCK`) |
 | `POST /actions` | 409 | `REDELIVERY` for an order that is not `IN_TRANSIT`: not picked up yet, or already delivered |
 | `PATCH /orders/{order_id}` | 409 | The order is already delivered |
+| `PUT /orders/{order_id}/notes` | 400 | `notes` is missing, not a string, or longer than 2000 characters |
 | `GET /trends` | 400 | `from` or `to` is not a date as `YYYY-MM-DD`, or `from` is after `to` (today when not given) |
 | `GET /trends` | 400 | The period is longer than 104 weeks |
 | `GET /kpis` | 400 | The same as `GET /trends` |

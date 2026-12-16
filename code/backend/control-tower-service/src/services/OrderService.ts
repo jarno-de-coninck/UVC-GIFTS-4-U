@@ -136,6 +136,20 @@ export class OrderService {
   }
 
   /**
+   * Saves the employee's note on an order, replacing the previous one (US-CT-21 AC8).
+   * Also on a delivered order: a note about a complaint matters most then. Only for the Control Tower: no message to the partners.
+   *
+   * @param orderId - The id of the order.
+   * @param notes - The new note; null clears it.
+   * @throws {NotFoundError} When the Control Tower doesn't know the order.
+   */
+  async saveNotes(orderId: string, notes: string | null): Promise<TrackedOrder> {
+    if (!(await prisma.trackedOrder.findUnique({ where: { orderId } }))) throw new NotFoundError(`Order ${orderId} not found.`);
+    const order = await prisma.trackedOrder.update({ where: { orderId }, data: { notes }, include });
+    return toTrackedOrder(order, await findRestockDates());
+  }
+
+  /**
    * Changes the priority of an order and tells the Warehouse and PRINTZ with `order.priority_changed` (US-CT-16).
    * The change and the message are saved in one transaction (outbox pattern, products/api-message-design.md):
    * the background job sends the message, also when RabbitMQ is down right now.
