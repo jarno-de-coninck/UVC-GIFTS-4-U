@@ -77,4 +77,37 @@ describe('an event that arrives again', () => {
     expect(sendEmail).toHaveBeenCalledTimes(1);
     expect(sendEmail.mock.calls[0][2].match(/G4U-2026-000123/g)).toHaveLength(1);
   });
+
+  it('AC5: logs a skipped event as info, with its event_id and type, and not as an error', async () => {
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+    const error = jest.spyOn(console, 'error');
+    const delayed = breakdown();
+    await handleEvent(delayed);
+    // Only the duplicate counts
+    info.mockClear();
+
+    try {
+      await handleEvent(delayed);
+
+      expect(info).toHaveBeenCalledTimes(1);
+      expect(info).toHaveBeenCalledWith(`Skipped duplicate event ${delayed.event_id} (print.delayed): already handled`);
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      // Also when an expect fails, so the other tests log as normal
+      info.mockRestore();
+      error.mockRestore();
+    }
+  });
+
+  it('logs nothing as info for an event that arrives for the first time', async () => {
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+
+    try {
+      await handleEvent(breakdown());
+
+      expect(info).not.toHaveBeenCalled();
+    } finally {
+      info.mockRestore();
+    }
+  });
 });
