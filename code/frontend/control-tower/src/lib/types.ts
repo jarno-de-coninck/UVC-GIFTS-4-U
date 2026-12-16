@@ -112,6 +112,14 @@ export type RedeliveryRequest = {
 /** The body of `POST /actions`: `action_type` decides which other fields it has. */
 export type ActionRequest = ReprintRequest | ExtraRestockRequest | RedeliveryRequest;
 
+/** The days the insights are about (US-CT-34 AC3), both as YYYY-MM-DD and both included. */
+export type Period = {
+  /** The first day, for example "2026-09-07" */
+  from: string;
+  /** The last day, for example "2026-11-29" */
+  to: string;
+};
+
 /** The StockTrend resource of the Control Tower API: the numbers of one week. */
 export type StockTrend = {
   /** The Monday the week starts on, for example "2026-11-23" */

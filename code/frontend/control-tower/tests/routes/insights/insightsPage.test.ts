@@ -9,6 +9,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi, onTestFinished } from 'vitest';
 import Page from '../../../src/routes/insights/+page.svelte';
 import { fetchKpis, fetchStock, fetchTrends } from '../../../src/lib/api.js';
+import { defaultPeriod } from '../../../src/lib/period.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
 const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
@@ -84,6 +85,13 @@ describe('insights page', () => {
     expect(screen.getByText('Last 12 weeks')).toBeInTheDocument();
   });
 
+  it('US-CT-34 AC3: loads the trends and the KPIs of the last 12 weeks until another period is chosen', () => {
+    render(Page);
+
+    expect(fetchTrends).toHaveBeenLastCalledWith(defaultPeriod(), '');
+    expect(fetchKpis).toHaveBeenLastCalledWith(defaultPeriod());
+  });
+
   it('keeps the KPIs it showed when a reload fails', async () => {
     vi.mocked(fetchKpis)
       .mockResolvedValueOnce([{ name: 'ON_TIME_PERCENTAGE', value: 91.7, status: 'WARNING' }])
@@ -106,7 +114,7 @@ describe('insights page', () => {
     vi.mocked(fetchStock).mockResolvedValue([
       { sku: 'MUG-WHT-330ML-001', product_name: 'Mug', current_stock: 40, reorder_point: 100, is_stock_risk: true }
     ]);
-    vi.mocked(fetchTrends).mockImplementation(async (sku) => [
+    vi.mocked(fetchTrends).mockImplementation(async (_period, sku) => [
       { week_start_date: '2026-11-23', order_count: 5, ...(sku && { stock_level: 40 }) }
     ]);
     render(Page);
@@ -116,7 +124,7 @@ describe('insights page', () => {
 
     await fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'MUG-WHT-330ML-001' } });
 
-    expect(fetchTrends).toHaveBeenLastCalledWith('MUG-WHT-330ML-001');
+    expect(fetchTrends).toHaveBeenLastCalledWith(defaultPeriod(), 'MUG-WHT-330ML-001');
     expect(await screen.findByText('Stock of MUG-WHT-330ML-001 per week')).toBeInTheDocument();
     expect(screen.getByLabelText('Week of 23 Nov 2026: 40')).toBeInTheDocument();
   });
@@ -130,7 +138,7 @@ describe('insights page', () => {
       { sku: 'MUG-WHT-330ML-001', product_name: 'Mug', current_stock: 40, reorder_point: 100, is_stock_risk: true },
       { sku: 'TSH-WHT-M-001', product_name: 'T-shirt', current_stock: 80, reorder_point: 50, is_stock_risk: false }
     ]);
-    vi.mocked(fetchTrends).mockImplementation(async (sku) => {
+    vi.mocked(fetchTrends).mockImplementation(async (_period, sku) => {
       if (sku === 'TSH-WHT-M-001') throw new Error('Could not load the trends (500)');
       return [{ week_start_date: '2026-11-23', order_count: 5, ...(sku && { stock_level: 40 }) }];
     });

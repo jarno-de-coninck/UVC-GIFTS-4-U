@@ -243,6 +243,9 @@ describe('fetchOrderEvents', () => {
   });
 });
 
+/** The period the Insights tests ask for. */
+const period = { from: '2026-09-07', to: '2026-11-29' };
+
 /** Tests for loading the trends of the Insights page. */
 describe('fetchTrends', () => {
   it('US-CT-34 AC1: returns the weeks from GET /trends', async () => {
@@ -250,8 +253,16 @@ describe('fetchTrends', () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: weeks })));
     vi.stubGlobal('fetch', fetchMock);
 
-    expect(await fetchTrends()).toEqual(weeks);
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends$/));
+    expect(await fetchTrends(period)).toEqual(weeks);
+  });
+
+  it('US-CT-34 AC3: asks for the weeks of the chosen period', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [] })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchTrends(period);
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends\?from=2026-09-07&to=2026-11-29$/));
   });
 
   it('US-CT-34 AC2: asks for every SKU in one page, more than the default 25, so the SKU select misses none', async () => {
@@ -267,15 +278,15 @@ describe('fetchTrends', () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [] })));
     vi.stubGlobal('fetch', fetchMock);
 
-    await fetchTrends('MUG-WHT-330ML-001');
+    await fetchTrends(period, 'MUG-WHT-330ML-001');
 
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends\?sku=MUG-WHT-330ML-001$/));
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends\?from=2026-09-07&to=2026-11-29&sku=MUG-WHT-330ML-001$/));
   });
 
   it('throws when the API answers with an error', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
 
-    await expect(fetchTrends()).rejects.toThrow('Could not load the trends (500)');
+    await expect(fetchTrends(period)).rejects.toThrow('Could not load the trends (500)');
   });
 });
 
@@ -381,13 +392,21 @@ describe('fetchKpis', () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: kpis })));
     vi.stubGlobal('fetch', fetchMock);
 
-    expect(await fetchKpis()).toEqual(kpis);
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/kpis$/));
+    expect(await fetchKpis(period)).toEqual(kpis);
+  });
+
+  it('US-CT-34 AC3: asks for the KPIs of the chosen period', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [] })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchKpis(period);
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/kpis\?from=2026-09-07&to=2026-11-29$/));
   });
 
   it('throws when the API answers with an error', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
 
-    await expect(fetchKpis()).rejects.toThrow('Could not load the KPIs (500)');
+    await expect(fetchKpis(period)).rejects.toThrow('Could not load the KPIs (500)');
   });
 });

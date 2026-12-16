@@ -3,8 +3,11 @@
   import WeeklyChart from '#lib/components/organisms/WeeklyChart.svelte';
   import KpiOverview from '#lib/components/organisms/KpiOverview.svelte';
   import { fetchKpis, fetchStock, fetchTrends, subscribeToOrders } from '#lib/api.js';
+  import { defaultPeriod } from '#lib/period.js';
   import type { Kpi, StockItem, StockTrend } from '#lib/types.js';
 
+  /** The weeks the KPIs and charts are about (US-CT-34 AC3) */
+  const period = defaultPeriod();
   let trends: StockTrend[] = $state([]);
   let kpis: Kpi[] = $state([]);
   /** The SKUs to choose from */
@@ -20,7 +23,7 @@
   /** Loads the trends, the SKUs and the KPIs. When one fails, it keeps what it showed. */
   async function load() {
     const thisLoad = ++latestLoad;
-    const [trendsResult, stockResult, kpisResult] = await Promise.allSettled([fetchTrends(sku), fetchStock(), fetchKpis()]);
+    const [trendsResult, stockResult, kpisResult] = await Promise.allSettled([fetchTrends(period, sku), fetchStock(), fetchKpis(period)]);
     // A burst of events starts several loads that can finish in any order: an older one must not overwrite a newer one.
     // A new SKU also starts a new load, so past this line the SKU is still the one this load asked for
     if (thisLoad !== latestLoad) return;
