@@ -560,6 +560,20 @@ describe('GET /orders/:orderId', () => {
     ]);
   });
 
+  it('US-CT-21 AC8: returns the note of the order', async () => {
+    await prisma.trackedOrder.update({ where: { orderId: ORDER_ID }, data: { notes: 'Customer called about the colour' } });
+
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.body.notes).toBe('Customer called about the colour');
+  });
+
+  it('US-CT-21 AC8: returns null as note until one is saved', async () => {
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.body.notes).toBeNull();
+  });
+
   it('answers 404 NOT_FOUND for an unknown order', async () => {
     const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
 
@@ -574,6 +588,78 @@ describe('GET /orders/:orderId', () => {
     const res = await request(app).head('/orders/stream');
 
     expect(res.headers['content-type']).toBe('text/event-stream');
+  });
+});
+
+/** Tests for US-CT-21 AC8: the employee saves a note on an order with PUT /orders/:orderId/notes. */
+describe('PUT /orders/:orderId/notes', () => {
+  /** Saves `body` as the note of the order from beforeEach. */
+  const saveNotes = (body: unknown) => request(app).put(`/orders/${ORDER_ID}/notes`).send(body as object);
+
+  it('AC8: saves the note, so the order shows it the next time it is opened', async () => {
+    const res = await saveNotes({ notes: 'Customer called about the colour' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ order_number: 'G4U-2026-000123', notes: 'Customer called about the colour' });
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.notes).toBe('Customer called about the colour');
+  });
+
+  it('AC8: replaces the previous note', async () => {
+    await saveNotes({ notes: 'First note' });
+
+    await saveNotes({ notes: 'Second note' });
+
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.notes).toBe('Second note');
+  });
+
+  it.each(['', '   '])('AC8: clears the note with %j', async (empty) => {
+    await saveNotes({ notes: 'First note' });
+
+    const res = await saveNotes({ notes: empty });
+
+    expect(res.body.notes).toBeNull();
+  });
+
+  it('AC8: also saves a note on a delivered order', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    const res = await saveNotes({ notes: 'Complaint about the print' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ current_status: 'DELIVERED', notes: 'Complaint about the print' });
+  });
+
+  it('keeps the note to the Control Tower: sends nothing to the partners', async () => {
+    await saveNotes({ notes: 'Customer called about the colour' });
+
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('accepts a note of 2000 characters', async () => {
+    const res = await saveNotes({ notes: 'a'.repeat(2000) });
+
+    expect(res.status).toBe(200);
+  });
+
+  it.each([
+    [{ notes: 'a'.repeat(2001) }, 'notes: Too big: expected string to have <=2000 characters'],
+    [{}, 'notes: Invalid input: expected string, received undefined'],
+    [{ notes: 42 }, 'notes: Invalid input: expected string, received number'],
+  ])('answers 400 VALIDATION_FAILED for %j and saves nothing', async (body, message) => {
+    const res = await saveNotes(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: { code: 'VALIDATION_FAILED', message } });
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.notes).toBeNull();
+  });
+
+  it('answers 404 NOT_FOUND for an unknown order', async () => {
+    const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+    const res = await request(app).put(`/orders/${unknownOrderId}/notes`).send({ notes: 'A note' });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Order ${unknownOrderId} not found.` } });
   });
 });
 

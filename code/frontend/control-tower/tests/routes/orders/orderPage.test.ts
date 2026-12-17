@@ -22,7 +22,8 @@ vi.mock('../../../src/lib/api.js', () => ({
     live.sendUpdate = onChange;
     return live.close;
   }),
-  setPriority: vi.fn()
+  setPriority: vi.fn(),
+  saveNotes: vi.fn()
 }));
 
 /** Tests for US-CT-21: the detail page of one order. */
@@ -35,6 +36,14 @@ describe('order detail page', () => {
     expect(await screen.findByRole('heading', { name: 'G4U-1' })).toBeInTheDocument();
     expect(screen.getByText('Printing')).toBeInTheDocument();
     expect(fetchOrder).toHaveBeenCalledWith('1');
+  });
+
+  it('US-CT-21 AC8: shows the saved note of the order in the notes field', async () => {
+    vi.mocked(fetchOrder).mockResolvedValue(order({ order_id: '1', notes: 'Customer called about the colour' }));
+
+    render(Page, { props: { data: { orderId: '1' } } });
+
+    expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue('Customer called about the colour');
   });
 
   it('US-CT-21 AC2: shows the timeline of the order it loaded from the API', async () => {

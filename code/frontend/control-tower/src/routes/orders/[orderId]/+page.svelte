@@ -8,6 +8,7 @@
   import IssuesCard from '#lib/components/organisms/IssuesCard.svelte';
   import ReturnCard from '#lib/components/organisms/ReturnCard.svelte';
   import PriorityDialog from '#lib/components/organisms/PriorityDialog.svelte';
+  import NotesCard from '#lib/components/organisms/NotesCard.svelte';
   import { fetchOrder, fetchOrderEvents, subscribeToOrders } from '#lib/api.js';
   import { button } from '#lib/styles.js';
   import type { OrderEvent, TrackedOrder } from '#lib/types.js';
@@ -107,6 +108,8 @@
         <ReturnCard orderReturn={order.latest_return} />
       {/if}
       <ActionsCard {order} />
+      <!-- Last: the employee's own notes, after what the partners reported and what can be done about it -->
+      <NotesCard orderId={order.order_id} notes={order.notes} />
     </div>
   </div>
   {#if changingPriority}
