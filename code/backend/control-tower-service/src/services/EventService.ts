@@ -15,6 +15,7 @@ const toOrderEvent = (event: OrderEventRow & { partner: Partner }): OrderEvent =
   occurred_at: event.occurredAt.toISOString(),
   // The spec returns partner_id as the partner name (products/api-specification.md, OrderEvent)
   producer: event.partner.name,
+  payload: event.payload,
 });
 
 /** Reads the event log and returns it as API resources. */

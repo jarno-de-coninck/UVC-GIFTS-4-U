@@ -664,12 +664,14 @@ describe('PATCH /orders/:orderId', () => {
     expect(event?.occurredAt).toEqual(message.createdAt);
   });
 
-  it('US-CT-16 AC4: shows the change in the timeline of the order', async () => {
+  it('US-CT-16 AC4: shows the change in the timeline of the order, with which way it went', async () => {
     await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
 
     const res = await request(app).get(`/orders/${ORDER_ID}/events`);
 
-    expect(res.body.data).toContainEqual(expect.objectContaining({ event_type: 'order.priority_changed', producer: 'CONTROL_TOWER' }));
+    expect(res.body.data).toContainEqual(
+      expect.objectContaining({ event_type: 'order.priority_changed', producer: 'CONTROL_TOWER', payload: { order_id: ORDER_ID, is_priority: true } }),
+    );
   });
 
   it('US-CT-16 AC5: tells every open overview, so another browser updates without a reload', async () => {

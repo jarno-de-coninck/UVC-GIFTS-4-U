@@ -4,6 +4,7 @@
  * @module types
  */
 import type { ActionStatus, ActionType, ExceptionType, OrderStatus, RestockStatus, ReturnReason, ReturnResolution, ReturnStep } from '../generated/prisma/enums.js';
+import type { Prisma } from '../generated/prisma/client.js';
 
 /** The OrderException resource: a problem a partner reported on an order. More fields are added per acceptance criterion. */
 export interface OrderException {
@@ -113,6 +114,8 @@ export interface OrderEvent {
   occurred_at: string;
   /** The Partner that reported it, for example `WAREHOUSE` */
   producer: string;
+  /** The data of the event, for example `{ "order_id": "…", "is_priority": true }` for a priority change */
+  payload: Prisma.JsonValue;
 }
 
 /** The PartnerAction resource: an action the employee started at a partner. */
