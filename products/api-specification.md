@@ -230,7 +230,7 @@ The stock itself can't be changed through the API. It only changes through messa
 
 | Resource | Based on | Notes |
 |---|---|---|
-| PrintJob | `PRINT_JOB` | The `personalisation_*` columns are returned as one `personalisation` object. `status` is `WAITING_FOR_BLANKS`, `QUEUED`, `PRINTING`, `PRINTED` or `READY_TO_SHIP`. |
+| PrintJob | `PRINT_JOB` | The `personalisation_*` columns are returned as one `personalisation` object. `status` is `WAITING_FOR_BLANKS`, `QUEUED`, `PRINTING`, `PRINTED`, `READY_TO_SHIP` or `FAILED` (after a failed print, until it is printed again). |
 | ScenarioResult | | `affected_order_ids` (uuid[]): the orders that got an exception |
 | DailyCapacity | `DAILY_CAPACITY` | Adds `planned_jobs` |
 
@@ -260,7 +260,8 @@ The stock itself can't be changed through the API. It only changes through messa
 | Endpoint | Status | When |
 |---|---|---|
 | `POST /print-jobs/{print_job_id}/advance` | 409 | Job is waiting for blanks or already ready to ship |
-| `POST /print-jobs/{print_job_id}/scenarios/print-failed` | 409 | Job is already ready to ship |
+| `POST /print-jobs/{print_job_id}/scenarios/print-failed` | 404 | Job does not exist |
+| `POST /print-jobs/{print_job_id}/scenarios/print-failed` | 409 | Job is not printing |
 
 ## DHL
 

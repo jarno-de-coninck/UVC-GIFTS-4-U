@@ -11,12 +11,14 @@ datasource db {
 
 // Status values from the API specification (PrintJob resource). A job waits for blanks until DHL
 // has delivered them to PRINTZ (shipment.delivered, leg WAREHOUSE_TO_PRINTZ), then it is queued.
+// A failed print (PRINT_FAILED exception) is FAILED until it is printed again as a new attempt.
 enum PrintJobStatus {
   WAITING_FOR_BLANKS
   QUEUED
   PRINTING
   PRINTED
   READY_TO_SHIP
+  FAILED
 }
 
 // Shared PersonalisationType enum in the API Message Design
