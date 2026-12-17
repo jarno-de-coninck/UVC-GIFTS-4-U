@@ -122,6 +122,22 @@ export async function setPriority(orderId: string, isPriority: boolean): Promise
 }
 
 /**
+ * Saves the employee's note on an order, replacing the previous one (US-CT-21 AC8). An empty note clears it.
+ *
+ * @returns The order with its saved note.
+ * @throws When the API refuses the note, e.g. the order is not known.
+ */
+export async function saveNotes(orderId: string, notes: string): Promise<TrackedOrder> {
+  const res = await fetch(`${API_URL}/orders/${orderId}/notes`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ notes })
+  });
+  if (!res.ok) throw new Error(`Could not save the note (${res.status})`);
+  return res.json();
+}
+
+/**
  * The numbers per week of a period, oldest first, for the Insights page.
  *
  * @param period - The weeks to show (US-CT-34 AC3).

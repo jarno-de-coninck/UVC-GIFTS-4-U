@@ -16,6 +16,7 @@ import { fetchOrder } from '../../src/lib/api.js';
 import { setPriority } from '../../src/lib/api.js';
 import { fetchKpis } from '../../src/lib/api.js';
 import { fetchStock } from '../../src/lib/api.js';
+import { saveNotes } from '../../src/lib/api.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
@@ -382,6 +383,27 @@ describe('setPriority', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 409 })));
 
     await expect(setPriority('order-1', true)).rejects.toEqual(new ConflictError(body.error.message));
+  });
+});
+
+/** Tests for saving the employee's note on an order (US-CT-21 AC8). */
+describe('saveNotes', () => {
+  it('AC8: puts the note on the order and returns the order the API saved', async () => {
+    const saved = order({ order_id: 'order-1', notes: 'Customer called about the colour' });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(saved)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await saveNotes('order-1', 'Customer called about the colour')).toEqual(saved);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/orders\/order-1\/notes$/),
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ notes: 'Customer called about the colour' }) })
+    );
+  });
+
+  it('throws when the API refuses the note', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+
+    await expect(saveNotes('order-1', 'A note')).rejects.toThrow('Could not save the note (404)');
   });
 });
 

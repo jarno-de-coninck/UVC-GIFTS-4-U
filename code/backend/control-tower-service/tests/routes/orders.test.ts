@@ -10,6 +10,8 @@ import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
 import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
 import { envelope, exceptionInfo, OCCURRED_AT, ORDER_ID } from '../helpers/events.js';
+import { fakeConnection } from '../helpers/connection.js';
+import { subscribe } from '../../src/lib/live.js';
 import type { OrderReceived } from '../../src/events.js';
 
 createTestDatabase('test-orders-api');
@@ -560,6 +562,20 @@ describe('GET /orders/:orderId', () => {
     ]);
   });
 
+  it('US-CT-21 AC8: returns the note of the order', async () => {
+    await prisma.trackedOrder.update({ where: { orderId: ORDER_ID }, data: { notes: 'Customer called about the colour' } });
+
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.body.notes).toBe('Customer called about the colour');
+  });
+
+  it('US-CT-21 AC8: returns null as note until one is saved', async () => {
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.body.notes).toBeNull();
+  });
+
   it('answers 404 NOT_FOUND for an unknown order', async () => {
     const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
 
@@ -574,6 +590,78 @@ describe('GET /orders/:orderId', () => {
     const res = await request(app).head('/orders/stream');
 
     expect(res.headers['content-type']).toBe('text/event-stream');
+  });
+});
+
+/** Tests for US-CT-21 AC8: the employee saves a note on an order with PUT /orders/:orderId/notes. */
+describe('PUT /orders/:orderId/notes', () => {
+  /** Saves `body` as the note of the order from beforeEach. */
+  const saveNotes = (body: unknown) => request(app).put(`/orders/${ORDER_ID}/notes`).send(body as object);
+
+  it('AC8: saves the note, so the order shows it the next time it is opened', async () => {
+    const res = await saveNotes({ notes: 'Customer called about the colour' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ order_number: 'G4U-2026-000123', notes: 'Customer called about the colour' });
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.notes).toBe('Customer called about the colour');
+  });
+
+  it('AC8: replaces the previous note', async () => {
+    await saveNotes({ notes: 'First note' });
+
+    await saveNotes({ notes: 'Second note' });
+
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.notes).toBe('Second note');
+  });
+
+  it.each(['', '   '])('AC8: clears the note with %j', async (empty) => {
+    await saveNotes({ notes: 'First note' });
+
+    const res = await saveNotes({ notes: empty });
+
+    expect(res.body.notes).toBeNull();
+  });
+
+  it('AC8: also saves a note on a delivered order', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    const res = await saveNotes({ notes: 'Complaint about the print' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ current_status: 'DELIVERED', notes: 'Complaint about the print' });
+  });
+
+  it('keeps the note to the Control Tower: sends nothing to the partners', async () => {
+    await saveNotes({ notes: 'Customer called about the colour' });
+
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('accepts a note of 2000 characters', async () => {
+    const res = await saveNotes({ notes: 'a'.repeat(2000) });
+
+    expect(res.status).toBe(200);
+  });
+
+  it.each([
+    [{ notes: 'a'.repeat(2001) }, 'notes: Too big: expected string to have <=2000 characters'],
+    [{}, 'notes: Invalid input: expected string, received undefined'],
+    [{ notes: 42 }, 'notes: Invalid input: expected string, received number'],
+  ])('answers 400 VALIDATION_FAILED for %j and saves nothing', async (body, message) => {
+    const res = await saveNotes(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: { code: 'VALIDATION_FAILED', message } });
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.notes).toBeNull();
+  });
+
+  it('answers 404 NOT_FOUND for an unknown order', async () => {
+    const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+    const res = await request(app).put(`/orders/${unknownOrderId}/notes`).send({ notes: 'A note' });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Order ${unknownOrderId} not found.` } });
   });
 });
 
@@ -639,6 +727,58 @@ describe('PATCH /orders/:orderId', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ order_id: ORDER_ID, is_priority: false });
     expect(await prisma.outboxEvent.count()).toBe(0);
+    // Nothing changed, so nothing is added to the event history either
+    expect(await prisma.orderEvent.count({ where: { eventType: 'order.priority_changed' } })).toBe(0);
+  });
+
+  it('US-CT-16 AC4: adds the change to the event history of the order, with its time, reported by the Control Tower', async () => {
+    const before = new Date();
+
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    const event = await prisma.orderEvent.findFirst({ where: { orderId: ORDER_ID, eventType: 'order.priority_changed' }, include: { partner: true } });
+    expect(event).toMatchObject({ category: 'ORDER', payload: { order_id: ORDER_ID, is_priority: true }, partner: { name: 'CONTROL_TOWER' } });
+    expect(event?.occurredAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
+    expect(event?.occurredAt.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('US-CT-16 AC4: the event in the history is the message to the partners: the same id and time', async () => {
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    const [message] = await prisma.outboxEvent.findMany();
+    const event = await prisma.orderEvent.findUnique({ where: { eventId: message.eventId } });
+    expect(event?.occurredAt).toEqual(message.createdAt);
+  });
+
+  it('US-CT-16 AC4: shows the change in the timeline of the order, with which way it went', async () => {
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    const res = await request(app).get(`/orders/${ORDER_ID}/events`);
+
+    expect(res.body.data).toContainEqual(
+      expect.objectContaining({ event_type: 'order.priority_changed', producer: 'CONTROL_TOWER', payload: { order_id: ORDER_ID, is_priority: true } }),
+    );
+  });
+
+  it('US-CT-16 AC5: tells every open overview, so another browser updates without a reload', async () => {
+    const otherBrowser = fakeConnection();
+    subscribe(otherBrowser.res);
+
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    expect(otherBrowser.write).toHaveBeenCalledWith('data: orders-changed\n\n');
+    otherBrowser.close();
+  });
+
+  it('tells no open overview when the priority stays the same', async () => {
+    const otherBrowser = fakeConnection();
+    subscribe(otherBrowser.res);
+
+    // The order from beforeEach is already a normal order
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: false });
+
+    expect(otherBrowser.write).not.toHaveBeenCalledWith('data: orders-changed\n\n');
+    otherBrowser.close();
   });
 
   it('US-CT-16 AC1: answers 409 CONFLICT and sends nothing for a delivered order, because only an open order can change', async () => {

@@ -59,6 +59,8 @@ export type TrackedOrder = {
   open_exceptions: OrderException[];
   /** The newest return of the order; null for an order without a return */
   latest_return: OrderReturn | null;
+  /** The employee's own note on the order (US-CT-21 AC8); null until one is saved */
+  notes: string | null;
 };
 
 /** The OrderEvent resource of the Control Tower API: one event in the timeline of an order. */
@@ -70,6 +72,8 @@ export type OrderEvent = {
   occurred_at: string;
   /** The partner that reported it */
   producer: Partner;
+  /** The data of the event, for example `{ is_priority: true }` for a priority change */
+  payload: Record<string, unknown>;
 };
 
 /** One page of a list endpoint of the Control Tower API, in the list format of the API spec. */
