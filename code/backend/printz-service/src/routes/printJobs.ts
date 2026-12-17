@@ -7,6 +7,7 @@ import { Router } from 'express';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { advancePrintJob } from '../printJobs/advancePrintJob.js';
 import { toPrintJobResource } from '../printJobs/printJobResource.js';
+import { findPrintJob, listPrintQueue } from '../printJobs/printQueue.js';
 
 /**
  * Creates the router for `/print-jobs`.
@@ -19,6 +20,34 @@ import { toPrintJobResource } from '../printJobs/printJobResource.js';
  */
 export function createPrintJobsRouter(db: PrismaClient): Router {
   const router = Router();
+
+  /**
+   * `GET /print-jobs` - the print queue: every print job, B2B first and then
+   * in order of arrival (US-PZ-04).
+   */
+  router.get('/print-jobs', async (_req, res, next) => {
+    try {
+      res.json((await listPrintQueue(db)).map(toPrintJobResource));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /** `GET /print-jobs/:printJobId` - one print job, `404` for an unknown job. */
+  router.get('/print-jobs/:printJobId', async (req, res, next) => {
+    const { printJobId } = req.params;
+
+    try {
+      const job = await findPrintJob(db, printJobId);
+      if (!job) {
+        res.status(404).json({ error: { code: 'NOT_FOUND', message: `Print job ${printJobId} does not exist` } });
+        return;
+      }
+      res.json(toPrintJobResource(job));
+    } catch (error) {
+      next(error);
+    }
+  });
 
   /**
    * `POST /print-jobs/:printJobId/advance` - moves the job to its next status,

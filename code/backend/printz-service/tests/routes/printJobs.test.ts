@@ -126,3 +126,49 @@ describe('POST /print-jobs/:printJobId/advance', () => {
     await advance().expect(500);
   });
 });
+
+describe('GET /print-jobs', () => {
+  const B2B_JOB_ID = '4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a';
+
+  it('returns the print queue with the B2B job first, as PrintJobs (US-PZ-04)', async () => {
+    await addPrintJob();
+    const event = printRequested();
+    await new PrintRequestConsumer(prisma).handle({ ...event, data: { ...event.data, print_job_id: B2B_JOB_ID, is_priority: true } });
+
+    const res = await request(app).get('/print-jobs').expect(200);
+
+    expect(res.body.map((job: { print_job_id: string }) => job.print_job_id)).toEqual([B2B_JOB_ID, PRINT_JOB_ID]);
+    expect(res.body[0]).toMatchObject({ is_priority: true, status: 'WAITING_FOR_BLANKS', items: expect.any(Array) });
+  });
+
+  it('returns an empty list when there are no print jobs', async () => {
+    const res = await request(app).get('/print-jobs').expect(200);
+
+    expect(res.body).toEqual([]);
+  });
+
+  it('returns 500 and does not crash when the database fails', async () => {
+    jest.spyOn(prisma.printJob, 'findMany').mockRejectedValueOnce(new Error('database is locked'));
+    // Express logs the error of the default error handler
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    await request(app).get('/print-jobs').expect(500);
+  });
+});
+
+describe('GET /print-jobs/:printJobId', () => {
+  it('returns the PrintJob with the fields of the API specification', async () => {
+    await addPrintJob();
+
+    const res = await request(app).get(`/print-jobs/${PRINT_JOB_ID}`).expect(200);
+
+    expect(res.body).toMatchObject({ print_job_id: PRINT_JOB_ID, order_id: ORDER_ID, status: 'QUEUED' });
+    expect(res.body.items).toHaveLength(2);
+  });
+
+  it('returns 404 for an unknown print job', async () => {
+    const res = await request(app).get(`/print-jobs/${UNKNOWN_ID}`).expect(404);
+
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Print job ${UNKNOWN_ID} does not exist` } });
+  });
+});

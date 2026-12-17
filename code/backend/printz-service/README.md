@@ -63,6 +63,7 @@ src/
 │   └── scenarios.ts        # The scenario endpoints; they only write to the database
 ├── printJobs/
 │   ├── advancePrintJob.ts  # Moves a print job to its next status and writes the event to the outbox in one transaction
+│   ├── printQueue.ts       # The print queue order (B2B first, then by arrival) and finding one print job
 │   └── printJobResource.ts # Turns a print job row into the PrintJob of the API specification
 ├── scenarios/
 │   └── machineBreakdown.ts # Delays every job on the machine and writes a print.delayed per job to the outbox
@@ -95,7 +96,8 @@ tests/
 │   ├── printJobs.test.ts   # Supertest tests for the /print-jobs endpoints on a real test database
 │   └── scenarios.test.ts   # Supertest tests for the scenario endpoints on a real test database
 ├── printJobs/
-│   └── advancePrintJob.test.ts # Status change, print.started in the outbox and the rollback when the outbox write fails
+│   ├── advancePrintJob.test.ts # Status change, print.started in the outbox and the rollback when the outbox write fails
+│   └── printQueue.test.ts  # The queue order: B2B before B2C, each by arrival, and the next job to print
 ├── scenarios/
 │   └── machineBreakdown.test.ts # Which jobs are delayed, the print.delayed events and the rollback
 ├── lib/
@@ -303,6 +305,8 @@ The seed only creates days that don't have a capacity yet. A capacity that was a
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "printz-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while PRINTZ is (re)connecting to RabbitMQ |
+| `GET` | `/print-jobs` | The print queue: every print job as a `PrintJob`, B2B (`is_priority`) first, then in order of arrival. The first `QUEUED` job is the next one to print (US-PZ-04) |
+| `GET` | `/print-jobs/:printJobId` | One print job as a `PrintJob`. `404` `NOT_FOUND` for an unknown id |
 | `POST` | `/print-jobs/:printJobId/advance` | Moves a `QUEUED` job to `PRINTING`, writes a `print.started` to the outbox in the same transaction and returns the job. `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that cannot be advanced (yet). The next steps, `PRINTED` and `READY_TO_SHIP`, follow |
 | `POST` | `/scenarios/machine-breakdown` | Simulates a machine breakdown, see [Machine breakdown](#machine-breakdown). Body `{ "reason": string, "delay_hours": int >= 1 }`. `202` with `{ "affected_order_ids": [...] }`, `400` `VALIDATION_FAILED` for an invalid body |
 
