@@ -1,5 +1,5 @@
 /**
- * Supertest tests for the print job endpoints (US-PZ-02 AC1-AC3).
+ * Supertest tests for the print job endpoints (US-PZ-02 AC1-AC4).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API returns from the PRINTZ database.
@@ -157,13 +157,37 @@ describe('POST /print-jobs/:printJobId/advance', () => {
     expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Print job ${UNKNOWN_ID} does not exist` } });
   });
 
-  it('returns 409 for a job that is still waiting for blanks and changes nothing', async () => {
-    await addPrintJob('WAITING_FOR_BLANKS');
+  it.each<[PrintJobStatus, string]>([
+    ['WAITING_FOR_BLANKS', 'is still waiting for its blanks, so it cannot be printed yet'],
+    ['READY_TO_SHIP', 'is already ready to ship, so it has no next status'],
+  ])('returns 409 for a job that is %s, without a change or an outbox row (AC4)', async (status, reason) => {
+    await addPrintJob(status);
 
     const res = await advance().expect(409);
 
-    expect(res.body.error).toMatchObject({ code: 'CONFLICT' });
-    expect(res.body.error.message).toContain('WAITING_FOR_BLANKS');
+    expect(res.body).toEqual({ error: { code: 'CONFLICT', message: `Print job ${PRINT_JOB_ID} ${reason}` } });
+    expect((await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } })).status).toBe(status);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('never lets a queued job skip to READY_TO_SHIP: one advance is one step (AC4)', async () => {
+    await addPrintJob();
+
+    const res = await advance().expect(200);
+
+    expect(res.body.status).toBe('PRINTING');
+  });
+
+  it('returns 409 when another request moved the job after it was read, e.g. a double click (AC4)', async () => {
+    // This request reads the job as QUEUED, but another request already moved it to PRINTING
+    await addPrintJob('PRINTING');
+    const job = await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID }, include: { items: true } });
+    jest.spyOn(prisma.printJob, 'findUnique').mockResolvedValueOnce({ ...job, status: 'QUEUED' } as never);
+
+    const res = await advance().expect(409);
+
+    expect(res.body.error).toEqual({ code: 'CONFLICT', message: `Print job ${PRINT_JOB_ID} was just moved to PRINTING by another request` });
+    expect((await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } })).status).toBe('PRINTING');
     expect(await prisma.outboxEvent.count()).toBe(0);
   });
 

@@ -61,6 +61,7 @@ src/
 │   └── printJobs.ts        # The /print-jobs endpoints; they only write to the database
 ├── printJobs/
 │   ├── advancePrintJob.ts  # Moves a print job to its next status and writes the event to the outbox in one transaction
+│   ├── printJobStatus.ts   # The order of the statuses: nextStatus()
 │   ├── printJobResource.ts # Turns a print job row into the PrintJob of the API specification
 │   └── skuDimensions.ts    # Weight and volume per SKU, for the parcel of a job that is ready to ship
 ├── lib/
@@ -90,7 +91,8 @@ tests/
 ├── routes/
 │   └── printJobs.test.ts   # Supertest tests for the /print-jobs endpoints on a real test database
 ├── printJobs/
-│   ├── advancePrintJob.test.ts # Status changes, their events in the outbox, and the rollback when the outbox write fails
+│   ├── advancePrintJob.test.ts # Status changes, their events in the outbox, two requests at once, and the rollback when the outbox write fails
+│   ├── printJobStatus.test.ts  # The order of the statuses
 │   └── skuDimensions.test.ts   # The parcel of a print job
 ├── lib/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
@@ -275,7 +277,7 @@ The seed only creates days that don't have a capacity yet. A capacity that was a
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "printz-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while PRINTZ is (re)connecting to RabbitMQ |
-| `POST` | `/print-jobs/:printJobId/advance` | Moves the job to its next status, writes the event of that step to the outbox in the same transaction and returns the job: `QUEUED` → `PRINTING` with `print.started`, `PRINTING` → `PRINTED` with `print.completed` (`quantity_printed` is the quantities of all its items together, and `completed_at` is set), `PRINTED` → `READY_TO_SHIP` with `print.ready_to_ship` (`parcel` is the weight and volume of all its items together, from `src/printJobs/skuDimensions.ts`). `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that is waiting for its blanks or already ready to ship |
+| `POST` | `/print-jobs/:printJobId/advance` | Moves the job one step to its next status, writes the event of that step to the outbox in the same transaction and returns the job, see [Status flow](#status-flow). `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` when the job cannot be advanced |
 
 The endpoints follow the PRINTZ section of [products/api-specification.md](../../../products/api-specification.md#printz). A print job is returned as a `PrintJob`: the `print_job` columns in `snake_case`, the `ship_to_*` columns as one `ship_to` address and `items` with each order line's `personalisation_*` columns as one `personalisation` object, the same shapes as in `print.requested`. Dates are ISO 8601 in UTC; `scheduled_date` and `completed_at` are `null` until they are set:
 
@@ -305,6 +307,31 @@ The endpoints follow the PRINTZ section of [products/api-specification.md](../..
 ```
 
 The API only writes to the PRINTZ database, so it keeps working while RabbitMQ is down; the outbox relay publishes the event once RabbitMQ is back.
+
+### Status flow
+
+Every `advance` moves a print job exactly one step (US-PZ-02). The order is in `src/printJobs/printJobStatus.ts` (`nextStatus()`), the only place that knows it, so a step can never be skipped:
+
+```text
+WAITING_FOR_BLANKS ──(blanks arrive)──▶ QUEUED ──advance──▶ PRINTING ──advance──▶ PRINTED ──advance──▶ READY_TO_SHIP
+```
+
+| Step | Event in the outbox | Also |
+| --- | --- | --- |
+| `QUEUED` → `PRINTING` | `print.started` with `expected_ready_date` | |
+| `PRINTING` → `PRINTED` | `print.completed` with `quantity_printed`: the quantities of all items together | sets `completed_at` |
+| `PRINTED` → `READY_TO_SHIP` | `print.ready_to_ship` with `ready_at` and `parcel`: the weight and volume of all items together, from `src/printJobs/skuDimensions.ts` | |
+
+The errors of `advance`, all `{ "error": { "code", "message" } }`. Nothing is saved and no event is written:
+
+| Status | Code | When | Message |
+| --- | --- | --- | --- |
+| `404` | `NOT_FOUND` | Unknown print job | `Print job <id> does not exist` |
+| `409` | `CONFLICT` | The job is `WAITING_FOR_BLANKS` | `Print job <id> is still waiting for its blanks, so it cannot be printed yet` |
+| `409` | `CONFLICT` | The job is `READY_TO_SHIP` | `Print job <id> is already ready to ship, so it has no next status` |
+| `409` | `CONFLICT` | Another request moved the job at the same moment, e.g. a double click | `Print job <id> was just moved to <status> by another request` |
+
+The last one is why the update only saves when the job still has the status it was read with: two requests at the same moment move the job one step and write one event, not two.
 
 ---
 
