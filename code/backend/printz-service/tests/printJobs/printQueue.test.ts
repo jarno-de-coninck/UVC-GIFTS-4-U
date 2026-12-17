@@ -28,8 +28,14 @@ const addJob = async (printJobId: string, { b2b = false, minute = 0, status = 'Q
   });
 };
 
+/** The first page, big enough for every job of these tests. */
+const FIRST_PAGE = { page: 1, page_size: 25 };
+
+/** The jobs on the first page of the print queue. */
+const queue = async () => (await listPrintQueue(prisma, FIRST_PAGE)).data;
+
 /** The ids of the print queue, in its order. */
-const queueIds = async () => (await listPrintQueue(prisma)).map((job) => job.printJobId);
+const queueIds = async () => (await queue()).map((job) => job.printJobId);
 
 /** Readable print job ids: the uuid only differs in its last part. */
 const id = (name: string) => `00000000-0000-4000-8000-${name.padStart(12, '0')}`;
@@ -77,7 +83,7 @@ describe('listPrintQueue (US-PZ-04)', () => {
     await addJob(id('b2b1'), { b2b: true, minute: 1, status: 'PRINTED' });
     await addJob(id('b2b2'), { b2b: true, minute: 2 });
 
-    const next = (await listPrintQueue(prisma)).find((job) => job.status === 'QUEUED');
+    const next = (await queue()).find((job) => job.status === 'QUEUED');
 
     expect(next?.printJobId).toBe(id('b2b2'));
   });
@@ -86,19 +92,41 @@ describe('listPrintQueue (US-PZ-04)', () => {
     const statuses: PrintJobStatus[] = ['WAITING_FOR_BLANKS', 'QUEUED', 'PRINTING', 'PRINTED', 'READY_TO_SHIP'];
     for (const [minute, status] of statuses.entries()) await addJob(id(`${minute + 1}`), { minute, status });
 
-    expect((await listPrintQueue(prisma)).map((job) => job.status)).toEqual(statuses);
+    expect((await queue()).map((job) => job.status)).toEqual(statuses);
   });
 
   it('returns every job with its order lines', async () => {
     await addJob(PRINT_JOB_ID);
 
-    const [job] = await listPrintQueue(prisma);
+    const [job] = await queue();
 
     expect(job?.items).toHaveLength(printRequested().data.items.length);
   });
 
   it('returns an empty queue when there are no print jobs', async () => {
-    expect(await listPrintQueue(prisma)).toEqual([]);
+    expect(await listPrintQueue(prisma, FIRST_PAGE)).toEqual({ data: [], page: 1, page_size: 25, total: 0 });
+  });
+});
+
+describe('listPrintQueue pages', () => {
+  beforeEach(async () => {
+    await addJob(id('b2c1'), { minute: 0 });
+    await addJob(id('b2c2'), { minute: 1 });
+    await addJob(id('b2b1'), { b2b: true, minute: 2 });
+  });
+
+  it('returns only the jobs of the page that is asked for, in queue order', async () => {
+    const page = await listPrintQueue(prisma, { page: 2, page_size: 2 });
+
+    expect(page.data.map((job) => job.printJobId)).toEqual([id('b2c2')]);
+  });
+
+  it('returns the page, the page size and the number of jobs in the whole queue', async () => {
+    expect(await listPrintQueue(prisma, { page: 1, page_size: 2 })).toMatchObject({ page: 1, page_size: 2, total: 3 });
+  });
+
+  it('returns no jobs for a page after the last one', async () => {
+    expect(await listPrintQueue(prisma, { page: 3, page_size: 2 })).toMatchObject({ data: [], total: 3 });
   });
 });
 

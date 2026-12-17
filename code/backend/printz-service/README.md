@@ -70,7 +70,8 @@ src/
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
 │   ├── rabbitmq.ts             # The shared connection and sender; on connect declares the topology, opens the sender and starts consuming
-│   └── prisma.ts               # The shared Prisma client for the PRINTZ database
+│   ├── prisma.ts               # The shared Prisma client for the PRINTZ database
+│   └── pagination.ts           # Reads page and page_size of a list request; the Page format of every list
 └── messaging/
     ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
     ├── consume.ts          # Reads a queue, acks each message only after it is handled and requeues a failed one once after 2 seconds
@@ -305,7 +306,7 @@ The seed only creates days that don't have a capacity yet. A capacity that was a
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "printz-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while PRINTZ is (re)connecting to RabbitMQ |
-| `GET` | `/print-jobs` | The print queue: every print job as a `PrintJob`, B2B (`is_priority`) first, then in order of arrival. The first `QUEUED` job is the next one to print (US-PZ-04) |
+| `GET` | `/print-jobs` | One page of the print queue: the print jobs as `PrintJob`s, B2B (`is_priority`) first, then in order of arrival. The first `QUEUED` job is the next one to print (US-PZ-04). `?page=1&page_size=25` (the defaults) returns `{ "data": [...], "page": 1, "page_size": 25, "total": 140 }`, `400` `VALIDATION_FAILED` when `page` or `page_size` is not a positive whole number |
 | `GET` | `/print-jobs/:printJobId` | One print job as a `PrintJob`. `404` `NOT_FOUND` for an unknown id |
 | `POST` | `/print-jobs/:printJobId/advance` | Moves a `QUEUED` job to `PRINTING`, writes a `print.started` to the outbox in the same transaction and returns the job. `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that cannot be advanced (yet). The next steps, `PRINTED` and `READY_TO_SHIP`, follow |
 | `POST` | `/scenarios/machine-breakdown` | Simulates a machine breakdown, see [Machine breakdown](#machine-breakdown). Body `{ "reason": string, "delay_hours": int >= 1 }`. `202` with `{ "affected_order_ids": [...] }`, `400` `VALIDATION_FAILED` for an invalid body |

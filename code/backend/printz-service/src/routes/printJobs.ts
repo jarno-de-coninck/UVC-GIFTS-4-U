@@ -5,6 +5,7 @@
  */
 import { Router } from 'express';
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { PaginationQuery } from '../lib/pagination.js';
 import { advancePrintJob } from '../printJobs/advancePrintJob.js';
 import { toPrintJobResource } from '../printJobs/printJobResource.js';
 import { findPrintJob, listPrintQueue } from '../printJobs/printQueue.js';
@@ -22,12 +23,20 @@ export function createPrintJobsRouter(db: PrismaClient): Router {
   const router = Router();
 
   /**
-   * `GET /print-jobs` - the print queue: every print job, B2B first and then
-   * in order of arrival (US-PZ-04).
+   * `GET /print-jobs?page=1&page_size=25` - one page of the print queue: every
+   * print job, B2B first and then in order of arrival (US-PZ-04), in the list
+   * format of the API spec. `400` for an invalid `page` or `page_size`.
    */
-  router.get('/print-jobs', async (_req, res, next) => {
+  router.get('/print-jobs', async (req, res, next) => {
+    const pagination = PaginationQuery.safeParse(req.query);
+    if (!pagination.success) {
+      res.status(400).json({ error: { code: 'VALIDATION_FAILED', message: pagination.error.issues[0]?.message } });
+      return;
+    }
+
     try {
-      res.json((await listPrintQueue(db)).map(toPrintJobResource));
+      const queue = await listPrintQueue(db, pagination.data);
+      res.json({ ...queue, data: queue.data.map(toPrintJobResource) });
     } catch (error) {
       next(error);
     }

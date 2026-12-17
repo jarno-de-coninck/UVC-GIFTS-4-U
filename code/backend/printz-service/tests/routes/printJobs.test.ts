@@ -137,18 +137,42 @@ describe('GET /print-jobs', () => {
 
     const res = await request(app).get('/print-jobs').expect(200);
 
-    expect(res.body.map((job: { print_job_id: string }) => job.print_job_id)).toEqual([B2B_JOB_ID, PRINT_JOB_ID]);
-    expect(res.body[0]).toMatchObject({ is_priority: true, status: 'WAITING_FOR_BLANKS', items: expect.any(Array) });
+    expect(res.body.data.map((job: { print_job_id: string }) => job.print_job_id)).toEqual([B2B_JOB_ID, PRINT_JOB_ID]);
+    expect(res.body.data[0]).toMatchObject({ is_priority: true, status: 'WAITING_FOR_BLANKS', items: expect.any(Array) });
   });
 
   it('returns an empty list when there are no print jobs', async () => {
     const res = await request(app).get('/print-jobs').expect(200);
 
-    expect(res.body).toEqual([]);
+    expect(res.body).toEqual({ data: [], page: 1, page_size: 25, total: 0 });
+  });
+
+  it('returns the page that page and page_size ask for, with the total', async () => {
+    await addPrintJob();
+    const event = printRequested();
+    await new PrintRequestConsumer(prisma).handle({ ...event, data: { ...event.data, print_job_id: B2B_JOB_ID, is_priority: true } });
+
+    const res = await request(app).get('/print-jobs?page=2&page_size=1').expect(200);
+
+    expect(res.body).toMatchObject({ page: 2, page_size: 1, total: 2 });
+    expect(res.body.data.map((job: { print_job_id: string }) => job.print_job_id)).toEqual([PRINT_JOB_ID]);
+  });
+
+  it.each([
+    ['page', 'page=0'],
+    ['page', 'page=-1'],
+    ['page', 'page=1.5'],
+    ['page_size', 'page_size=abc'],
+    ['page_size', 'page_size='],
+  ])('returns 400 for an invalid %s: %s', async (name, query) => {
+    const res = await request(app).get(`/print-jobs?${query}`).expect(400);
+
+    expect(res.body).toEqual({ error: { code: 'VALIDATION_FAILED', message: `${name} must be a positive whole number` } });
   });
 
   it('returns 500 and does not crash when the database fails', async () => {
-    jest.spyOn(prisma.printJob, 'findMany').mockRejectedValueOnce(new Error('database is locked'));
+    // The page and the total are read in one transaction
+    jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(new Error('database is locked'));
     // Express logs the error of the default error handler
     jest.spyOn(console, 'error').mockImplementation(() => {});
 
