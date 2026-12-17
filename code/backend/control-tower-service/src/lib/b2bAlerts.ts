@@ -7,13 +7,14 @@
  * @module lib/b2bAlerts
  */
 import { sendEmail } from './mailer.js';
-import type { OrderReturn } from '../generated/prisma/client.js';
+import { prisma } from './prisma.js';
+import type { OrderReturn, TrackedOrder } from '../generated/prisma/client.js';
 
 /** A return of the order: a follow-up complaint of the same customer, listed under the order (US-CT-26 AC4). */
 export type FollowUp = Pick<OrderReturn, 'step' | 'reason' | 'outcome'>;
 
-/** A B2B order that waits to be emailed. */
-type WaitingOrder = { promisedDeliveryDate: Date; followUps: FollowUp[] };
+/** A B2B order that waits to be emailed. Its returns are read when the email is sent, so they are the newest. */
+export type WaitingOrder = Pick<TrackedOrder, 'orderId' | 'orderNumber' | 'promisedDeliveryDate'>;
 
 /** How long the orders of one problem are collected before the email goes out: well within the 1 minute of the AC. */
 export const COLLECT_MS = 30_000;
@@ -51,26 +52,24 @@ export function followUpLine({ step, reason, outcome }: FollowUp): string {
  * the orders that follow within them go in the same email.
  *
  * @param problem - What went wrong, for example "MACHINE_BREAKDOWN: Printer 2 broke down". The same text is the same email.
- * @param orderNumber - The B2B order the issue is on.
- * @param promisedDeliveryDate - When the order was promised, for its urgency in the email.
- * @param followUps - The returns of the order, oldest first; empty when it has none.
+ * @param order - The B2B order the issue is on, with its promised delivery date for its urgency in the email.
  */
-export function queueB2bAlert(problem: string, orderNumber: string, promisedDeliveryDate: Date, followUps: FollowUp[]): void {
-  const order = { promisedDeliveryDate, followUps };
+export function queueB2bAlert(problem: string, order: WaitingOrder): void {
   const orders = waiting.get(problem);
   if (orders) {
-    // Keyed by order number: one order hit twice by the same problem, like a delayed reprint, is listed once, with its latest returns
-    orders.set(orderNumber, order);
+    // Keyed by order number: one order hit twice by the same problem, like a delayed reprint, is listed once
+    orders.set(order.orderNumber, order);
     return;
   }
-  waiting.set(problem, new Map([[orderNumber, order]]));
+  waiting.set(problem, new Map([[order.orderNumber, order]]));
   // unref: a waiting email never keeps the process, or a test run, open
   setTimeout(() => void sendB2bAlert(problem), COLLECT_MS).unref();
 }
 
 /**
  * Emails the collected orders of `problem` to B2B_EMAIL_TO, most urgent first, each with its urgency at the moment of sending
- * and its follow-up complaints under it.
+ * and its follow-up complaints under it. The returns are read now, not when the issue came in, so a return requested
+ * during the 30 seconds of collecting is in the email too.
  * Exported, so tests don't have to wait 30 seconds.
  * A failed send is only logged: the issues are already saved, and a mail server that is down must not stop the events.
  *
@@ -80,19 +79,25 @@ export async function sendB2bAlert(problem: string): Promise<void> {
   const orders = waiting.get(problem);
   waiting.delete(problem);
   if (!orders) return;
-  // One moment for the whole email, so orders with the same promised date get the same urgency
-  const now = new Date();
-  // Most urgent first: in a long email about one problem, the orders to pick up first are on top
-  const lines = [...orders]
-    .sort(([, a], [, b]) => a.promisedDeliveryDate.getTime() - b.promisedDeliveryDate.getTime())
-    .flatMap(([orderNumber, { promisedDeliveryDate, followUps }]) => [
-      `- ${orderNumber} · ${urgency(promisedDeliveryDate, now)}`,
-      ...followUps.map(followUpLine),
-    ]);
-  const text = [`Issue: ${problem}`, '', 'B2B orders affected:', ...lines].join('\n');
   try {
+    // One query for every order of the email, oldest first, so each order lists its returns in the order they were requested
+    const returns = await prisma.orderReturn.findMany({
+      where: { orderId: { in: [...orders.values()].map((order) => order.orderId) } },
+      orderBy: { requestedAt: 'asc' },
+    });
+    // One moment for the whole email, so orders with the same promised date get the same urgency
+    const now = new Date();
+    // Most urgent first: in a long email about one problem, the orders to pick up first are on top
+    const lines = [...orders.values()]
+      .sort((a, b) => a.promisedDeliveryDate.getTime() - b.promisedDeliveryDate.getTime())
+      .flatMap(({ orderId, orderNumber, promisedDeliveryDate }) => [
+        `- ${orderNumber} · ${urgency(promisedDeliveryDate, now)}`,
+        ...returns.filter((followUp) => followUp.orderId === orderId).map(followUpLine),
+      ]);
+    const text = [`Issue: ${problem}`, '', 'B2B orders affected:', ...lines].join('\n');
     await sendEmail(process.env.B2B_EMAIL_TO || 'supply-chain@gifts4u.local', `Issue on B2B orders: ${problem}`, text);
   } catch (error) {
+    // Also when the returns can't be read: the issues are saved, so a failed email must not stop the events either
     console.error(`The B2B email about "${problem}" could not be sent:`, error);
   }
 }

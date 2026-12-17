@@ -63,9 +63,5 @@ export async function handleException(event: EventEnvelope): Promise<void> {
     },
   });
   // After saving, so no email goes out for an issue that wasn't saved. One problem (type and reason) is one email
-  if (order.customerType === 'B2B') {
-    // The returns of the order are follow-up complaints of the same customer (US-CT-26 AC4)
-    const followUps = await prisma.orderReturn.findMany({ where: { orderId: order.orderId }, orderBy: { requestedAt: 'asc' } });
-    queueB2bAlert(`${exception.exception_type}: ${exception.reason}`, order.orderNumber, order.promisedDeliveryDate, followUps);
-  }
+  if (order.customerType === 'B2B') queueB2bAlert(`${exception.exception_type}: ${exception.reason}`, order);
 }
