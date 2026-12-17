@@ -12,7 +12,8 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { PrintRequestConsumer } from '../../src/consumers/PrintRequestConsumer.js';
 import { consume } from '../../src/messaging/consume.js';
 import { fakeChannel, message } from '../helpers/fakeChannel.js';
-import { EVENT_ID, ORDER_ID, PRINT_JOB_ID, printRequested } from '../messaging/fixtures.js';
+import { EVENT_ID, ORDER_ID, PRINT_JOB_ID, printRequested, shipmentDelivered } from '../messaging/fixtures.js';
+import { ShipmentConsumer } from '../../src/consumers/ShipmentConsumer.js';
 
 const ACTION_ID = 'c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f';
 
@@ -37,6 +38,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  await prisma.blanksDelivery.deleteMany();
   await prisma.printJobItem.deleteMany();
   await prisma.printJob.deleteMany();
   jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -98,6 +100,55 @@ describe('PrintRequestConsumer (US-PZ-01 AC1)', () => {
     await consumer.handle(withData({ is_reprint: true, action_id: ACTION_ID }));
 
     expect(await findPrintJob()).toMatchObject({ isReprint: true, actionId: ACTION_ID });
+  });
+});
+
+describe('PrintRequestConsumer when the blanks arrived first', () => {
+  const REPRINT_JOB_ID = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
+  const delivered = (trackingNumber = 'JVGL0612345678901234') => {
+    const event = shipmentDelivered();
+    return new ShipmentConsumer(prisma).handle({ ...event, data: { ...event.data, tracking_number: trackingNumber } });
+  };
+  const deliveryOf = (trackingNumber = 'JVGL0612345678901234') =>
+    prisma.blanksDelivery.findUniqueOrThrow({ where: { trackingNumber } });
+
+  it('saves the print job as QUEUED and links the delivery to it', async () => {
+    await delivered();
+
+    await consumer.handle(printRequested());
+
+    expect((await findPrintJob())?.status).toBe('QUEUED');
+    expect((await deliveryOf()).printJobId).toBe(PRINT_JOB_ID);
+  });
+
+  it('uses a delivery for one print job only: the next print order of the order waits for its own blanks', async () => {
+    await delivered();
+    await consumer.handle(printRequested());
+
+    await consumer.handle(withData({ print_job_id: REPRINT_JOB_ID, is_reprint: true, action_id: ACTION_ID }));
+
+    expect((await findPrintJob(REPRINT_JOB_ID))?.status).toBe('WAITING_FOR_BLANKS');
+  });
+
+  it('queues a reprint whose own blanks arrived before its print order', async () => {
+    await delivered();
+    await consumer.handle(printRequested());
+    await delivered('JVGL0699999999999999');
+
+    await consumer.handle(withData({ print_job_id: REPRINT_JOB_ID, is_reprint: true, action_id: ACTION_ID }));
+
+    expect((await findPrintJob(REPRINT_JOB_ID))?.status).toBe('QUEUED');
+    expect((await deliveryOf('JVGL0699999999999999')).printJobId).toBe(REPRINT_JOB_ID);
+  });
+
+  it('does not use a waiting delivery for a duplicate print order', async () => {
+    await consumer.handle(printRequested());
+    await delivered();
+    await delivered('JVGL0699999999999999');
+
+    await consumer.handle(printRequested());
+
+    expect((await deliveryOf('JVGL0699999999999999')).printJobId).toBeNull();
   });
 });
 
@@ -205,7 +256,7 @@ describe('PrintRequestConsumer behind the queue', () => {
 
   it('requeues the message when saving fails, and saves it once on the redelivery', async () => {
     // The database is briefly unavailable
-    jest.spyOn(prisma.printJob, 'create').mockRejectedValueOnce(new Error('database is locked'));
+    jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(new Error('database is locked'));
 
     const first = message(body());
     await fake.deliver(first);

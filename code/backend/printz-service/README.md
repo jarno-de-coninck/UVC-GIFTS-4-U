@@ -55,8 +55,8 @@ src/
 ├── server.ts               # Loads .env, starts the HTTP server, connects to RabbitMQ and starts the outbox relay
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
 ├── consumers/
-│   ├── PrintRequestConsumer.ts # Validates print.requested messages and saves them as print jobs with their order lines
-│   ├── ShipmentConsumer.ts     # Queues the print jobs of an order once DHL delivered its blanks (shipment.delivered)
+│   ├── PrintRequestConsumer.ts # Validates print.requested messages and saves them as print jobs with their order lines, queued when their blanks are already there
+│   ├── ShipmentConsumer.ts     # Saves every delivery of blanks (shipment.delivered) and queues the print job it is for
 │   └── index.ts                # The consumer instances, wired to the PRINTZ database
 ├── routes/
 │   ├── printJobs.ts        # The /print-jobs endpoints; they only write to the database
@@ -87,8 +87,8 @@ tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── noHttpClients.test.ts   # Fails when an HTTP client is added to package.json (PZ-TR004)
 ├── consumers/
-│   ├── PrintRequestConsumer.test.ts # Saving and rejecting print orders, duplicates and acks, on a real test database
-│   └── ShipmentConsumer.test.ts     # Queueing print jobs when their blanks arrive, other legs, duplicates and acks
+│   ├── PrintRequestConsumer.test.ts # Saving and rejecting print orders, duplicates, blanks that arrived first and acks, on a real test database
+│   └── ShipmentConsumer.test.ts     # Queueing a print job when its blanks arrive, before or after its print order, other legs, duplicates and acks
 ├── helpers/
 │   ├── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file, and can make outbox writes fail
 │   └── fakeChannel.ts      # A fake RabbitMQ channel, so tests can deliver messages without RabbitMQ
@@ -240,14 +240,16 @@ The log shows `Print job 3c9a1f2e-... saved as WAITING_FOR_BLANKS (order G4U-202
 
 ### Receiving the blanks
 
-A new print job waits for its blanks (`WAITING_FOR_BLANKS`). The warehouse sends them with DHL, and PRINTZ may only print the job once DHL sends `shipment.delivered` with leg `WAREHOUSE_TO_PRINTZ` (API Message Design, Happy flow step 3). `ShipmentConsumer` consumes these from `printz.shipments` and checks them against `ShipmentDeliveredEvent` in [src/messaging/incomingSchemas.ts](src/messaging/incomingSchemas.ts). Then every job of the order (`reference_id`) that waits for its blanks becomes `QUEUED`, so it can be [advanced](#endpoints). No event is published: the event contract has none for `QUEUED`.
+A new print job waits for its blanks (`WAITING_FOR_BLANKS`). The warehouse sends them with DHL, and PRINTZ may only print the job once DHL sends `shipment.delivered` with leg `WAREHOUSE_TO_PRINTZ` (API Message Design, Happy flow step 3). `ShipmentConsumer` consumes these from `printz.shipments` and checks them against `ShipmentDeliveredEvent` in [src/messaging/incomingSchemas.ts](src/messaging/incomingSchemas.ts). The warehouse sends one blanks shipment per print job, and a reprint gets its own, so one delivery queues one job: the oldest job of the order (`reference_id`) that waits for its blanks becomes `QUEUED`, so it can be [advanced](#endpoints). Every delivery is saved in `blanks_delivery`, linked to the job it queued, in the same transaction. No event is published: the event contract has none for `QUEUED`.
+
+The delivery can arrive before its `print.requested`, for example after a restart, when both queues are handled at the same time, or for the blanks of a reprint. Then the delivery is saved without a job, and `PrintRequestConsumer` saves the print job as `QUEUED` straight away when it arrives. So the order in which the two messages arrive does not matter.
 
 | What arrives | What PRINTZ does |
 | --- | --- |
-| The blanks of an order with waiting print jobs | Those jobs become `QUEUED`; jobs of the order that are further along keep their status |
-| The same delivery again | Nothing: no job of the order waits anymore |
+| The blanks of an order with a waiting print job | The oldest waiting job becomes `QUEUED`; jobs of the order that are further along keep their status |
+| The blanks before their print order | The delivery is saved without a job; the print order queues its job as soon as it arrives |
+| The same delivery again (same `tracking_number`) | Nothing |
 | A delivery on another leg, e.g. a parcel to a customer | Nothing: it is not about PRINTZ's blanks |
-| The blanks of an order without any print job yet | Requeued once after 2 seconds. This happens after a restart, when both queues are handled at the same time and the delivery comes before its `print.requested` |
 | Invalid (breaks the contract) | Logged and acknowledged |
 
 **Try it yourself.** After publishing the `print.requested` above, publish the delivery of its blanks:
@@ -258,7 +260,7 @@ docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routi
 docker compose logs printz-service
 ```
 
-The log shows `Blanks of order 8e7d6c5b-... delivered (JVGL0612345678901234): 1 print job(s) queued`.
+The log shows `Blanks JVGL0612345678901234 of order 8e7d6c5b-... delivered: print job ... queued`.
 
 ---
 
@@ -285,6 +287,7 @@ PRINTZ has its own SQLite database (US-PZ-15), managed with Prisma. No other ser
 | `print_job` | Print jobs received from the warehouse, with the order number and the delivery address (`ship_to_*`) that PRINTZ needs to request DHL transport to the customer. `print_job_id` comes from the `print.requested` command, so the same job can't be stored twice. A reprint is a print job with `is_reprint` true and the `action_id` of the Control Tower action, so there is no separate reprint table |
 | `print_job_item` | The order lines of a print job: SKU, quantity and personalisation, one row per item in `print.requested`. The key is `print_job_id` + `order_item_id`, because a reprint is a new print job for the same order item |
 | `print_exception` | Simulated machine breakdowns and failed prints per print job, with the reason, problem dimension and, for a delay, the revised ready date |
+| `blanks_delivery` | Every delivery of blanks at PRINTZ (`shipment.delivered`, leg `WAREHOUSE_TO_PRINTZ`), by `tracking_number`, with the print job it queued. `print_job_id` is empty while the delivery waits for its print order |
 | `daily_capacity` | How many jobs PRINTZ can print on a day. A print job's `scheduled_date` points to one of these days |
 | `outbox_event` | Events waiting to be published to RabbitMQ (outbox pattern), so none are lost when the broker is down. `published_at` is empty while an event is pending |
 
