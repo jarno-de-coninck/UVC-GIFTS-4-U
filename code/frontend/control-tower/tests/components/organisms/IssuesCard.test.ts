@@ -13,7 +13,7 @@ describe('IssuesCard', () => {
   it('shows every open issue as its label', () => {
     render(IssuesCard, { props: { exceptions: [orderException({ exception_type: 'LOST_PACKAGE' })] } });
 
-    expect(screen.getByText('Lost package')).toBeInTheDocument();
+    expect(screen.getByText('Lost package · DHL')).toBeInTheDocument();
   });
 
   it('AC3: shows when the issue was reported, in Dutch time', () => {
@@ -41,7 +41,7 @@ describe('IssuesCard', () => {
 
     render(IssuesCard, { props: { exceptions: [outOfStock] } });
 
-    expect(screen.getByRole('listitem')).toHaveTextContent(/Out of stock\s*Restock of MUG-WHT-330ML-001 expected 14 Dec 2026/);
+    expect(screen.getByRole('listitem')).toHaveTextContent(/Out of stock · DHL\s*Restock of MUG-WHT-330ML-001 expected 14 Dec 2026/);
     expect(screen.getByText('14 Dec 2026')).toHaveAttribute('datetime', '2026-12-14T12:00:00.000Z');
   });
 

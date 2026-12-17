@@ -1,3 +1,5 @@
+import type { OrderEvent } from './types.js';
+
 /**
  * Readable label per event type of an order (the message list of products/api-message-design.md).
  * Shipment labels stay neutral, because a shipment can also be the blanks going to PRINTZ.
@@ -27,10 +29,14 @@ const EVENT_LABELS: Partial<Record<string, string>> = {
 };
 
 /**
- * The readable label of an event type, for example "Printing started" for `print.started`.
+ * The readable label of an event, for example "Printing started" for `print.started`.
+ * A priority change, sent by the Control Tower itself (US-CT-16 AC4), says which way it went.
  * A new event type without a label yet shows its code, so it is never hidden from the timeline.
  */
-export const eventLabel = (eventType: string): string => EVENT_LABELS[eventType] ?? eventType;
+export const eventLabel = ({ event_type, payload }: Pick<OrderEvent, 'event_type' | 'payload'>): string => {
+  if (event_type === 'order.priority_changed') return payload.is_priority ? 'Marked as priority' : 'Priority removed';
+  return EVENT_LABELS[event_type] ?? event_type;
+};
 
 /** The events of an order that report an issue: every one carries an ExceptionInfo (products/api-message-design.md). */
 const ISSUE_EVENTS = new Set(['stock.out_of_stock', 'print.delayed', 'print.failed', 'shipment.delayed', 'shipment.failed']);
