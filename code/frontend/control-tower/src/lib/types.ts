@@ -72,6 +72,8 @@ export type OrderEvent = {
   occurred_at: string;
   /** The partner that reported it */
   producer: Partner;
+  /** The data of the event, for example `{ is_priority: true }` for a priority change */
+  payload: Record<string, unknown>;
 };
 
 /** One page of a list endpoint of the Control Tower API, in the list format of the API spec. */

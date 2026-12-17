@@ -71,6 +71,7 @@ export const orderEvent = (overrides: Partial<OrderEvent> = {}): OrderEvent => (
   event_type: 'order.received',
   occurred_at: '2026-11-26T14:03:00.000Z',
   producer: 'WEBSHOP',
+  payload: {},
   ...overrides
 });
 

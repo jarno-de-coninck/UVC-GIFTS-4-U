@@ -10,6 +10,8 @@ import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
 import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
 import { envelope, exceptionInfo, OCCURRED_AT, ORDER_ID } from '../helpers/events.js';
+import { fakeConnection } from '../helpers/connection.js';
+import { subscribe } from '../../src/lib/live.js';
 import type { OrderReceived } from '../../src/events.js';
 
 createTestDatabase('test-orders-api');
@@ -725,6 +727,58 @@ describe('PATCH /orders/:orderId', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ order_id: ORDER_ID, is_priority: false });
     expect(await prisma.outboxEvent.count()).toBe(0);
+    // Nothing changed, so nothing is added to the event history either
+    expect(await prisma.orderEvent.count({ where: { eventType: 'order.priority_changed' } })).toBe(0);
+  });
+
+  it('US-CT-16 AC4: adds the change to the event history of the order, with its time, reported by the Control Tower', async () => {
+    const before = new Date();
+
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    const event = await prisma.orderEvent.findFirst({ where: { orderId: ORDER_ID, eventType: 'order.priority_changed' }, include: { partner: true } });
+    expect(event).toMatchObject({ category: 'ORDER', payload: { order_id: ORDER_ID, is_priority: true }, partner: { name: 'CONTROL_TOWER' } });
+    expect(event?.occurredAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
+    expect(event?.occurredAt.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('US-CT-16 AC4: the event in the history is the message to the partners: the same id and time', async () => {
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    const [message] = await prisma.outboxEvent.findMany();
+    const event = await prisma.orderEvent.findUnique({ where: { eventId: message.eventId } });
+    expect(event?.occurredAt).toEqual(message.createdAt);
+  });
+
+  it('US-CT-16 AC4: shows the change in the timeline of the order, with which way it went', async () => {
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    const res = await request(app).get(`/orders/${ORDER_ID}/events`);
+
+    expect(res.body.data).toContainEqual(
+      expect.objectContaining({ event_type: 'order.priority_changed', producer: 'CONTROL_TOWER', payload: { order_id: ORDER_ID, is_priority: true } }),
+    );
+  });
+
+  it('US-CT-16 AC5: tells every open overview, so another browser updates without a reload', async () => {
+    const otherBrowser = fakeConnection();
+    subscribe(otherBrowser.res);
+
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    expect(otherBrowser.write).toHaveBeenCalledWith('data: orders-changed\n\n');
+    otherBrowser.close();
+  });
+
+  it('tells no open overview when the priority stays the same', async () => {
+    const otherBrowser = fakeConnection();
+    subscribe(otherBrowser.res);
+
+    // The order from beforeEach is already a normal order
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: false });
+
+    expect(otherBrowser.write).not.toHaveBeenCalledWith('data: orders-changed\n\n');
+    otherBrowser.close();
   });
 
   it('US-CT-16 AC1: answers 409 CONFLICT and sends nothing for a delivered order, because only an open order can change', async () => {
