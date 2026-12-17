@@ -51,12 +51,16 @@ On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server s
 
 ```text
 src/
-├── app.ts                  # Express app with /health, kept separate so tests can import it
+├── app.ts                  # Express app with /health and the scenario routes, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, connects to RabbitMQ and starts the outbox relay
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
 ├── consumers/
 │   ├── PrintRequestConsumer.ts # Validates print.requested messages and saves them as print jobs with their order lines
 │   └── index.ts                # The consumer instances, wired to the PRINTZ database
+├── routes/
+│   └── scenarios.ts        # The /scenarios endpoints; they only write to the database
+├── scenarios/
+│   └── machineBreakdown.ts # Delays every job on the machine and writes a print.delayed per job to the outbox
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
 │   ├── rabbitmq.ts             # The shared connection and sender; on connect declares the topology, opens the sender and starts consuming
@@ -81,6 +85,10 @@ tests/
 ├── helpers/
 │   ├── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
 │   └── fakeChannel.ts      # A fake RabbitMQ channel, so tests can deliver messages without RabbitMQ
+├── routes/
+│   └── scenarios.test.ts   # Supertest tests for the /scenarios endpoints on a real test database
+├── scenarios/
+│   └── machineBreakdown.test.ts # Which jobs are delayed, the print.delayed events and the rollback
 ├── lib/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 │   ├── prisma.test.ts      # Tests that the migrations create the tables from the PRINTZ ERD
@@ -264,6 +272,25 @@ The seed only creates days that don't have a capacity yet. A capacity that was a
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "printz-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while PRINTZ is (re)connecting to RabbitMQ |
+| `POST` | `/scenarios/machine-breakdown` | Simulates a machine breakdown, see [Machine breakdown](#machine-breakdown). Body `{ "reason": string, "delay_hours": int >= 1 }`. `202` with `{ "affected_order_ids": [...] }`, `400` `VALIDATION_FAILED` for an invalid body |
+
+### Machine breakdown
+
+`POST /scenarios/machine-breakdown` simulates that the printer breaks down (US-PZ-09). Every job the machine still has to print, `QUEUED` or `PRINTING`, is ready `delay_hours` later. A job that waits for its blanks is not on the machine yet, and a printed job is already done, so they keep their date. For every affected job, in one transaction (`src/scenarios/machineBreakdown.ts`):
+
+- a `print_exception` with the reason, `MACHINE_BREAKDOWN`, dimension `TIME` and the new ready date (AC1);
+- that date as the job's `expected_ready_date`;
+- a `print.delayed` in the outbox, with that date as `revised_date`, so the Control Tower knows the order is late (AC2).
+
+When one write fails, nothing is saved and no event is sent. The response lists every affected order once:
+
+```bash
+curl -X POST localhost:4004/scenarios/machine-breakdown -H 'Content-Type: application/json' \
+  -d '{ "reason": "Print head of printer 2 broke down", "delay_hours": 24 }'
+# 202 { "affected_order_ids": ["8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e"] }
+```
+
+The button on the queue page follows with the frontend (#171); confirming the repair is AC3.
 
 ---
 
