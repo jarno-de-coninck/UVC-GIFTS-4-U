@@ -4,6 +4,7 @@
  * @module types
  */
 import type { ActionStatus, ActionType, ExceptionType, OrderStatus, RestockStatus, ReturnReason, ReturnResolution, ReturnStep } from '../generated/prisma/enums.js';
+import type { Prisma } from '../generated/prisma/client.js';
 
 /** The OrderException resource: a problem a partner reported on an order. More fields are added per acceptance criterion. */
 export interface OrderException {
@@ -58,6 +59,8 @@ export interface TrackedOrder {
   open_exceptions: OrderException[];
   /** The newest return of the order (US-CT-12); null for an order without a return */
   latest_return: OrderReturn | null;
+  /** The employee's own note on the order (US-CT-21 AC8); null until one is saved */
+  notes: string | null;
 }
 
 /** The newest return of an order, as part of a TrackedOrder. More fields are added per acceptance criterion. */
@@ -115,6 +118,8 @@ export interface OrderEvent {
   occurred_at: string;
   /** The Partner that reported it, for example `WAREHOUSE` */
   producer: string;
+  /** The data of the event, for example `{ "order_id": "…", "is_priority": true }` for a priority change */
+  payload: Prisma.JsonValue;
 }
 
 /** The PartnerAction resource: an action the employee started at a partner. */

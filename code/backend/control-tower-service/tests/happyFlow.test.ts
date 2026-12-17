@@ -1,13 +1,14 @@
 /**
- * Integration tests for US-CT-07: the order status follows the happy flow.
+ * Integration tests for US-CT-07: the order status follows the happy flow,
+ * and for US-CT-41: the Control Tower ends with the same status as the partners.
  *
  * Runs against a real SQLite database in `data/test-happy-flow.sqlite`.
  *
  * @module tests/happyFlow
  */
-import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
-import { envelope, exceptionInfo, orderReceived, ORDER_ID } from './helpers/events.js';
+import { envelope, exceptionInfo, orderReceived, OCCURRED_AT, ORDER_ID } from './helpers/events.js';
 import type { EventEnvelope } from '../src/events.js';
 // Only the enum values, not the client, so this import can come before the test database exists
 import { OrderStatus } from '../src/generated/prisma/enums.js';
@@ -88,5 +89,66 @@ describe('happy flow', () => {
 
     expect(await statusOfOrder()).toBe('PRINTING');
     expect(await prisma.orderEvent.findUnique({ where: { eventId: late.event_id } })).not.toBeNull();
+  });
+});
+
+/**
+ * Sends the happy flow event at `index` of HAPPY_FLOW, `index + 1` minutes after order.received,
+ * so every event has its own moment, as from a real partner.
+ */
+const sendStep = (index: number) => {
+  const [eventType, producer] = HAPPY_FLOW[index];
+  const occurredAt = new Date(Date.parse(OCCURRED_AT) + (index + 1) * 60_000).toISOString();
+  // The leg is only read by the shipment events
+  return handleEvent({ ...envelope(eventType, { order_id: ORDER_ID, leg: 'PRINTZ_TO_CUSTOMER' }, producer), occurred_at: occurredAt });
+};
+
+/** The moment of the last happy flow event, shipment.delivered from DHL. */
+const DELIVERED_AT = new Date(Date.parse(OCCURRED_AT) + HAPPY_FLOW.length * 60_000);
+
+/** Tests for US-CT-41: the Control Tower ends with the same status as the partners. */
+describe('consistency with the partners', () => {
+  it('AC1: after the whole happy flow the order has the status and the time of the partner that reported last', async () => {
+    for (const index of HAPPY_FLOW.keys()) await sendStep(index);
+
+    const order = await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } });
+    // DHL reported last: the parcel is delivered
+    expect(order?.currentStatus).toBe('DELIVERED');
+    expect(order?.lastUpdatedAt).toEqual(DELIVERED_AT);
+  });
+
+  it.each([
+    ['in reverse', [5, 4, 3, 2, 1, 0]],
+    // print.requested first, delivered halfway and print.started last
+    ['mixed up', [1, 0, 5, 3, 4, 2]],
+  ])('AC2: happy flow events that arrive %s still end with the status and the time of the last step', async (_name, order) => {
+    for (const index of order) await sendStep(index);
+
+    const saved = await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } });
+    expect(saved?.currentStatus).toBe('DELIVERED');
+    expect(saved?.lastUpdatedAt).toEqual(DELIVERED_AT);
+    // No event is lost: order.received and all six happy flow events are in the event log
+    expect(await prisma.orderEvent.count({ where: { orderId: ORDER_ID } })).toBe(HAPPY_FLOW.length + 1);
+  });
+
+  it('AC3: after a restart, a message that arrives again and the events that waited in the queue end with the right status', async () => {
+    const reserved = { ...envelope('stock.reserved', { order_id: ORDER_ID }, 'WAREHOUSE'), occurred_at: new Date(Date.parse(OCCURRED_AT) + 60_000).toISOString() };
+    await handleEvent(reserved);
+
+    // The Control Tower went down before its ack, so RabbitMQ delivers stock.reserved again after the restart,
+    // followed by everything the partners published while it was down, waiting in the durable queue
+    // The skip is logged as info (US-CT-39 AC5); silenced here, so the test output stays clean
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+    await expect(handleEvent(reserved)).resolves.toBeUndefined();
+    // Before the restore, which also forgets the calls
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('Skipped duplicate event'));
+    info.mockRestore();
+    for (const index of HAPPY_FLOW.keys()) if (index > 0) await sendStep(index);
+
+    const order = await prisma.trackedOrder.findUnique({ where: { orderId: ORDER_ID } });
+    expect(order?.currentStatus).toBe('DELIVERED');
+    expect(order?.lastUpdatedAt).toEqual(DELIVERED_AT);
+    // Every event once: the message that arrived twice is not saved twice
+    expect(await prisma.orderEvent.count({ where: { orderId: ORDER_ID } })).toBe(HAPPY_FLOW.length + 1);
   });
 });

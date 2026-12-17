@@ -604,6 +604,7 @@ Sent together with a `transport.requested` (leg `SUPPLIER_TO_WAREHOUSE`), once p
 | `quantity_dispatched` | int | yes | Sent in this shipment, not the total so far |
 | `is_partial` | boolean | yes | True when part of the order is still open after this shipment |
 | `dispatched_at` | timestamp | yes | When this shipment was sent |
+| `problem_dimension` | ProblemDimension | no | `QUANTITY` when `is_partial` is true: less was sent than was still open. Left out for a full dispatch |
 
 #### `restock.delayed` (event)
 

@@ -174,6 +174,21 @@ describe('dispatchRestockOrder', () => {
       expect(event!.data).toMatchObject({ quantity_ordered: 50, quantity_dispatched: 20, is_partial: true });
     });
 
+    it('publishes a partial delivery with category QUANTITY (US-HK-08 AC3)', async () => {
+      await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20);
+
+      const [event] = await dispatchedEvents();
+      expect(event!.data.problem_dimension).toBe('QUANTITY');
+    });
+
+    it('publishes a full dispatch without a category, because nothing went wrong (US-HK-08 AC3)', async () => {
+      await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 50);
+
+      // The raw payload, so the test sees that the field is left out, not only empty
+      const row = await prisma.outboxEvent.findFirstOrThrow({ where: { eventType: 'restock.dispatched' } });
+      expect(JSON.parse(row.payload).data).not.toHaveProperty('problem_dimension');
+    });
+
     it('dispatches the rest later: the order becomes DISPATCHED and the messages describe only the rest', async () => {
       await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20);
       // Two dispatches in the same millisecond would have the same createdAt

@@ -3,8 +3,11 @@
  *
  * @module services/OrderService
  */
+import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { ConflictError, NotFoundError } from '../lib/errors.js';
+import { categoryOf } from '../handleEvent.js';
+import { notifyOrdersChanged } from '../lib/live.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { OrderFilters, OrderReturn, Page, Pagination, TrackedOrder } from '../types/index.js';
 
@@ -77,6 +80,7 @@ const toTrackedOrder = (order: TrackedOrderRow, restockDates: RestockDates): Tra
     responsible_partner: exception.responsiblePartner?.name ?? null,
   })),
   latest_return: toOrderReturn(order.returns[0]),
+  notes: order.notes,
 });
 
 /**
@@ -140,9 +144,25 @@ export class OrderService {
   }
 
   /**
+   * Saves the employee's note on an order, replacing the previous one (US-CT-21 AC8).
+   * Also on a delivered order: a note about a complaint matters most then. Only for the Control Tower: no message to the partners.
+   *
+   * @param orderId - The id of the order.
+   * @param notes - The new note; null clears it.
+   * @throws {NotFoundError} When the Control Tower doesn't know the order.
+   */
+  async saveNotes(orderId: string, notes: string | null): Promise<TrackedOrder> {
+    if (!(await prisma.trackedOrder.findUnique({ where: { orderId } }))) throw new NotFoundError(`Order ${orderId} not found.`);
+    const order = await prisma.trackedOrder.update({ where: { orderId }, data: { notes }, include });
+    return toTrackedOrder(order, await findRestockDates());
+  }
+
+  /**
    * Changes the priority of an order and tells the Warehouse and PRINTZ with `order.priority_changed` (US-CT-16).
    * The change and the message are saved in one transaction (outbox pattern, products/api-message-design.md):
    * the background job sends the message, also when RabbitMQ is down right now.
+   * The message also goes in the event history of the order, with its time, reported by the Control Tower (US-CT-16 AC4),
+   * and every open page is told, so it updates without a reload (US-CT-16 AC5).
    *
    * Nothing is saved or sent when the priority stays the same, so the partners only hear about real changes.
    *
@@ -156,12 +176,28 @@ export class OrderService {
     if (!current) throw new NotFoundError(`Order ${orderId} not found.`);
     if (current.currentStatus === 'DELIVERED') throw new ConflictError(`Order ${current.orderNumber} is already delivered.`);
     if (current.isPriority === isPriority) return this.getOrder(orderId);
+    // One id and one time for the message and its event in the history, so they are the same event, as for a partner action
+    const eventId = randomUUID();
+    const changedAt = new Date();
+    const eventType = 'order.priority_changed';
+    const payload = { order_id: orderId, is_priority: isPriority };
     const [order] = await prisma.$transaction([
       prisma.trackedOrder.update({ where: { orderId }, data: { isPriority }, include }),
-      prisma.outboxEvent.create({
-        data: { eventType: 'order.priority_changed', correlationId: orderId, payload: { order_id: orderId, is_priority: isPriority } },
+      prisma.outboxEvent.create({ data: { eventId, eventType, correlationId: orderId, payload, createdAt: changedAt } }),
+      prisma.orderEvent.create({
+        data: {
+          eventId,
+          eventType,
+          category: categoryOf(eventType),
+          payload,
+          occurredAt: changedAt,
+          partner: { connect: { name: 'CONTROL_TOWER' } },
+          order: { connect: { orderId } },
+        },
       }),
     ]);
+    // Every open page hears that something changed, so another browser shows the new priority without a reload (US-CT-16 AC5)
+    notifyOrdersChanged();
     return toTrackedOrder(order, await findRestockDates());
   }
 }

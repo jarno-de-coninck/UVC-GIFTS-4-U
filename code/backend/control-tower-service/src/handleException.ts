@@ -44,7 +44,7 @@ function revisedDeliveryDate(event: EventEnvelope, revisedDate?: string): Date |
  * The order status does not change (products/api-message-design.md).
  * A delay also saves its revised delivery date to the customer, see {@link revisedDeliveryDate},
  * and an out-of-stock issue the SKU that is short (US-CT-19 AC2).
- * An issue on a B2B order is also emailed, see {@link queueB2bAlert} (US-CT-26).
+ * An issue on a B2B order is also emailed, with the returns of the order, see {@link queueB2bAlert} (US-CT-26).
  * The partner that reports the problem is the one that has to solve it (US-CT-10). Any other sender, such as the
  * webshop, is not a partner in the supply chain: then the exception gets no partner and a warning is logged.
  * An event about an order the Control Tower doesn't know only logs a warning, see {@link findKnownOrder}.
@@ -76,6 +76,6 @@ export async function handleException(event: EventEnvelope): Promise<void> {
   if (order.customerType === 'B2B') {
     // With the partner, as every issue mentions who has to solve it (FR005)
     const partner = isResponsiblePartner ? event.producer : 'unknown partner';
-    queueB2bAlert(`${exception.exception_type} (${partner}): ${exception.reason}`, order.orderNumber, order.promisedDeliveryDate);
+    queueB2bAlert(`${exception.exception_type} (${partner}): ${exception.reason}`, order);
   }
 }
