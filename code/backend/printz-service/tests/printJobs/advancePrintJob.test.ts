@@ -1,5 +1,5 @@
 /**
- * Tests for {@link advancePrintJob} (US-PZ-02 AC1, US-PZ-13 AC1).
+ * Tests for {@link advancePrintJob} (US-PZ-02 AC1 + AC2, US-PZ-13 AC1).
  *
  * Uses a real, migrated SQLite test database, so the tests prove what is
  * written to the print job and the outbox, and what a failing transaction
@@ -102,6 +102,66 @@ describe('advancePrintJob on a queued job (US-PZ-02 AC1)', () => {
     await advancePrintJob(prisma, PRINT_JOB_ID);
 
     expect((await prisma.outboxEvent.findFirstOrThrow()).eventId).not.toBe(first.eventId);
+  });
+});
+
+describe('advancePrintJob on a printing job (US-PZ-02 AC2)', () => {
+  it('sets the status to PRINTED and fills completed_at', async () => {
+    await addPrintJob('PRINTING');
+    const before = Date.now();
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    const job = await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } });
+    expect(job.status).toBe('PRINTED');
+    expect(job.completedAt?.getTime()).toBeGreaterThanOrEqual(before);
+  });
+
+  it('writes exactly one print.completed to the outbox that matches the event contract', async () => {
+    await addPrintJob('PRINTING');
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    const rows = await prisma.outboxEvent.findMany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ eventType: 'print.completed', correlationId: ORDER_ID, publishedAt: null });
+    const event = JSON.parse(rows[0]!.payload);
+    expect(PrintzEvent.safeParse(event).success).toBe(true);
+    expect(event.data).toMatchObject({ print_job_id: PRINT_JOB_ID, order_id: ORDER_ID, is_reprint: false });
+  });
+
+  it('counts every printed product of the job: 2 mugs and 1 T-shirt are 3', async () => {
+    await addPrintJob('PRINTING');
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    const event = JSON.parse((await prisma.outboxEvent.findFirstOrThrow()).payload);
+    expect(event.data.quantity_printed).toBe(3);
+  });
+
+  it('uses the same moment for completed_at and the event', async () => {
+    await addPrintJob('PRINTING');
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    const job = await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } });
+    const event = JSON.parse((await prisma.outboxEvent.findFirstOrThrow()).payload);
+    expect(event.occurred_at).toBe(job.completedAt?.toISOString());
+  });
+
+  it('leaves the job PRINTING without completed_at when writing print.completed to the outbox fails (US-PZ-13 AC1)', async () => {
+    await addPrintJob('PRINTING');
+    const restore = await failOutboxWrites(prisma, 'print.completed');
+
+    try {
+      await expect(advancePrintJob(prisma, PRINT_JOB_ID)).rejects.toThrow('outboxEvent.create()');
+    } finally {
+      await restore();
+    }
+
+    const job = await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } });
+    expect(job).toMatchObject({ status: 'PRINTING', completedAt: null });
+    expect(await prisma.outboxEvent.count()).toBe(0);
   });
 });
 
