@@ -3,6 +3,7 @@ import { ConflictError } from './errors';
 import type { ActionRequest, OrderEvent, Page, RestockOverview, StockItem, StockTrend, TrackedOrder } from './types';
 // Its own line, so it doesn't touch the import above that other branches also change
 import type { Kpi } from './types';
+import type { Period } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
 
@@ -137,20 +138,21 @@ export async function saveNotes(orderId: string, notes: string): Promise<Tracked
 }
 
 /**
- * The numbers per week of the last 12 weeks, oldest first, for the Insights page.
+ * The numbers per week of a period, oldest first, for the Insights page.
  *
+ * @param period - The weeks to show (US-CT-34 AC3).
  * @param sku - Also the stock level of this SKU per week (US-CT-34 AC2); '' for only the orders.
  */
-export async function fetchTrends(sku = ''): Promise<StockTrend[]> {
-  const query = sku ? `?${new URLSearchParams({ sku })}` : '';
-  const res = await fetch(`${API_URL}/trends${query}`);
+export async function fetchTrends(period: Period, sku = ''): Promise<StockTrend[]> {
+  const query = new URLSearchParams({ ...period, ...(sku && { sku }) });
+  const res = await fetch(`${API_URL}/trends?${query}`);
   if (!res.ok) throw new Error(`Could not load the trends (${res.status})`);
   return (await res.json()).data;
 }
 
-/** The KPIs of the last 12 weeks, for the KPI overview of the Insights page (US-CT-35). */
-export async function fetchKpis(): Promise<Kpi[]> {
-  const res = await fetch(`${API_URL}/kpis`);
+/** The KPIs of a period, for the KPI overview of the Insights page (US-CT-35, US-CT-34 AC3). */
+export async function fetchKpis(period: Period): Promise<Kpi[]> {
+  const res = await fetch(`${API_URL}/kpis?${new URLSearchParams(period)}`);
   if (!res.ok) throw new Error(`Could not load the KPIs (${res.status})`);
   return (await res.json()).data;
 }
