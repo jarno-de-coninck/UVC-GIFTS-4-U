@@ -64,7 +64,7 @@ src/
 │   ├── printJobStatus.ts   # The order of the statuses: nextStatus()
 │   ├── printJobResource.ts # Turns a print job row into the PrintJob of the API specification
 │   ├── skuDimensions.ts    # Weight and volume per SKU, for the parcel of a job that is ready to ship
-│   └── transportRequest.ts # The transport.requested to DHL for a job that is ready to ship, and PRINTZ's address
+│   └── transportRequest.ts # The transport.requested to DHL, which jobs are shipped together, and PRINTZ's address
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
 │   ├── rabbitmq.ts             # The shared connection and sender; on connect declares the topology, opens the sender and starts consuming
@@ -322,7 +322,7 @@ WAITING_FOR_BLANKS ──(blanks arrive)──▶ QUEUED ──advance──▶ 
 | --- | --- | --- |
 | `QUEUED` → `PRINTING` | `print.started` with `expected_ready_date` | |
 | `PRINTING` → `PRINTED` | `print.completed` with `quantity_printed`: the quantities of all items together | sets `completed_at` |
-| `PRINTED` → `READY_TO_SHIP` | `print.ready_to_ship` with `ready_at` and `parcel`: the weight and volume of all items together, from `src/printJobs/skuDimensions.ts` | `transport.requested` to DHL, see [Transport to the customer](#transport-to-the-customer) |
+| `PRINTED` → `READY_TO_SHIP` | `print.ready_to_ship` with `ready_at` and `parcel`: the weight and volume of all items together, from `src/printJobs/skuDimensions.ts` | For the last job of the order: `transport.requested` to DHL, see [Transport to the customer](#transport-to-the-customer) |
 
 The errors of `advance`, all `{ "error": { "code", "message" } }`. Nothing is saved and no event is written:
 
@@ -337,7 +337,15 @@ The last one is why the update only saves when the job still has the status it w
 
 ### Transport to the customer
 
-When a job becomes `READY_TO_SHIP`, PRINTZ asks DHL to bring the parcel to the customer (US-PZ-03). The `transport.requested` is written to the outbox in the same transaction as `print.ready_to_ship`, as the API Message Design sends them together (Happy flow step 4). Its `data`, built in `src/printJobs/transportRequest.ts`:
+When the last print job of an order becomes `READY_TO_SHIP`, PRINTZ asks DHL to bring the order to the customer (US-PZ-03). The `transport.requested` is written to the outbox in the same transaction as that job's `print.ready_to_ship`, as the API Message Design sends them together (Happy flow step 4).
+
+Which jobs are shipped together (AC2, `parcelToShip()` in `src/printJobs/transportRequest.ts`):
+
+- The jobs of an order go in one parcel, once all of them are `READY_TO_SHIP`. Until then each job still sends its own `print.ready_to_ship`, but no transport is requested.
+- A reprint is shipped on its own, with only its own parcel: it is made after the order was shipped, so it neither waits for nor counts the original jobs.
+- The check runs inside the transaction that saves the new status, so two jobs of one order that become ready at the same moment give exactly one transport request.
+
+Its `data`:
 
 | Field | Value |
 | --- | --- |
@@ -345,7 +353,7 @@ When a job becomes `READY_TO_SHIP`, PRINTZ asks DHL to bring the parcel to the c
 | `leg` / `reference_type` / `reference_id` | `PRINTZ_TO_CUSTOMER` / `ORDER` / the `order_id` of the job |
 | `origin` | PRINTZ: Drukkerijweg 8, 4332 AA Middelburg, NL (the same address the warehouse sends the blanks to) |
 | `destination` | The job's `ship_to`, the customer's address from `print.requested` |
-| `parcel` | The same parcel as in `print.ready_to_ship` |
+| `parcel` | The weight and volume of all jobs that are shipped together |
 | `is_priority` | The job's `is_priority`: `true` for a B2B priority order (AC3) |
 | `requested_pickup_date` | The moment the job was packed: DHL may pick it up right away |
 
