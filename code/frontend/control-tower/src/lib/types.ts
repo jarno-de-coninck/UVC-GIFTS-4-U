@@ -15,6 +15,8 @@ export type OrderException = {
   expected_restock_date: string | null;
   /** ISO 8601 timestamp of when the partner reported it */
   created_at: string;
+  /** The partner that reported it and has to solve it (US-CT-10); null when the sender is not a supply chain partner */
+  responsible_partner: Partner | null;
 };
 
 /** The newest return of an order, as part of a TrackedOrder. */
@@ -59,6 +61,8 @@ export type TrackedOrder = {
   open_exceptions: OrderException[];
   /** The newest return of the order; null for an order without a return */
   latest_return: OrderReturn | null;
+  /** The employee's own note on the order (US-CT-21 AC8); null until one is saved */
+  notes: string | null;
 };
 
 /** The OrderEvent resource of the Control Tower API: one event in the timeline of an order. */
@@ -70,6 +74,8 @@ export type OrderEvent = {
   occurred_at: string;
   /** The partner that reported it */
   producer: Partner;
+  /** The data of the event, for example `{ is_priority: true }` for a priority change */
+  payload: Record<string, unknown>;
 };
 
 /** One page of a list endpoint of the Control Tower API, in the list format of the API spec. */
@@ -111,6 +117,14 @@ export type RedeliveryRequest = {
 
 /** The body of `POST /actions`: `action_type` decides which other fields it has. */
 export type ActionRequest = ReprintRequest | ExtraRestockRequest | RedeliveryRequest;
+
+/** The days the insights are about (US-CT-34 AC3), both as YYYY-MM-DD and both included. */
+export type Period = {
+  /** The first day, for example "2026-09-07" */
+  from: string;
+  /** The last day, for example "2026-11-29" */
+  to: string;
+};
 
 /** The StockTrend resource of the Control Tower API: the numbers of one week. */
 export type StockTrend = {

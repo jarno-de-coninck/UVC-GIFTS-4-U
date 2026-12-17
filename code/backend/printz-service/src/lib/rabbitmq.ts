@@ -9,10 +9,10 @@
  */
 import type { ChannelModel } from 'amqplib';
 import { RabbitMQConnection } from './RabbitMQConnection.js';
-import { PRINT_REQUESTS_QUEUE, declareTopology } from '../messaging/topology.js';
+import { PRINT_REQUESTS_QUEUE, SHIPMENTS_QUEUE, declareTopology } from '../messaging/topology.js';
 import { consume } from '../messaging/consume.js';
 import { ChannelSender } from '../messaging/ChannelSender.js';
-import { printRequestConsumer } from '../consumers/index.js';
+import { printRequestConsumer, shipmentConsumer } from '../consumers/index.js';
 
 /** Shared sender for PRINTZ's events; it has an open channel while PRINTZ is connected. */
 export const channelSender = new ChannelSender();
@@ -26,6 +26,7 @@ async function setUpBroker(connection: ChannelModel): Promise<void> {
   await declareTopology(connection);
   await channelSender.open(connection);
   await consume(connection, PRINT_REQUESTS_QUEUE, (message) => printRequestConsumer.handle(message));
+  await consume(connection, SHIPMENTS_QUEUE, (message) => shipmentConsumer.handle(message));
 }
 
 /** Shared connection to the broker in `RABBITMQ_URL`. */
