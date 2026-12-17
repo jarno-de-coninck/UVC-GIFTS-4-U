@@ -18,6 +18,9 @@ const mug: Product = {
   name: 'Photo mug',
   description: 'A ceramic mug.',
   unit_price: 14.95,
+  stock_level: 180,
+  in_stock: true,
+  expected_delivery_days: 2,
 };
 /** Fake product service, standing in for the real one in `services/index.ts`. */
 const productService = {
@@ -92,6 +95,14 @@ describe('GET /products/:sku', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual(mug);
     expect(productService.getProduct).toHaveBeenCalledWith('MUG-001');
+  });
+
+  it('returns the stock fields of the product', async () => {
+    productService.getProduct.mockResolvedValue({ ...mug, stock_level: 0, in_stock: false, expected_delivery_days: 7 });
+
+    const res = await request(app).get('/products/MUG-001');
+
+    expect(res.body).toMatchObject({ stock_level: 0, in_stock: false, expected_delivery_days: 7 });
   });
 
   it('responds 404 NOT_FOUND for a SKU that is not in the catalogue', async () => {

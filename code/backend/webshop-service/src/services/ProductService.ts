@@ -8,21 +8,25 @@ import { NotFoundError } from '../lib/errors.js';
 import type { PaginationParams } from '../lib/pagination.js';
 import type { Product, ProductList } from '../types/index.js';
 
-/** The columns of a product row that the API needs. `unitPrice` is a Prisma Decimal. */
 interface ProductRow {
   sku: string;
   name: string;
   description: string;
   unitPrice: { toNumber(): number };
+  cachedStockLevel: number;          // new
 }
 
-/** Translates a database row into the Product resource of the API (snake_case). */
 function toProduct(row: ProductRow): Product {
+  const inStock = row.cachedStockLevel > 0;
+
   return {
     sku: row.sku,
     name: row.name,
     description: row.description,
     unit_price: row.unitPrice.toNumber(),
+    stock_level: row.cachedStockLevel,
+    in_stock: inStock,
+    expected_delivery_days: inStock ? 1 : 5,
   };
 }
 
