@@ -51,7 +51,7 @@ On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server s
 
 ```text
 src/
-├── app.ts                  # Express app with /health and the print job routes, kept separate so tests can import it
+├── app.ts                  # Express app with /health, the print job routes and the scenario routes, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, connects to RabbitMQ and starts the outbox relay
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
 ├── consumers/
@@ -59,10 +59,13 @@ src/
 │   ├── ShipmentConsumer.ts     # Queues the print jobs of an order once DHL delivered its blanks (shipment.delivered)
 │   └── index.ts                # The consumer instances, wired to the PRINTZ database
 ├── routes/
-│   └── printJobs.ts        # The /print-jobs endpoints; they only write to the database
+│   ├── printJobs.ts        # The /print-jobs endpoints; they only write to the database
+│   └── scenarios.ts        # The scenario endpoints; they only write to the database
 ├── printJobs/
 │   ├── advancePrintJob.ts  # Moves a print job to its next status and writes the event to the outbox in one transaction
 │   └── printJobResource.ts # Turns a print job row into the PrintJob of the API specification
+├── scenarios/
+│   └── machineBreakdown.ts # Delays every job on the machine and writes a print.delayed per job to the outbox
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
 │   ├── rabbitmq.ts             # The shared connection and sender; on connect declares the topology, opens the sender and starts consuming
@@ -89,9 +92,12 @@ tests/
 │   ├── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file, and can make outbox writes fail
 │   └── fakeChannel.ts      # A fake RabbitMQ channel, so tests can deliver messages without RabbitMQ
 ├── routes/
-│   └── printJobs.test.ts   # Supertest tests for the /print-jobs endpoints on a real test database
+│   ├── printJobs.test.ts   # Supertest tests for the /print-jobs endpoints on a real test database
+│   └── scenarios.test.ts   # Supertest tests for the scenario endpoints on a real test database
 ├── printJobs/
 │   └── advancePrintJob.test.ts # Status change, print.started in the outbox and the rollback when the outbox write fails
+├── scenarios/
+│   └── machineBreakdown.test.ts # Which jobs are delayed, the print.delayed events and the rollback
 ├── lib/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 │   ├── prisma.test.ts      # Tests that the migrations create the tables from the PRINTZ ERD
@@ -298,6 +304,7 @@ The seed only creates days that don't have a capacity yet. A capacity that was a
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "printz-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while PRINTZ is (re)connecting to RabbitMQ |
 | `POST` | `/print-jobs/:printJobId/advance` | Moves a `QUEUED` job to `PRINTING`, writes a `print.started` to the outbox in the same transaction and returns the job. `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that cannot be advanced (yet). The next steps, `PRINTED` and `READY_TO_SHIP`, follow |
+| `POST` | `/scenarios/machine-breakdown` | Simulates a machine breakdown, see [Machine breakdown](#machine-breakdown). Body `{ "reason": string, "delay_hours": int >= 1 }`. `202` with `{ "affected_order_ids": [...] }`, `400` `VALIDATION_FAILED` for an invalid body |
 
 The endpoints follow the PRINTZ section of [products/api-specification.md](../../../products/api-specification.md#printz). A print job is returned as a `PrintJob`: the `print_job` columns in `snake_case`, the `ship_to_*` columns as one `ship_to` address and `items` with each order line's `personalisation_*` columns as one `personalisation` object, the same shapes as in `print.requested`. Dates are ISO 8601 in UTC; `scheduled_date` and `completed_at` are `null` until they are set:
 
@@ -327,6 +334,24 @@ The endpoints follow the PRINTZ section of [products/api-specification.md](../..
 ```
 
 The API only writes to the PRINTZ database, so it keeps working while RabbitMQ is down; the outbox relay publishes the event once RabbitMQ is back.
+
+### Machine breakdown
+
+`POST /scenarios/machine-breakdown` simulates that the printer breaks down (US-PZ-09). Every job the machine still has to print, `QUEUED` or `PRINTING`, is ready `delay_hours` later. A job that waits for its blanks is not on the machine yet, and a printed job is already done, so they keep their date. For every affected job, in one transaction (`src/scenarios/machineBreakdown.ts`):
+
+- a `print_exception` with the reason, `MACHINE_BREAKDOWN`, dimension `TIME` and the new ready date (AC1);
+- that date as the job's `expected_ready_date`;
+- a `print.delayed` in the outbox, with that date as `revised_date`, so the Control Tower knows the order is late (AC2).
+
+When one write fails, nothing is saved and no event is sent. The response lists every affected order once:
+
+```bash
+curl -X POST localhost:4004/scenarios/machine-breakdown -H 'Content-Type: application/json' \
+  -d '{ "reason": "Print head of printer 2 broke down", "delay_hours": 24 }'
+# 202 { "affected_order_ids": ["8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e"] }
+```
+
+The button on the queue page follows with the frontend (#171); confirming the repair is AC3.
 
 ---
 
