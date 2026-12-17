@@ -10,8 +10,8 @@ import type { StockLevelConsumer } from '../../src/consumers/StockLevelConsumer.
  * These follow the rule in `toProduct` (see the Product resource in products/api-specification.md),
  * so change both together.
  */
-const DELIVERY_DAYS_IN_STOCK = 1;
-const DELIVERY_DAYS_OUT_OF_STOCK = 5;
+const DELIVERY_DAYS_IN_STOCK = 6;
+const DELIVERY_DAYS_OUT_OF_STOCK = 14;
 
 describe('ProductService', () => {
   let prisma: PrismaClient;

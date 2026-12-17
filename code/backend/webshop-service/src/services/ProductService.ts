@@ -26,7 +26,7 @@ function toProduct(row: ProductRow): Product {
     unit_price: row.unitPrice.toNumber(),
     stock_level: row.cachedStockLevel,
     in_stock: inStock,
-    expected_delivery_days: inStock ? 1 : 5,
+    expected_delivery_days: inStock ? 6 : 14,
   };
 }
 
