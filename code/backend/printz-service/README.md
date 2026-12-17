@@ -63,6 +63,7 @@ src/
 │   └── scenarios.ts        # The scenario endpoints; they only write to the database
 ├── printJobs/
 │   ├── advancePrintJob.ts  # Moves a print job to its next status and writes the event to the outbox in one transaction
+│   ├── printQueue.ts       # The print queue order (B2B first, then by arrival) and finding one print job
 │   └── printJobResource.ts # Turns a print job row into the PrintJob of the API specification
 ├── scenarios/
 │   ├── machineBreakdown.ts # Delays every job on the machine and writes a print.delayed per job to the outbox
@@ -70,7 +71,8 @@ src/
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
 │   ├── rabbitmq.ts             # The shared connection and sender; on connect declares the topology, opens the sender and starts consuming
-│   └── prisma.ts               # The shared Prisma client for the PRINTZ database
+│   ├── prisma.ts               # The shared Prisma client for the PRINTZ database
+│   └── pagination.ts           # Reads page and page_size of a list request; the Page format of every list
 └── messaging/
     ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
     ├── consume.ts          # Reads a queue, acks each message only after it is handled and requeues a failed one once after 2 seconds
@@ -96,7 +98,8 @@ tests/
 │   ├── printJobs.test.ts   # Supertest tests for the /print-jobs endpoints on a real test database
 │   └── scenarios.test.ts   # Supertest tests for the scenario endpoints on a real test database
 ├── printJobs/
-│   └── advancePrintJob.test.ts # Status changes, print.started and print.completed in the outbox, and the rollback when the outbox write fails
+│   ├── advancePrintJob.test.ts # Status changes, print.started and print.completed in the outbox, and the rollback when the outbox write fails
+│   └── printQueue.test.ts  # The queue order: B2B before B2C, each by arrival, the next job to print, and pages
 ├── scenarios/
 │   ├── machineBreakdown.test.ts # Which jobs are delayed, the print.delayed events and the rollback
 │   └── printFailed.test.ts # Which jobs can fail, the print.failed event, two requests at once and the rollback
@@ -308,6 +311,8 @@ The seed only creates days that don't have a capacity yet. A capacity that was a
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "printz-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while PRINTZ is (re)connecting to RabbitMQ |
+| `GET` | `/print-jobs` | One page of the print queue: the print jobs as `PrintJob`s, B2B (`is_priority`) first, then in order of arrival. The first `QUEUED` job is the next one to print (US-PZ-04). `?page=1&page_size=25` (the defaults) returns `{ "data": [...], "page": 1, "page_size": 25, "total": 140 }`, `400` `VALIDATION_FAILED` when `page` or `page_size` is not a positive whole number |
+| `GET` | `/print-jobs/:printJobId` | One print job as a `PrintJob`. `404` `NOT_FOUND` for an unknown id |
 | `POST` | `/print-jobs/:printJobId/advance` | Moves the job to its next status, writes the event of that step to the outbox in the same transaction and returns the job: `QUEUED` → `PRINTING` with `print.started`, `PRINTING` → `PRINTED` with `print.completed` (`quantity_printed` is the quantities of all its items together, and `completed_at` is set). `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that cannot be advanced (yet). The step to `READY_TO_SHIP` follows |
 | `POST` | `/scenarios/machine-breakdown` | Simulates a machine breakdown, see [Machine breakdown](#machine-breakdown). Body `{ "reason": string, "delay_hours": int >= 1 }`. `202` with `{ "affected_order_ids": [...] }`, `400` `VALIDATION_FAILED` for an invalid body |
 | `POST` | `/print-jobs/{print_job_id}/scenarios/print-failed` | Simulates a failed print, see [Failed print](#failed-print). Body `{ "reason": string }`. `202` with `{ "affected_order_ids": [order_id] }`, `404` `NOT_FOUND` for an unknown job, `409` `CONFLICT` when the job is not printing, `400` `VALIDATION_FAILED` for an invalid body |
