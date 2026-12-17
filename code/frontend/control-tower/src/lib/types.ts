@@ -15,6 +15,8 @@ export type OrderException = {
   expected_restock_date: string | null;
   /** ISO 8601 timestamp of when the partner reported it */
   created_at: string;
+  /** The partner that reported it and has to solve it (US-CT-10); null when the sender is not a supply chain partner */
+  responsible_partner: Partner | null;
 };
 
 /** The newest return of an order, as part of a TrackedOrder. */

@@ -22,6 +22,8 @@ export interface OrderException {
   expected_restock_date: string | null;
   /** ISO 8601 timestamp of when the partner reported it: occurred_at of its event (US-CT-09 AC3) */
   created_at: string;
+  /** The partner that reported it and has to solve it, for example `DHL` (US-CT-10); null when the sender is not a supply chain partner */
+  responsible_partner: string | null;
 }
 
 /** One item of a TrackedOrder, from TRACKED_ORDER_ITEM. */

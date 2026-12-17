@@ -85,7 +85,7 @@ describe('OrdersTable', () => {
   it('US-CT-09 AC1: shows the exception of an order as a label, next to its status', () => {
     render(OrdersTable, { props: { orders: [order({ current_status: 'IN_TRANSIT', open_exceptions: [orderException()] })] } });
 
-    expect(screen.getByText('Lost package')).toBeInTheDocument();
+    expect(screen.getByText('Lost package · DHL')).toBeInTheDocument();
     expect(screen.getByText('In transit')).toBeInTheDocument();
   });
 
@@ -141,8 +141,9 @@ describe('OrdersTable', () => {
   it('US-CT-18 AC4: shows no reason for an exception without a revised date', () => {
     render(OrdersTable, { props: { orders: [order({ open_exceptions: [orderException()] })] } });
 
-    // Only the badge: a lost package has no revised date
-    expect(screen.getAllByText('Lost package')).toHaveLength(1);
+    // Only the badge: a lost package has no revised date, so no reason line with its label alone
+    expect(screen.getByText('Lost package · DHL')).toBeInTheDocument();
+    expect(screen.queryByText('Lost package')).not.toBeInTheDocument();
   });
 
   it('US-CT-19 AC1: flags an order that waits for stock as "Not within 5 days"', () => {
@@ -215,7 +216,7 @@ describe('OrdersTable', () => {
   it('US-CT-12 AC1: shows the return next to the issues of the order, not instead of them', () => {
     render(OrdersTable, { props: { orders: [order({ open_exceptions: [orderException()], latest_return: orderReturn() })] } });
 
-    expect(screen.getByText('Lost package')).toBeInTheDocument();
+    expect(screen.getByText('Lost package · DHL')).toBeInTheDocument();
     expect(screen.getByText('Return assessed')).toBeInTheDocument();
   });
 
@@ -227,8 +228,26 @@ describe('OrdersTable', () => {
 
     render(OrdersTable, { props: { orders: [order({ open_exceptions: exceptions })] } });
 
-    expect(screen.getByText('Out of stock')).toBeInTheDocument();
-    expect(screen.getByText('Stuck in customs')).toBeInTheDocument();
+    expect(screen.getByText('Out of stock · DHL')).toBeInTheDocument();
+    expect(screen.getByText('Stuck in customs · DHL')).toBeInTheDocument();
+  });
+
+  it('US-CT-10 AC4: shows the responsible partner next to every issue label, each its own', () => {
+    const exceptions = [
+      orderException({ exception_id: '1', exception_type: 'OUT_OF_STOCK', responsible_partner: 'WAREHOUSE' }),
+      orderException({ exception_id: '2', exception_type: 'LOST_PACKAGE', responsible_partner: 'DHL' })
+    ];
+
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: exceptions })] } });
+
+    expect(screen.getByText('Out of stock · Warehouse')).toBeInTheDocument();
+    expect(screen.getByText('Lost package · DHL')).toBeInTheDocument();
+  });
+
+  it('US-CT-10 AC5: shows "Unknown" next to an issue without a known partner', () => {
+    render(OrdersTable, { props: { orders: [order({ open_exceptions: [orderException({ responsible_partner: null })] })] } });
+
+    expect(screen.getByText('Lost package · Unknown')).toBeInTheDocument();
   });
 
   it('US-CT-09 AC4: shows no issue label for an order without issues', () => {
@@ -241,7 +260,7 @@ describe('OrdersTable', () => {
   it('US-CT-09 AC3: shows only the label of an issue, the time it was reported is on the order detail page', () => {
     render(OrdersTable, { props: { orders: [order({ open_exceptions: [orderException({ created_at: '2026-11-29T09:00:00.000Z' })] })] } });
 
-    expect(screen.getByText('Lost package')).toBeInTheDocument();
+    expect(screen.getByText('Lost package · DHL')).toBeInTheDocument();
     expect(screen.queryByText('29 Nov, 10:00')).not.toBeInTheDocument();
   });
 

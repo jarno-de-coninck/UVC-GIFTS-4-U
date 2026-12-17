@@ -6,13 +6,13 @@
  * @module tests/routes/orders
  */
 import { randomUUID } from 'node:crypto';
-import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
 import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
 import { envelope, exceptionInfo, OCCURRED_AT, ORDER_ID } from '../helpers/events.js';
 import { fakeConnection } from '../helpers/connection.js';
 import { subscribe } from '../../src/lib/live.js';
-import type { OrderReceived } from '../../src/events.js';
+import type { EventEnvelope, OrderReceived } from '../../src/events.js';
 
 createTestDatabase('test-orders-api');
 
@@ -320,6 +320,46 @@ describe('GET /orders', () => {
     ]);
   });
 
+  it('US-CT-10 AC4: returns the responsible partner of every open issue', async () => {
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data[0].open_exceptions).toEqual([expect.objectContaining({ exception_type: 'LOST_PACKAGE', responsible_partner: 'DHL' })]);
+  });
+
+  it('US-CT-10 AC4: returns the partner of each issue, also when another partner has the order now', async () => {
+    const outOfStock = { order_id: ORDER_ID, sku: 'TSH-WHT-M-001', quantity_requested: 2, quantity_available: 0 };
+    const printJob = { print_job_id: '4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09', order_id: ORDER_ID, is_reprint: false };
+    // One after the other, so the issues are listed in this order
+    const at = (event: EventEnvelope, occurredAt: string) => handleEvent({ ...event, occurred_at: occurredAt });
+    await at(envelope('stock.out_of_stock', { ...outOfStock, ...exceptionInfo('OUT_OF_STOCK', 'QUANTITY') }, 'WAREHOUSE'), '2026-11-27T09:00:00Z');
+    // The order moves on to PRINTZ, but the shortage stays the Warehouse's
+    await at(envelope('print.requested', { order_id: ORDER_ID }, 'WAREHOUSE'), '2026-11-28T09:00:00Z');
+    await at(envelope('print.delayed', { ...printJob, ...exceptionInfo('MACHINE_BREAKDOWN', 'TIME') }, 'PRINTZ'), '2026-11-29T09:00:00Z');
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data[0]).toMatchObject({ responsible_partner: 'PRINTZ' });
+    expect(res.body.data[0].open_exceptions.map((issue: { responsible_partner: string }) => issue.responsible_partner)).toEqual([
+      'WAREHOUSE',
+      'PRINTZ',
+    ]);
+  });
+
+  it('US-CT-10 AC5: returns null as the partner of an issue from a sender that is not a supply chain partner', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('WRONG_ADDRESS', 'QUALITY') }, 'WEBSHOP'));
+
+      const res = await request(app).get('/orders');
+
+      expect(res.body.data[0].open_exceptions).toEqual([expect.objectContaining({ exception_type: 'WRONG_ADDRESS', responsible_partner: null })]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('returns the first page of 25 orders when no page is asked for', async () => {
     const res = await request(app).get('/orders');
 
@@ -546,6 +586,14 @@ describe('GET /orders/:orderId', () => {
     expect(res.body.open_exceptions).toEqual([
       expect.objectContaining({ exception_type: 'LOST_PACKAGE', created_at: '2026-11-29T09:00:00.000Z' }),
     ]);
+  });
+
+  it('US-CT-10 AC4: returns the responsible partner of every open issue of one order too', async () => {
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.body.open_exceptions).toEqual([expect.objectContaining({ responsible_partner: 'DHL' })]);
   });
 
   it('US-CT-09 AC3: always lists two issues reported at the same moment in the same order', async () => {

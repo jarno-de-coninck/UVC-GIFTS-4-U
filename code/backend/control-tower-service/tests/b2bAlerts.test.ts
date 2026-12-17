@@ -20,8 +20,8 @@ const { prisma } = await import('../src/lib/prisma.js');
 const { handleEvent } = await import('../src/handleEvent.js');
 const { queueB2bAlert, sendB2bAlert, sendAllB2bAlerts, urgency, COLLECT_MS } = await import('../src/lib/b2bAlerts.js');
 
-/** The problem of a machine breakdown reported with exceptionInfo(): its type and reason. */
-const BREAKDOWN = 'MACHINE_BREAKDOWN: Test: MACHINE_BREAKDOWN';
+/** The problem of a machine breakdown reported by PRINTZ with exceptionInfo(): its type, partner and reason. */
+const BREAKDOWN = 'MACHINE_BREAKDOWN (PRINTZ): Test: MACHINE_BREAKDOWN';
 
 /** A second order with its own item, so a test can have two B2B orders or a B2C one. Promised as the first order, unless given. */
 const OTHER_ID = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
@@ -77,6 +77,27 @@ describe('the B2B issue email', () => {
 
     expect(sendEmail).toHaveBeenCalledWith('planning@gifts4u.local', expect.any(String), expect.any(String));
     delete process.env.B2B_EMAIL_TO;
+  });
+
+  it('US-CT-10: names the partner that has to solve the issue', async () => {
+    await breakdown(ORDER_ID);
+
+    await sendB2bAlert(BREAKDOWN);
+
+    expect(sendEmail.mock.calls[0][2]).toContain('Issue: MACHINE_BREAKDOWN (PRINTZ): Test: MACHINE_BREAKDOWN');
+  });
+
+  it('US-CT-10 AC5: says "unknown partner" for an issue from a sender that is not a supply chain partner', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('WRONG_ADDRESS', 'QUALITY') }, 'WEBSHOP'));
+
+      await sendB2bAlert('WRONG_ADDRESS (unknown partner): Test: WRONG_ADDRESS');
+
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('AC5: sends no email for an issue on a B2C order', async () => {
