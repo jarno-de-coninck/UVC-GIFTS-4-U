@@ -7,8 +7,10 @@
  */
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi, onTestFinished } from 'vitest';
+import { tick } from 'svelte';
 import Page from '../../../src/routes/insights/+page.svelte';
 import { fetchKpis, fetchStock, fetchTrends } from '../../../src/lib/api.js';
+import { defaultPeriod, toDayMonthYear } from '../../../src/lib/period.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
 const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
@@ -22,6 +24,9 @@ vi.mock('../../../src/lib/api.js', () => ({
     return live.close;
   })
 }));
+
+/** Types a start date as DD-MM-YYYY, as the employee does. */
+const chooseFrom = (value: string) => fireEvent.change(screen.getByLabelText('From'), { target: { value } });
 
 /** The orders of the week of 23 November. */
 const week = (orderCount: number) => [{ week_start_date: '2026-11-23', order_count: orderCount }];
@@ -81,7 +86,60 @@ describe('insights page', () => {
   it('US-CT-35 AC1: says which period the KPIs are about', () => {
     render(Page);
 
-    expect(screen.getByText('Last 12 weeks')).toBeInTheDocument();
+    expect(screen.getByLabelText('From')).toHaveValue(toDayMonthYear(defaultPeriod().from));
+    expect(screen.getByLabelText('To')).toHaveValue(toDayMonthYear(defaultPeriod().to));
+  });
+
+  it('US-CT-34 AC3: loads the trends and the KPIs of the period the employee chooses', async () => {
+    render(Page);
+
+    await chooseFrom('02-11-2026');
+
+    const chosen = { from: '2026-11-02', to: defaultPeriod().to };
+    expect(fetchTrends).toHaveBeenLastCalledWith(chosen, '');
+    expect(fetchKpis).toHaveBeenLastCalledWith(chosen);
+  });
+
+  it.each([
+    ['a start date after the end date', '01-01-2099', 'The start date must be on or before the end date.'],
+    ['a period longer than 104 weeks', '01-01-2020', 'Choose a period of at most 104 weeks.'],
+    ['a start date that is not a real date', '31-02-2026', 'Choose a start and an end date as DD-MM-YYYY.']
+  ])('US-CT-34 AC3: says what to change and keeps what it shows for %s', async (_case, from, message) => {
+    render(Page);
+    await tick();
+    vi.mocked(fetchTrends).mockClear();
+
+    await chooseFrom(from);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(fetchTrends).not.toHaveBeenCalled();
+  });
+
+  it('US-CT-34 AC3: sends no period the API would refuse on a live update either', async () => {
+    render(Page);
+    await chooseFrom('01-01-2020');
+    vi.mocked(fetchTrends).mockClear();
+
+    live.sendUpdate();
+
+    expect(fetchTrends).not.toHaveBeenCalled();
+  });
+
+  it('US-CT-34 AC3: loads again and hides the message once the period is fine', async () => {
+    render(Page);
+    await chooseFrom('01-01-2020');
+
+    await chooseFrom('02-11-2026');
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(fetchTrends).toHaveBeenLastCalledWith({ from: '2026-11-02', to: defaultPeriod().to }, '');
+  });
+
+  it('US-CT-34 AC3: loads the trends and the KPIs of the last 12 weeks until another period is chosen', () => {
+    render(Page);
+
+    expect(fetchTrends).toHaveBeenLastCalledWith(defaultPeriod(), '');
+    expect(fetchKpis).toHaveBeenLastCalledWith(defaultPeriod());
   });
 
   it('keeps the KPIs it showed when a reload fails', async () => {
@@ -106,7 +164,7 @@ describe('insights page', () => {
     vi.mocked(fetchStock).mockResolvedValue([
       { sku: 'MUG-WHT-330ML-001', product_name: 'Mug', current_stock: 40, reorder_point: 100, is_stock_risk: true }
     ]);
-    vi.mocked(fetchTrends).mockImplementation(async (sku) => [
+    vi.mocked(fetchTrends).mockImplementation(async (_period, sku) => [
       { week_start_date: '2026-11-23', order_count: 5, ...(sku && { stock_level: 40 }) }
     ]);
     render(Page);
@@ -116,7 +174,7 @@ describe('insights page', () => {
 
     await fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'MUG-WHT-330ML-001' } });
 
-    expect(fetchTrends).toHaveBeenLastCalledWith('MUG-WHT-330ML-001');
+    expect(fetchTrends).toHaveBeenLastCalledWith(defaultPeriod(), 'MUG-WHT-330ML-001');
     expect(await screen.findByText('Stock of MUG-WHT-330ML-001 per week')).toBeInTheDocument();
     expect(screen.getByLabelText('Week of 23 Nov 2026: 40')).toBeInTheDocument();
   });
@@ -130,7 +188,7 @@ describe('insights page', () => {
       { sku: 'MUG-WHT-330ML-001', product_name: 'Mug', current_stock: 40, reorder_point: 100, is_stock_risk: true },
       { sku: 'TSH-WHT-M-001', product_name: 'T-shirt', current_stock: 80, reorder_point: 50, is_stock_risk: false }
     ]);
-    vi.mocked(fetchTrends).mockImplementation(async (sku) => {
+    vi.mocked(fetchTrends).mockImplementation(async (_period, sku) => {
       if (sku === 'TSH-WHT-M-001') throw new Error('Could not load the trends (500)');
       return [{ week_start_date: '2026-11-23', order_count: 5, ...(sku && { stock_level: 40 }) }];
     });

@@ -7,8 +7,8 @@
  * @module tests/messaging/incomingSchemas
  */
 import { describe, it, expect } from '@jest/globals';
-import { PrintRequestedEvent } from '../../src/messaging/incomingSchemas.js';
-import { printRequested } from './fixtures.js';
+import { PrintRequestedEvent, ShipmentDeliveredEvent } from '../../src/messaging/incomingSchemas.js';
+import { printRequested, shipmentDelivered } from './fixtures.js';
 
 const ACTION_ID = 'c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f';
 
@@ -100,5 +100,29 @@ describe('print.requested envelope', () => {
 
   it('rejects a correlation_id that is not the order_id', () => {
     expect(isValid({ ...printRequested(), correlation_id: ACTION_ID })).toBe(false);
+  });
+});
+
+describe('shipment.delivered', () => {
+  const delivered = (data: Record<string, unknown> = {}, envelope: Record<string, unknown> = {}) => {
+    const event = shipmentDelivered();
+    return ShipmentDeliveredEvent.safeParse({ ...event, ...envelope, data: { ...event.data, ...data } }).success;
+  };
+
+  it('accepts the delivery of the blanks of an order', () => {
+    expect(delivered()).toBe(true);
+  });
+
+  it.each(['SUPPLIER_TO_WAREHOUSE', 'PRINTZ_TO_CUSTOMER', 'CUSTOMER_TO_WAREHOUSE'])('accepts a delivery on leg %s, which PRINTZ ignores later', (leg) => {
+    expect(delivered({ leg })).toBe(true);
+  });
+
+  it.each([
+    ['an unknown leg', { leg: 'PRINTZ_TO_MOON' }, {}],
+    ['a reference_id that is not a uuid', { reference_id: 'order-1' }, {}],
+    ['no delivered_at', { delivered_at: undefined }, {}],
+    ['another producer than DHL', {}, { producer: 'WAREHOUSE' }],
+  ])('rejects a delivery with %s', (_name, data, envelope) => {
+    expect(delivered(data, envelope)).toBe(false);
   });
 });

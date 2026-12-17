@@ -10,6 +10,7 @@ import express from 'express';
 import { prisma } from './lib/prisma.js';
 import { rabbitMQConnection } from './lib/rabbitmq.js';
 import { createPrintJobsRouter } from './routes/printJobs.js';
+import { createScenariosRouter } from './routes/scenarios.js';
 
 /** The configured Express app. */
 export const app = express();
@@ -32,3 +33,4 @@ app.get('/health', (_req, res) => {
 });
 
 app.use(createPrintJobsRouter(prisma));
+app.use(createScenariosRouter(prisma));

@@ -32,7 +32,7 @@
   </span>
   <!-- The time and the partner under the label, small and grey like the SKU under a product in the stock card -->
   <div>
-    <div>{eventLabel(event.event_type)}</div>
+    <div>{eventLabel(event)}</div>
     <time class="block text-sm opacity-70" datetime={event.occurred_at}>{formatDateTime(event.occurred_at)}</time>
     <div class="text-sm opacity-70">{PARTNER_NAMES[event.producer]}</div>
   </div>

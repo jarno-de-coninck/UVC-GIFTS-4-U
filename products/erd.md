@@ -30,7 +30,7 @@ Tracks stock per SKU, physical store stock, seasonal thresholds for busy periods
 
 ![PRINTZ ERD](/products/images/erd-printz.png)
 
-Manages the B2B-prioritised print queue, Control Tower reprint requests, daily print capacity (`scheduled_date` is optional until a job is scheduled), and simulated print exceptions. A print job stores the order lines of `print.requested` in `PRINT_JOB_ITEM` (one row per item) and the delivery address, which PRINTZ needs to request DHL transport to the customer.
+Manages the B2B-prioritised print queue, Control Tower reprint requests, daily print capacity (`scheduled_date` is optional until a job is scheduled), and simulated print exceptions. A print job stores the order lines of `print.requested` in `PRINT_JOB_ITEM` (one row per item) and the delivery address, which PRINTZ needs to request DHL transport to the customer. `BLANKS_DELIVERY` stores every delivery of blanks at PRINTZ (`shipment.delivered`, leg `WAREHOUSE_TO_PRINTZ`) with the print job it queued, because the delivery can arrive before its print order.
 
 ## DHL
 

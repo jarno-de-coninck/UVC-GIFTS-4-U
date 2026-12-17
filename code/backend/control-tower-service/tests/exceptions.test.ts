@@ -17,9 +17,9 @@ const { prisma } = await import('../src/lib/prisma.js');
 const { handleEvent } = await import('../src/handleEvent.js');
 const { transitDaysSchema } = await import('../src/handleException.js');
 
-/** The exceptions of the test order, oldest first. */
+/** The exceptions of the test order with their responsible partner, oldest first. */
 const exceptionsOfOrder = () =>
-  prisma.orderException.findMany({ where: { orderId: ORDER_ID }, orderBy: { createdAt: 'asc' } });
+  prisma.orderException.findMany({ where: { orderId: ORDER_ID }, orderBy: { createdAt: 'asc' }, include: { responsiblePartner: true } });
 
 /** A partner reports `exception` on the test order with `eventType`; `data` holds the other fields of that message. */
 const report = (eventType: string, producer: EventEnvelope['producer'], exception: ExceptionEvent, data: Record<string, unknown> = {}) =>
@@ -109,6 +109,43 @@ describe('US-CT-08 register exceptions', () => {
       // Only the order from beforeEach
       expect(await prisma.trackedOrder.count()).toBe(1);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining(unknownOrderId));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+/** Tests for US-CT-10: the partner that reports an issue is responsible for it. */
+describe('US-CT-10 responsible partner', () => {
+  it.each([
+    { ac: 'AC1', eventType: 'stock.out_of_stock', producer: 'WAREHOUSE', exception: exceptionInfo('OUT_OF_STOCK', 'QUANTITY'), data: { sku: 'TSH-WHT-M-001', quantity_requested: 2, quantity_available: 0 } },
+    { ac: 'AC2', eventType: 'print.delayed', producer: 'PRINTZ', exception: exceptionInfo('MACHINE_BREAKDOWN', 'TIME'), data: printJob },
+    { ac: 'AC3', eventType: 'shipment.failed', producer: 'DHL', exception: exceptionInfo('LOST_PACKAGE', 'QUANTITY'), data: shipment },
+  ] as const)('$ac: an issue from $producer has $producer as responsible partner', async ({ eventType, producer, exception, data }) => {
+    await report(eventType, producer, exception, data);
+
+    expect((await exceptionsOfOrder()).map((issue) => issue.responsiblePartner?.name)).toEqual([producer]);
+  });
+
+  it('AC5: an issue from a sender that is not a supply chain partner gets no partner, and logs a warning', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await report('shipment.failed', 'WEBSHOP', exceptionInfo('WRONG_ADDRESS', 'QUALITY'), shipment);
+
+      // Still saved, so the issue is not lost; the overview shows "Unknown" as its partner
+      expect(await exceptionsOfOrder()).toEqual([expect.objectContaining({ exceptionType: 'WRONG_ADDRESS', responsiblePartner: null })]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('from WEBSHOP has no known responsible partner'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('logs no warning for an issue from a supply chain partner', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await report('shipment.failed', 'DHL', exceptionInfo('LOST_PACKAGE', 'QUANTITY'), shipment);
+
+      expect(warn).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();
     }
