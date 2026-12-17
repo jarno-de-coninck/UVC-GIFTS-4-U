@@ -285,4 +285,17 @@ describe('OrdersTable', () => {
     expect(badge).not.toHaveTextContent('star');
     expect(screen.queryByText('Priority order')).not.toBeInTheDocument();
   });
+
+  it('US-CT-45 AC5: lets the order number and the SKUs wrap after a hyphen, so the overview fits 1366px in Firefox too', () => {
+    const outOfStock = orderException({ exception_type: 'OUT_OF_STOCK', sku: 'MUG-WHT-330ML-001' });
+    render(OrdersTable, {
+      props: { orders: [order({ order_number: 'G4U-2026-000123', skus: ['TSH-WHT-M-001'], current_status: 'ORDER_RECEIVED', open_exceptions: [outOfStock] })] }
+    });
+
+    // Without the empty comments Svelte puts between the parts of a block
+    const html = (element: HTMLElement) => element.innerHTML.replaceAll('<!---->', '');
+    expect(html(screen.getByRole('link', { name: 'G4U-2026-000123' }))).toContain('G4U-<wbr>2026-<wbr>000123');
+    expect(html(screen.getByText('TSH-WHT-M-001'))).toContain('TSH-<wbr>WHT-<wbr>M-<wbr>001');
+    expect(html(screen.getByText('Out of stock: MUG-WHT-330ML-001'))).toContain('MUG-<wbr>WHT-<wbr>330ML-<wbr>001');
+  });
 });

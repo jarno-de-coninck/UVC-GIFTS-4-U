@@ -22,4 +22,10 @@ describe('ExceptionBadge', () => {
 
     expect(container.querySelector('.material-icons')).toHaveTextContent('error');
   });
+
+  it('US-CT-45 AC5: lets a long label wrap, so the overview fits a 1366px screen', () => {
+    render(ExceptionBadge, { props: { exception: orderException({ exception_type: 'VEHICLE_SHORTAGE' }) } });
+
+    expect(screen.getByText('Carrier capacity shortage (vehicles)').parentElement).toHaveClass('whitespace-normal');
+  });
 });
