@@ -63,6 +63,7 @@ src/
 │   └── scenarios.ts        # The scenario endpoints; they only write to the database
 ├── printJobs/
 │   ├── advancePrintJob.ts  # Moves a print job to its next status and writes the event to the outbox in one transaction
+│   ├── printAgain.ts       # Puts a FAILED print job back in the queue
 │   ├── printQueue.ts       # The print queue order (B2B first, then by arrival) and finding one print job
 │   └── printJobResource.ts # Turns a print job row into the PrintJob of the API specification
 ├── scenarios/
@@ -99,6 +100,7 @@ tests/
 │   └── scenarios.test.ts   # Supertest tests for the scenario endpoints on a real test database
 ├── printJobs/
 │   ├── advancePrintJob.test.ts # Status changes, print.started and print.completed in the outbox, and the rollback when the outbox write fails
+│   ├── printAgain.test.ts  # A failed job back in the queue, every other status refused, two requests at once
 │   └── printQueue.test.ts  # The queue order: B2B before B2C, each by arrival, the next job to print, and pages
 ├── scenarios/
 │   ├── machineBreakdown.test.ts # Which jobs are delayed, the print.delayed events and the rollback
@@ -314,6 +316,7 @@ The seed only creates days that don't have a capacity yet. A capacity that was a
 | `GET` | `/print-jobs` | One page of the print queue: the print jobs as `PrintJob`s, B2B (`is_priority`) first, then in order of arrival. The first `QUEUED` job is the next one to print (US-PZ-04). `?page=1&page_size=25` (the defaults) returns `{ "data": [...], "page": 1, "page_size": 25, "total": 140 }`, `400` `VALIDATION_FAILED` when `page` or `page_size` is not a positive whole number |
 | `GET` | `/print-jobs/:printJobId` | One print job as a `PrintJob`. `404` `NOT_FOUND` for an unknown id |
 | `POST` | `/print-jobs/:printJobId/advance` | Moves the job to its next status, writes the event of that step to the outbox in the same transaction and returns the job: `QUEUED` → `PRINTING` with `print.started`, `PRINTING` → `PRINTED` with `print.completed` (`quantity_printed` is the quantities of all its items together, and `completed_at` is set). `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that cannot be advanced (yet). The step to `READY_TO_SHIP` follows |
+| `POST` | `/print-jobs/:printJobId/print-again` | Puts a `FAILED` job back in the queue, see [Failed print](#failed-print). `200` with the job as a `PrintJob` in status `QUEUED`, `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that did not fail |
 | `POST` | `/scenarios/machine-breakdown` | Simulates a machine breakdown, see [Machine breakdown](#machine-breakdown). Body `{ "reason": string, "delay_hours": int >= 1 }`. `202` with `{ "affected_order_ids": [...] }`, `400` `VALIDATION_FAILED` for an invalid body |
 | `POST` | `/print-jobs/{print_job_id}/scenarios/print-failed` | Simulates a failed print, see [Failed print](#failed-print). Body `{ "reason": string }`. `202` with `{ "affected_order_ids": [order_id] }`, `404` `NOT_FOUND` for an unknown job, `409` `CONFLICT` when the job is not printing, `400` `VALIDATION_FAILED` for an invalid body |
 
@@ -379,7 +382,14 @@ curl -X POST localhost:4004/print-jobs/3f2a8c1e-9b4d-4e7f-a6c5-2d1b0e9f8a7c/scen
 # 202 { "affected_order_ids": ["8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e"] }
 ```
 
-The button on the queue page follows with the frontend (#171); "Print again" (back to `QUEUED`) is AC3.
+`POST /print-jobs/{print_job_id}/print-again` puts the failed job back in the queue as a new attempt (AC3, `src/printJobs/printAgain.ts`). The job becomes `QUEUED` again, so the next advance prints it again with a new `print.started`. It keeps its `created_at` and so its place in the queue, because the customer has waited since then. Its `print_exception` stays as the history of the failed attempt. No event is written: the message design has none for this step. Only a `FAILED` job can be printed again; any other status gives `409`.
+
+```bash
+curl -X POST localhost:4004/print-jobs/3f2a8c1e-9b4d-4e7f-a6c5-2d1b0e9f8a7c/print-again
+# 200 { "print_job_id": "3f2a8c1e-9b4d-4e7f-a6c5-2d1b0e9f8a7c", "status": "QUEUED", ... }
+```
+
+The "Print failed" and "Print again" buttons on the queue page follow with the frontend (#171).
 
 ---
 

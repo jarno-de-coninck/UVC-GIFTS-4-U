@@ -225,3 +225,53 @@ describe('GET /print-jobs/:printJobId', () => {
     expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Print job ${UNKNOWN_ID} does not exist` } });
   });
 });
+
+describe('POST /print-jobs/:printJobId/print-again (US-PZ-10 AC3)', () => {
+  const printAgain = (printJobId = PRINT_JOB_ID) => request(app).post(`/print-jobs/${printJobId}/print-again`);
+
+  it('returns 200 with the failed job back in status QUEUED, as a PrintJob', async () => {
+    await addPrintJob('FAILED');
+
+    const res = await printAgain().expect(200);
+
+    expect(res.body).toMatchObject({ print_job_id: PRINT_JOB_ID, order_id: ORDER_ID, status: 'QUEUED' });
+    expect(res.body.items).toHaveLength(2);
+  });
+
+  it('lets the next advance start printing the job again', async () => {
+    await addPrintJob('FAILED');
+    await printAgain().expect(200);
+
+    const res = await advance().expect(200);
+
+    expect(res.body.status).toBe('PRINTING');
+  });
+
+  it('returns 404 for an unknown print job', async () => {
+    const res = await printAgain(UNKNOWN_ID).expect(404);
+
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Print job ${UNKNOWN_ID} does not exist` } });
+  });
+
+  it('returns 409 for a job that did not fail and changes nothing', async () => {
+    await addPrintJob('PRINTING');
+
+    const res = await printAgain().expect(409);
+
+    expect(res.body).toEqual({
+      error: {
+        code: 'CONFLICT',
+        message: `Print job ${PRINT_JOB_ID} is PRINTING, so it did not fail and cannot be printed again`,
+      },
+    });
+    expect((await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } })).status).toBe('PRINTING');
+  });
+
+  it('returns 500 and does not crash when the database fails', async () => {
+    jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(new Error('database is locked'));
+    // Express logs the error of the default error handler
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    await printAgain().expect(500);
+  });
+});
