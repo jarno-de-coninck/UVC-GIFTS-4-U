@@ -10,6 +10,7 @@ import { eventService, orderService } from '../services/index.js';
 import { parsePagination } from '../lib/pagination.js';
 import { parseOrderFilters } from '../lib/orderFilters.js';
 import { parsePriorityRequest } from '../lib/priorityRequest.js';
+import { parseNotesRequest } from '../lib/notesRequest.js';
 import { subscribe } from '../lib/live.js';
 
 /** Router mounted at `/orders`. */
@@ -70,6 +71,26 @@ ordersRouter.get('/:orderId', async (req, res) => {
 ordersRouter.patch('/:orderId', async (req, res) => {
   const { is_priority } = parsePriorityRequest(req.body);
   res.json(await orderService.setPriority(req.params.orderId, is_priority));
+});
+
+/**
+ * `PUT /orders/:orderId/notes` - saves the employee's note on an order, also a delivered one (US-CT-21 AC8).
+ * An empty note clears it.
+ *
+ * @example
+ * // Request
+ * PUT /orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/notes
+ * { "notes": "Customer called about the colour" }
+ * // Response 200
+ * { "order_id": "a3b1e6d0-…", "order_number": "G4U-2026-000123", "notes": "Customer called about the colour" }
+ * // Response 400
+ * { "error": { "code": "VALIDATION_FAILED", "message": "notes: Too big: expected string to have <=2000 characters" } }
+ * // Response 404
+ * { "error": { "code": "NOT_FOUND", "message": "Order … not found." } }
+ */
+ordersRouter.put('/:orderId/notes', async (req, res) => {
+  const { notes } = parseNotesRequest(req.body);
+  res.json(await orderService.saveNotes(req.params.orderId, notes));
 });
 
 /**
