@@ -1,5 +1,5 @@
 /**
- * Supertest tests for the print job endpoints (US-PZ-02 AC1).
+ * Supertest tests for the print job endpoints (US-PZ-02 AC1 + AC2).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API returns from the PRINTZ database.
@@ -100,6 +100,35 @@ describe('POST /print-jobs/:printJobId/advance', () => {
 
     const rows = await prisma.outboxEvent.findMany();
     expect(rows.map((row) => [row.eventType, row.correlationId])).toEqual([['print.started', ORDER_ID]]);
+  });
+
+  it('returns 200 with the job in status PRINTED and its completed_at for a printing job (AC2)', async () => {
+    await addPrintJob('PRINTING');
+
+    const res = await advance().expect(200);
+
+    expect(res.body).toMatchObject({ print_job_id: PRINT_JOB_ID, status: 'PRINTED', completed_at: expect.any(String) });
+  });
+
+  it('puts exactly one print.completed with the number of printed products in the outbox (AC2)', async () => {
+    await addPrintJob('PRINTING');
+
+    await advance().expect(200);
+
+    const rows = await prisma.outboxEvent.findMany();
+    expect(rows.map((row) => [row.eventType, JSON.parse(row.payload).data.quantity_printed])).toEqual([['print.completed', 3]]);
+  });
+
+  it('starts and then finishes a job with two advances', async () => {
+    await addPrintJob();
+
+    await advance().expect(200);
+    const res = await advance().expect(200);
+
+    expect(res.body.status).toBe('PRINTED');
+    // Sorted by name, not by time: two quick requests can get the same millisecond
+    const types = (await prisma.outboxEvent.findMany()).map((row) => row.eventType).sort();
+    expect(types).toEqual(['print.completed', 'print.started']);
   });
 
   it('returns 404 for an unknown print job', async () => {

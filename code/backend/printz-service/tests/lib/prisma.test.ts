@@ -63,11 +63,12 @@ afterAll(async () => {
 });
 
 describe('PRINTZ database schema', () => {
-  it('creates the five tables from the PRINTZ ERD', async () => {
+  it('creates the six tables from the PRINTZ ERD', async () => {
     const tables = await prisma.$queryRaw<{ name: string }[]>`
       SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite%'`;
 
     expect(tables.map((table) => table.name).sort()).toEqual([
+      'blanks_delivery',
       'daily_capacity',
       'outbox_event',
       'print_exception',

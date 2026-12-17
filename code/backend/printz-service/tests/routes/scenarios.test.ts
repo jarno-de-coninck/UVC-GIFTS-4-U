@@ -1,5 +1,5 @@
 /**
- * Supertest tests for the scenario endpoints (US-PZ-09).
+ * Supertest tests for the scenario endpoints (US-PZ-09 and US-PZ-10).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API saves in the PRINTZ database.
@@ -10,7 +10,7 @@ import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll 
 import express from 'express';
 import request from 'supertest';
 import { createTestDatabase } from '../helpers/testDatabase.js';
-import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import type { PrintJobStatus, PrismaClient } from '../../src/generated/prisma/client.js';
 import { PrintRequestConsumer } from '../../src/consumers/PrintRequestConsumer.js';
 import { createScenariosRouter } from '../../src/routes/scenarios.js';
 import { ORDER_ID, PRINT_JOB_ID, printRequested } from '../messaging/fixtures.js';
@@ -81,5 +81,67 @@ describe('POST /scenarios/machine-breakdown', () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
 
     await breakDown({ reason: 'Printer 2 broke down', delay_hours: 2 }).expect(500);
+  });
+});
+
+describe('POST /print-jobs/:printJobId/scenarios/print-failed', () => {
+  const failPrint = (body: unknown, printJobId = PRINT_JOB_ID) =>
+    request(app).post(`/print-jobs/${printJobId}/scenarios/print-failed`).send(body as object);
+
+  /** Saves the print job of printRequested() with `status`. */
+  const addJob = async (status: PrintJobStatus) => {
+    await new PrintRequestConsumer(prisma).handle(printRequested());
+    await prisma.printJob.update({ where: { printJobId: PRINT_JOB_ID }, data: { status } });
+  };
+
+  it('returns 202 with the order, makes the job FAILED and writes print.failed to the outbox (AC1 + AC2)', async () => {
+    await addJob('PRINTING');
+
+    const res = await failPrint({ reason: 'The photo is printed blurry' }).expect(202);
+
+    expect(res.body).toEqual({ affected_order_ids: [ORDER_ID] });
+    expect((await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } })).status).toBe('FAILED');
+    expect(await prisma.printException.count({ where: { exceptionType: 'PRINT_FAILED' } })).toBe(1);
+    expect(await prisma.outboxEvent.count({ where: { eventType: 'print.failed' } })).toBe(1);
+  });
+
+  it('returns 404 NOT_FOUND for a job that does not exist', async () => {
+    const res = await failPrint({ reason: 'The photo is printed blurry' }).expect(404);
+
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Print job ${PRINT_JOB_ID} does not exist` } });
+  });
+
+  it('returns 409 CONFLICT for a job that is not printing and saves nothing', async () => {
+    await addJob('READY_TO_SHIP');
+
+    const res = await failPrint({ reason: 'The photo is printed blurry' }).expect(409);
+
+    expect(res.body).toEqual({
+      error: {
+        code: 'CONFLICT',
+        message: `Print job ${PRINT_JOB_ID} is READY_TO_SHIP, so it is not printing and cannot fail`,
+      },
+    });
+    expect(await prisma.printException.count()).toBe(0);
+  });
+
+  it.each([
+    ['without a reason', {}, 'reason: Invalid input: expected string, received undefined'],
+    ['with an empty reason', { reason: '  ' }, 'reason: Too small: expected string to have >=1 characters'],
+  ])('returns 400 VALIDATION_FAILED %s and leaves the job printing', async (_name, body, message) => {
+    await addJob('PRINTING');
+
+    const res = await failPrint(body).expect(400);
+
+    expect(res.body).toEqual({ error: { code: 'VALIDATION_FAILED', message } });
+    expect((await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } })).status).toBe('PRINTING');
+  });
+
+  it('returns 500 and does not crash when the database fails', async () => {
+    jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(new Error('database is locked'));
+    // Express logs the error of the default error handler
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    await failPrint({ reason: 'The photo is printed blurry' }).expect(500);
   });
 });
