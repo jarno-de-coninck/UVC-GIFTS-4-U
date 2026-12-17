@@ -81,3 +81,39 @@ export const PrintRequestedEvent = z
   });
 
 export type PrintRequestedEvent = z.infer<typeof PrintRequestedEvent>;
+
+/** The four legs DHL drives (TransportLeg in the API Message Design). */
+const TransportLeg = z.enum(['SUPPLIER_TO_WAREHOUSE', 'WAREHOUSE_TO_PRINTZ', 'PRINTZ_TO_CUSTOMER', 'CUSTOMER_TO_WAREHOUSE']);
+
+/** The fields every shipment event has (ShipmentBase): they say which transport request and which order it is about. */
+const ShipmentBase = z.object({
+  shipment_id: uuid,
+  tracking_number: nonEmpty,
+  request_id: uuid,
+  leg: TransportLeg,
+  reference_type: z.enum(['ORDER', 'RESTOCK_ORDER', 'RETURN']),
+  /** `order_id`, `restock_order_id` or `return_id`, depending on `reference_type`. */
+  reference_id: uuid,
+  is_redelivery: z.boolean(),
+});
+
+export const ShipmentDeliveredData = ShipmentBase.extend({
+  delivered_at: timestamp,
+});
+
+/**
+ * DHL delivered a shipment. PRINTZ receives every delivery, because they share
+ * one routing key, but only acts on leg `WAREHOUSE_TO_PRINTZ`: the blanks of an order arrived.
+ */
+export const ShipmentDeliveredEvent = z.object({
+  event_id: uuid,
+  event_type: z.literal(RoutingKey.SHIPMENT_DELIVERED),
+  event_version: z.literal(1),
+  occurred_at: timestamp,
+  producer: z.literal('DHL'),
+  correlation_id: uuid,
+  causation_id: uuid.optional(),
+  data: ShipmentDeliveredData,
+});
+
+export type ShipmentDeliveredEvent = z.infer<typeof ShipmentDeliveredEvent>;

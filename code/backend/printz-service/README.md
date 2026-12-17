@@ -56,6 +56,7 @@ src/
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
 ├── consumers/
 │   ├── PrintRequestConsumer.ts # Validates print.requested messages and saves them as print jobs with their order lines
+│   ├── ShipmentConsumer.ts     # Queues the print jobs of an order once DHL delivered its blanks (shipment.delivered)
 │   └── index.ts                # The consumer instances, wired to the PRINTZ database
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
@@ -77,7 +78,8 @@ tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── noHttpClients.test.ts   # Fails when an HTTP client is added to package.json (PZ-TR004)
 ├── consumers/
-│   └── PrintRequestConsumer.test.ts # Saving and rejecting print orders, duplicates and acks, on a real test database
+│   ├── PrintRequestConsumer.test.ts # Saving and rejecting print orders, duplicates and acks, on a real test database
+│   └── ShipmentConsumer.test.ts     # Queueing print jobs when their blanks arrive, other legs, duplicates and acks
 ├── helpers/
 │   ├── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
 │   └── fakeChannel.ts      # A fake RabbitMQ channel, so tests can deliver messages without RabbitMQ
@@ -176,7 +178,7 @@ PRINTZ consumes `print.requested` from its queue `printz.print-requests` (US-PZ-
 - a `print_job` with status `WAITING_FOR_BLANKS`, `is_priority` (B2B first), `is_reprint`, `action_id`, the delivery address `ship_to` (for the transport to the customer later) and `required_ready_date` as `expected_ready_date`
 - a `print_job_item` for every order line, with its SKU, quantity and personalisation
 
-The job is not `QUEUED` yet: PRINTZ can only print it once DHL has delivered the blanks (`shipment.delivered`, leg `WAREHOUSE_TO_PRINTZ`), as the API Message Design describes.
+The job is not `QUEUED` yet: PRINTZ can only print it once DHL has delivered the blanks (`shipment.delivered`, leg `WAREHOUSE_TO_PRINTZ`), as the API Message Design describes, see [Receiving the blanks](#receiving-the-blanks).
 
 #### Rejected print orders
 
@@ -219,6 +221,28 @@ docker compose logs printz-service
 
 The log shows `Print job 3c9a1f2e-... saved as WAITING_FOR_BLANKS (order G4U-2026-000123, 1 item(s))`. Publish it again to see the duplicate being ignored. Remove the `"text"` from the personalisation (and change the `print_job_id`, or it is ignored as a duplicate) to see a print order being rejected. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `print.requested`.
 
+### Receiving the blanks
+
+A new print job waits for its blanks (`WAITING_FOR_BLANKS`). The warehouse sends them with DHL, and PRINTZ may only print the job once DHL sends `shipment.delivered` with leg `WAREHOUSE_TO_PRINTZ` (API Message Design, Happy flow step 3). `ShipmentConsumer` consumes these from `printz.shipments` and checks them against `ShipmentDeliveredEvent` in [src/messaging/incomingSchemas.ts](src/messaging/incomingSchemas.ts). Then every job of the order (`reference_id`) that waits for its blanks becomes `QUEUED`, so it can be [advanced](#endpoints). No event is published: the event contract has none for `QUEUED`.
+
+| What arrives | What PRINTZ does |
+| --- | --- |
+| The blanks of an order with waiting print jobs | Those jobs become `QUEUED`; jobs of the order that are further along keep their status |
+| The same delivery again | Nothing: no job of the order waits anymore |
+| A delivery on another leg, e.g. a parcel to a customer | Nothing: it is not about PRINTZ's blanks |
+| The blanks of an order without any print job yet | Requeued once after 2 seconds. This happens after a restart, when both queues are handled at the same time and the delivery comes before its `print.requested` |
+| Invalid (breaks the contract) | Logged and acknowledged |
+
+**Try it yourself.** After publishing the `print.requested` above, publish the delivery of its blanks:
+
+```bash
+docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routing_key=shipment.delivered \
+  payload='{"event_id":"6e5d4c3b-2a19-4f8e-9d7c-6b5a4f3e2d1c","event_type":"shipment.delivered","event_version":1,"occurred_at":"2026-12-12T14:00:00Z","producer":"DHL","correlation_id":"8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e","data":{"shipment_id":"2f3e4d5c-6b7a-4891-8a0b-1c2d3e4f5a6b","tracking_number":"JVGL0612345678901234","request_id":"9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d","leg":"WAREHOUSE_TO_PRINTZ","reference_type":"ORDER","reference_id":"8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e","is_redelivery":false,"delivered_at":"2026-12-12T14:00:00Z"}}'
+docker compose logs printz-service
+```
+
+The log shows `Blanks of order 8e7d6c5b-... delivered (JVGL0612345678901234): 1 print job(s) queued`.
+
 ---
 
 ## Startup and RabbitMQ
@@ -227,7 +251,7 @@ PRINTZ starts without any other service running (US-PZ-14). The HTTP server star
 
 - When RabbitMQ is not reachable yet, PRINTZ does not crash but retries with a growing wait: 1s, 2s, 4s, ... up to 30s between attempts.
 - When an open connection is lost, PRINTZ starts reconnecting the same way.
-- After connecting, PRINTZ declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)), opens the channel it publishes on and starts consuming `printz.print-requests`. If that fails, the attempt counts as failed and PRINTZ retries.
+- After connecting, PRINTZ declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)), opens the channel it publishes on and starts consuming `printz.print-requests` and `printz.shipments`. If that fails, the attempt counts as failed and PRINTZ retries.
 - The [outbox relay](#outbox) starts right away. While RabbitMQ is down its rounds leave the events pending.
 - `/health` keeps responding the whole time and shows the connection in `broker`.
 

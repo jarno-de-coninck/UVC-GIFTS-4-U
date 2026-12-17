@@ -43,6 +43,26 @@ export const printRequested = () => ({
   },
 });
 
+/** DHL delivered the blanks of the order above at PRINTZ. */
+export const shipmentDelivered = () => ({
+  event_id: '6e5d4c3b-2a19-4f8e-9d7c-6b5a4f3e2d1c',
+  event_type: 'shipment.delivered',
+  event_version: 1,
+  occurred_at: '2026-12-12T14:00:00Z',
+  producer: 'DHL',
+  correlation_id: ORDER_ID,
+  data: {
+    shipment_id: '2f3e4d5c-6b7a-4891-8a0b-1c2d3e4f5a6b',
+    tracking_number: 'JVGL0612345678901234',
+    request_id: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
+    leg: 'WAREHOUSE_TO_PRINTZ',
+    reference_type: 'ORDER',
+    reference_id: ORDER_ID,
+    is_redelivery: false,
+    delivered_at: '2026-12-12T14:00:00Z',
+  },
+});
+
 /** The envelope of an event PRINTZ publishes, about the order of the print job above. */
 const printzEnvelope = (eventType: string) => ({
   event_id: '7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d',
