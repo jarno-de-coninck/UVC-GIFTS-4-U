@@ -51,12 +51,17 @@ On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server s
 
 ```text
 src/
-├── app.ts                  # Express app with /health, kept separate so tests can import it
+├── app.ts                  # Express app with /health and the print job routes, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, connects to RabbitMQ and starts the outbox relay
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
 ├── consumers/
 │   ├── PrintRequestConsumer.ts # Validates print.requested messages and saves them as print jobs with their order lines
 │   └── index.ts                # The consumer instances, wired to the PRINTZ database
+├── routes/
+│   └── printJobs.ts        # The /print-jobs endpoints; they only write to the database
+├── printJobs/
+│   ├── advancePrintJob.ts  # Moves a print job to its next status and writes the event to the outbox in one transaction
+│   └── printJobResource.ts # Turns a print job row into the PrintJob of the API specification
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
 │   ├── rabbitmq.ts             # The shared connection and sender; on connect declares the topology, opens the sender and starts consuming
@@ -79,8 +84,12 @@ tests/
 ├── consumers/
 │   └── PrintRequestConsumer.test.ts # Saving and rejecting print orders, duplicates and acks, on a real test database
 ├── helpers/
-│   ├── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
+│   ├── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file, and can make outbox writes fail
 │   └── fakeChannel.ts      # A fake RabbitMQ channel, so tests can deliver messages without RabbitMQ
+├── routes/
+│   └── printJobs.test.ts   # Supertest tests for the /print-jobs endpoints on a real test database
+├── printJobs/
+│   └── advancePrintJob.test.ts # Status change, print.started in the outbox and the rollback when the outbox write fails
 ├── lib/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 │   ├── prisma.test.ts      # Tests that the migrations create the tables from the PRINTZ ERD
@@ -165,7 +174,7 @@ PRINTZ does not send its events to RabbitMQ directly. It saves each event in the
 
 - An event that breaks the [event contract](#event-contract) is logged, not published and stays in the outbox. That can only be a bug in PRINTZ; the valid events after it are still sent.
 
-`OUTBOX_RELAY_INTERVAL_MS` and `OUTBOX_RELAY_BATCH_SIZE` in `.env` change the time between rounds and the most events per round. Saving the event in the same transaction as the status change follows with the first status change.
+`OUTBOX_RELAY_INTERVAL_MS` and `OUTBOX_RELAY_BATCH_SIZE` in `.env` change the time between rounds and the most events per round. Every status change writes its event in the same transaction as the change itself (AC1), see [Endpoints](#endpoints).
 
 ### Receiving print orders
 
@@ -264,6 +273,36 @@ The seed only creates days that don't have a capacity yet. A capacity that was a
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "printz-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while PRINTZ is (re)connecting to RabbitMQ |
+| `POST` | `/print-jobs/:printJobId/advance` | Moves a `QUEUED` job to `PRINTING`, writes a `print.started` to the outbox in the same transaction and returns the job. `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that cannot be advanced (yet). The next steps, `PRINTED` and `READY_TO_SHIP`, follow |
+
+The endpoints follow the PRINTZ section of [products/api-specification.md](../../../products/api-specification.md#printz). A print job is returned as a `PrintJob`: the `print_job` columns in `snake_case`, the `ship_to_*` columns as one `ship_to` address and `items` with each order line's `personalisation_*` columns as one `personalisation` object, the same shapes as in `print.requested`. Dates are ISO 8601 in UTC; `scheduled_date` and `completed_at` are `null` until they are set:
+
+```json
+{
+  "print_job_id": "3c9a1f2e-7b4d-4e8a-9f1c-2d3e4f5a6b7c",
+  "order_id": "8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e",
+  "order_number": "G4U-2026-000123",
+  "is_priority": false,
+  "is_reprint": false,
+  "action_id": null,
+  "status": "PRINTING",
+  "ship_to": { "street": "Edisonweg 4", "postal_code": "4382 NW", "city": "Vlissingen", "country": "NL" },
+  "scheduled_date": null,
+  "expected_ready_date": "2026-12-16T00:00:00.000Z",
+  "created_at": "2026-12-16T09:00:00.000Z",
+  "completed_at": null,
+  "items": [
+    {
+      "order_item_id": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+      "sku": "TSH-BLK-M-001",
+      "quantity": 1,
+      "personalisation": { "type": "TEXT", "text": "Happy birthday!" }
+    }
+  ]
+}
+```
+
+The API only writes to the PRINTZ database, so it keeps working while RabbitMQ is down; the outbox relay publishes the event once RabbitMQ is back.
 
 ---
 
