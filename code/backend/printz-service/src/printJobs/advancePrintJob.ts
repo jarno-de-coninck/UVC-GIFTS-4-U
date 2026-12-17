@@ -1,5 +1,6 @@
 /**
- * Moves a print job to its next status (US-PZ-02).
+ * Moves a print job to its next status (US-PZ-02) and, once it is ready to
+ * ship, asks DHL to transport it (US-PZ-03).
  *
  * @module printJobs/advancePrintJob
  */
@@ -9,6 +10,7 @@ import type { PrintJobStatus, PrismaClient } from '../generated/prisma/client.js
 import { RoutingKey } from '../messaging/topology.js';
 import type { PrintJobWithItems } from './printJobResource.js';
 import { parcelFor } from './skuDimensions.js';
+import { transportRequestedData } from './transportRequest.js';
 import { nextStatus, type AdvancedStatus } from './printJobStatus.js';
 
 /** What happened to an advance, so the caller can answer each case differently. */
@@ -18,39 +20,61 @@ export type AdvanceResult =
   | { outcome: 'CANNOT_ADVANCE'; status: PrintJobStatus }
   | { outcome: 'ADVANCED'; job: PrintJobWithItems };
 
-/** What a step changes next to the status, and the event that tells the other services. */
+/** One event a step writes to the outbox: its type and its whole `data`. */
 type StepEvent = {
-  /** Only set when printing is finished */
-  completedAt?: Date;
-  eventType: typeof RoutingKey.PRINT_STARTED | typeof RoutingKey.PRINT_COMPLETED | typeof RoutingKey.PRINT_READY_TO_SHIP;
-  /** The fields of the event's `data` next to `print_job_id`, `order_id` and `is_reprint` */
+  eventType:
+    | typeof RoutingKey.PRINT_STARTED
+    | typeof RoutingKey.PRINT_COMPLETED
+    | typeof RoutingKey.PRINT_READY_TO_SHIP
+    | typeof RoutingKey.TRANSPORT_REQUESTED;
   data: Record<string, unknown>;
 };
 
+/** What a step changes next to the status, and the events that tell the other services. */
+type Step = {
+  /** Only set when printing is finished */
+  completedAt?: Date;
+  events: StepEvent[];
+};
+
+/** A print event: the fields every print event has (PrintJobBase) plus its own `fields`. */
+const printEvent = (job: PrintJobWithItems, eventType: StepEvent['eventType'], fields: Record<string, unknown>): StepEvent => ({
+  eventType,
+  data: { print_job_id: job.printJobId, order_id: job.orderId, is_reprint: job.isReprint, ...fields },
+});
+
 /**
- * The event of each step, by the status the job moves to; the order of the
+ * What each step writes, by the status the job moves to; the order of the
  * statuses is in {@link nextStatus}.
  *
  * - `PRINTING` (from `QUEUED`): `print.started` with the expected ready date (US-PZ-02 AC1)
  * - `PRINTED` (from `PRINTING`): `print.completed` with the number of printed products:
  *   the quantities of all its items together, as one job can print a mug ×2 and a T-shirt ×1 (AC2)
  * - `READY_TO_SHIP` (from `PRINTED`): `print.ready_to_ship` with the moment it was packed and
- *   the parcel the job is shipped in (AC3)
+ *   the parcel the job is shipped in (AC3), and `transport.requested` for that parcel to the
+ *   customer (US-PZ-03 AC1 + AC3)
  */
-const STEP_EVENTS: Readonly<Record<AdvancedStatus, (job: PrintJobWithItems, now: Date) => StepEvent>> = {
+const STEPS: Readonly<Record<AdvancedStatus, (job: PrintJobWithItems, now: Date) => Step>> = {
   PRINTING: (job) => ({
-    eventType: RoutingKey.PRINT_STARTED,
-    data: { expected_ready_date: job.expectedReadyDate.toISOString() },
+    events: [printEvent(job, RoutingKey.PRINT_STARTED, { expected_ready_date: job.expectedReadyDate.toISOString() })],
   }),
   PRINTED: (job, now) => ({
     completedAt: now,
-    eventType: RoutingKey.PRINT_COMPLETED,
-    data: { quantity_printed: job.items.reduce((total, item) => total + item.quantity, 0) },
+    events: [
+      printEvent(job, RoutingKey.PRINT_COMPLETED, {
+        quantity_printed: job.items.reduce((total, item) => total + item.quantity, 0),
+      }),
+    ],
   }),
-  READY_TO_SHIP: (job, now) => ({
-    eventType: RoutingKey.PRINT_READY_TO_SHIP,
-    data: { parcel: parcelFor(job.items), ready_at: now.toISOString() },
-  }),
+  READY_TO_SHIP: (job, now) => {
+    const parcel = parcelFor(job.items);
+    return {
+      events: [
+        printEvent(job, RoutingKey.PRINT_READY_TO_SHIP, { parcel, ready_at: now.toISOString() }),
+        { eventType: RoutingKey.TRANSPORT_REQUESTED, data: transportRequestedData(job, parcel, now) },
+      ],
+    };
+  },
 };
 
 /** True when the error is Prisma's "record to update not found" (P2025). */
@@ -61,11 +85,12 @@ const isRecordNotFound = (error: unknown) =>
  * Moves a print job one step to its next status and writes the event of that
  * step to the outbox: `QUEUED` → `PRINTING` with `print.started` (US-PZ-02 AC1),
  * `PRINTING` → `PRINTED` with `print.completed`, which also sets `completed_at` (AC2), and
- * `PRINTED` → `READY_TO_SHIP` with `print.ready_to_ship` and the parcel (AC3).
+ * `PRINTED` → `READY_TO_SHIP` with `print.ready_to_ship` and the parcel (AC3), together
+ * with a `transport.requested` that asks DHL to bring the parcel to the customer (US-PZ-03).
  *
- * Both are written in one transaction, so there is never a status change
- * without its event or the other way around (US-PZ-13 AC1). The outbox relay
- * publishes the event later. The event has the `order_id` as
+ * The status and its events are written in one transaction, so there is never
+ * a status change without its events or the other way around (US-PZ-13 AC1).
+ * The outbox relay publishes them later. Every event has the `order_id` as
  * `correlation_id`, so the Control Tower can link it to the order.
  *
  * A step can never be skipped or done twice (AC4):
@@ -74,9 +99,6 @@ const isRecordNotFound = (error: unknown) =>
  * - The update only saves when the job still has the status it was read with.
  *   When a second request moved it in between, as with a double click, this
  *   request fails and its event is rolled back.
- *
- * The `transport.requested` to DHL that belongs with `print.ready_to_ship`
- * follows in US-PZ-03.
  *
  * @param db - Prisma client of the PRINTZ database.
  * @param printJobId - The print job to advance.
@@ -90,16 +112,16 @@ export async function advancePrintJob(db: PrismaClient, printJobId: string): Pro
   if (!status) return { outcome: 'CANNOT_ADVANCE', status: job.status };
 
   const now = new Date();
-  const step = STEP_EVENTS[status](job, now);
-  const event = {
+  const step = STEPS[status](job, now);
+  const events = step.events.map(({ eventType, data }) => ({
     event_id: randomUUID(),
-    event_type: step.eventType,
+    event_type: eventType,
     event_version: 1,
     occurred_at: now.toISOString(),
     producer: 'PRINTZ',
     correlation_id: job.orderId,
-    data: { print_job_id: job.printJobId, order_id: job.orderId, is_reprint: job.isReprint, ...step.data },
-  };
+    data,
+  }));
 
   try {
     const [updated] = await db.$transaction([
@@ -109,15 +131,17 @@ export async function advancePrintJob(db: PrismaClient, printJobId: string): Pro
         data: { status, ...(step.completedAt && { completedAt: step.completedAt }) },
         include: { items: true },
       }),
-      db.outboxEvent.create({
-        data: {
-          eventId: event.event_id,
-          eventType: event.event_type,
-          correlationId: event.correlation_id,
-          payload: JSON.stringify(event),
-          createdAt: now,
-        },
-      }),
+      ...events.map((event) =>
+        db.outboxEvent.create({
+          data: {
+            eventId: event.event_id,
+            eventType: event.event_type,
+            correlationId: event.correlation_id,
+            payload: JSON.stringify(event),
+            createdAt: now,
+          },
+        }),
+      ),
     ]);
 
     console.log(`Print job ${printJobId} is now ${status} (order ${job.orderNumber})`);

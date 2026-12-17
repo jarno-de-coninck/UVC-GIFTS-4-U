@@ -1,5 +1,5 @@
 /**
- * Tests for {@link advancePrintJob} (US-PZ-02 AC1-AC4, US-PZ-13 AC1).
+ * Tests for {@link advancePrintJob} (US-PZ-02 AC1-AC4, US-PZ-03 AC1 + AC3, US-PZ-13 AC1).
  *
  * Uses a real, migrated SQLite test database, so the tests prove what is
  * written to the print job and the outbox, and what a failing transaction
@@ -24,6 +24,10 @@ const addPrintJob = async (status: PrintJobStatus = 'QUEUED') => {
   await new PrintRequestConsumer(prisma).handle(printRequested());
   await prisma.printJob.update({ where: { printJobId: PRINT_JOB_ID }, data: { status } });
 };
+
+/** The print.ready_to_ship in the outbox. */
+const readyEventOf = async () =>
+  JSON.parse((await prisma.outboxEvent.findFirstOrThrow({ where: { eventType: 'print.ready_to_ship' } })).payload);
 
 const findStatus = async () => (await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } })).status;
 
@@ -167,7 +171,7 @@ describe('advancePrintJob on a printing job (US-PZ-02 AC2)', () => {
 
 describe('advancePrintJob on a printed job (US-PZ-02 AC3)', () => {
   /** The print.ready_to_ship in the outbox, as it will be published. */
-  const readyEvent = async () => JSON.parse((await prisma.outboxEvent.findFirstOrThrow()).payload);
+  const readyEvent = async () => JSON.parse((await prisma.outboxEvent.findFirstOrThrow({ where: { eventType: 'print.ready_to_ship' } })).payload);
 
   it('sets the status to READY_TO_SHIP and keeps completed_at', async () => {
     await addPrintJob('PRINTED');
@@ -185,9 +189,9 @@ describe('advancePrintJob on a printed job (US-PZ-02 AC3)', () => {
 
     await advancePrintJob(prisma, PRINT_JOB_ID);
 
-    const rows = await prisma.outboxEvent.findMany();
+    const rows = await prisma.outboxEvent.findMany({ where: { eventType: 'print.ready_to_ship' } });
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ eventType: 'print.ready_to_ship', correlationId: ORDER_ID, publishedAt: null });
+    expect(rows[0]).toMatchObject({ correlationId: ORDER_ID, publishedAt: null });
     const event = JSON.parse(rows[0]!.payload);
     expect(PrintzEvent.safeParse(event).success).toBe(true);
     expect(event.data).toMatchObject({ print_job_id: PRINT_JOB_ID, order_id: ORDER_ID, is_reprint: false });
@@ -224,6 +228,83 @@ describe('advancePrintJob on a printed job (US-PZ-02 AC3)', () => {
   it('leaves the job PRINTED when writing print.ready_to_ship to the outbox fails (US-PZ-13 AC1)', async () => {
     await addPrintJob('PRINTED');
     const restore = await failOutboxWrites(prisma, 'print.ready_to_ship');
+
+    try {
+      await expect(advancePrintJob(prisma, PRINT_JOB_ID)).rejects.toThrow('outboxEvent.create()');
+    } finally {
+      await restore();
+    }
+
+    expect(await findStatus()).toBe('PRINTED');
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+});
+
+describe('advancePrintJob asks DHL for transport when a job is ready to ship (US-PZ-03 AC1 + AC3)', () => {
+  /** The transport.requested in the outbox, as it will be published. */
+  const transportRequest = async () =>
+    JSON.parse((await prisma.outboxEvent.findFirstOrThrow({ where: { eventType: 'transport.requested' } })).payload);
+
+  it('writes exactly one transport.requested next to print.ready_to_ship, matching the event contract', async () => {
+    await addPrintJob('PRINTED');
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    const rows = await prisma.outboxEvent.findMany();
+    expect(rows.map((row) => row.eventType).sort()).toEqual(['print.ready_to_ship', 'transport.requested']);
+    const event = await transportRequest();
+    expect(PrintzEvent.safeParse(event).success).toBe(true);
+    expect(event).toMatchObject({ producer: 'PRINTZ', correlation_id: ORDER_ID });
+  });
+
+  it('asks for the parcel of the job from PRINTZ to the customer of the order (AC1)', async () => {
+    await addPrintJob('PRINTED');
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    expect((await transportRequest()).data).toMatchObject({
+      leg: 'PRINTZ_TO_CUSTOMER',
+      reference_type: 'ORDER',
+      reference_id: ORDER_ID,
+      origin: { street: 'Drukkerijweg 8', postal_code: '4332 AA', city: 'Middelburg', country: 'NL' },
+      destination: { street: 'Edisonweg 4', postal_code: '4382 NW', city: 'Vlissingen', country: 'NL' },
+      parcel: { weight_kg: 0.87, volume_cm3: 4100 },
+    });
+  });
+
+  it('asks for a pickup at the moment the job was packed', async () => {
+    await addPrintJob('PRINTED');
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    const ready = await readyEventOf();
+    expect((await transportRequest()).data.requested_pickup_date).toBe(ready.data.ready_at);
+  });
+
+  it.each([
+    [true, 'a B2B priority order (AC3)'],
+    [false, 'a normal order'],
+  ])('sets is_priority %s for %s', async (isPriority) => {
+    await addPrintJob('PRINTED');
+    await prisma.printJob.update({ where: { printJobId: PRINT_JOB_ID }, data: { isPriority } });
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    expect((await transportRequest()).data.is_priority).toBe(isPriority);
+  });
+
+  it('writes no transport.requested for the other steps', async () => {
+    await addPrintJob();
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    expect(await prisma.outboxEvent.count({ where: { eventType: 'transport.requested' } })).toBe(0);
+  });
+
+  it('writes neither event and leaves the job PRINTED when writing transport.requested fails (US-PZ-13 AC1)', async () => {
+    await addPrintJob('PRINTED');
+    const restore = await failOutboxWrites(prisma, 'transport.requested');
 
     try {
       await expect(advancePrintJob(prisma, PRINT_JOB_ID)).rejects.toThrow('outboxEvent.create()');
