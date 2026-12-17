@@ -37,6 +37,28 @@ describe('DateField', () => {
     expect(calendarOf(container)).toHaveValue('');
   });
 
+  it('keeps a mistyped day in the field, so the employee can fix the typo', async () => {
+    const onchange = vi.fn();
+    const { container } = render(DateField, { props: { label: 'From', value: '2025-12-15', onchange } });
+
+    await fireEvent.change(screen.getByLabelText('From'), { target: { value: '15/12/2025' } });
+
+    expect(screen.getByLabelText('From')).toHaveValue('15/12/2025');
+    // Still empty, so the page refuses the period and says why
+    expect(calendarOf(container)).toHaveValue('');
+    expect(onchange).toHaveBeenCalledOnce();
+  });
+
+  it('shows a fixed typo as DD-MM-YYYY', async () => {
+    const { container } = render(DateField, { props: { label: 'From', value: '2025-12-15' } });
+
+    await fireEvent.change(screen.getByLabelText('From'), { target: { value: '15/12/2025' } });
+    await fireEvent.change(screen.getByLabelText('From'), { target: { value: '15-12-2025' } });
+
+    expect(screen.getByLabelText('From')).toHaveValue('15-12-2025');
+    expect(calendarOf(container)).toHaveValue('2025-12-15');
+  });
+
   it('US-CT-34 AC3: shows a day picked in the calendar as DD-MM-YYYY', async () => {
     const { container } = render(DateField, { props: { label: 'From', value: '2025-12-15' } });
 

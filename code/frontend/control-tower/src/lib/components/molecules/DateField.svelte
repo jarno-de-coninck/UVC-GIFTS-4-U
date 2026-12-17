@@ -16,6 +16,13 @@
   }: { label: string; value: string; min?: string; max?: string; onchange?: () => void } = $props();
 
   let calendar: HTMLInputElement;
+
+  /** What is in the text field. A typo stays, so the employee can fix it, while `value` becomes '' */
+  let text = $state('');
+  // Shows the date when it is a real one: at the start, after typing it, and when it is picked in the calendar
+  $effect.pre(() => {
+    if (value) text = toDayMonthYear(value);
+  });
 </script>
 
 <span class="inline-flex items-center gap-1">
@@ -24,9 +31,10 @@
     <input
       class="ml-2 w-32 border-2 border-ink bg-white px-2 py-1 font-normal"
       placeholder="DD-MM-YYYY"
-      value={toDayMonthYear(value)}
+      value={text}
       onchange={(event) => {
-        value = fromDayMonthYear(event.currentTarget.value);
+        text = event.currentTarget.value;
+        value = fromDayMonthYear(text);
         onchange?.();
       }}
     />
