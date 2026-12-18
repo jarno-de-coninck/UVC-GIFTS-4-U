@@ -147,3 +147,22 @@ describe('Timeline with a priority change', () => {
     expect(screen.getByRole('listitem')).toHaveTextContent('Priority removed');
   });
 });
+
+/** Tests for US-CT-25: a flag shows in the timeline with the issue the employee described. */
+describe('Timeline with a flag', () => {
+  const FLAG = { issue: 'Wrong logo on the mugs', responsible_partner: 'PRINTZ' };
+
+  it('shows the issue under "Order flagged"', () => {
+    render(Timeline, { props: { events: [orderEvent({ event_type: 'order.flagged', producer: 'CONTROL_TOWER', payload: FLAG })] } });
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('Order flagged');
+    expect(screen.getByText('Wrong logo on the mugs')).toBeInTheDocument();
+  });
+
+  it('shows no issue when the flag is removed', () => {
+    render(Timeline, { props: { events: [orderEvent({ event_type: 'order.unflagged', producer: 'CONTROL_TOWER', payload: FLAG })] } });
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('Flag removed');
+    expect(screen.queryByText('Wrong logo on the mugs')).not.toBeInTheDocument();
+  });
+});

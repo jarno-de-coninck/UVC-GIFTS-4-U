@@ -41,6 +41,10 @@ export const eventLabel = ({ event_type, payload }: Pick<OrderEvent, 'event_type
   return EVENT_LABELS[event_type] ?? event_type;
 };
 
+/** The issue the employee described when they flagged the order (US-CT-25); undefined for every other event. */
+export const flaggedIssue = ({ event_type, payload }: Pick<OrderEvent, 'event_type' | 'payload'>): string | undefined =>
+  event_type === 'order.flagged' && typeof payload.issue === 'string' ? payload.issue : undefined;
+
 /** The events of an order that report an issue: every one carries an ExceptionInfo (products/api-message-design.md). */
 const ISSUE_EVENTS = new Set(['stock.out_of_stock', 'print.delayed', 'print.failed', 'shipment.delayed', 'shipment.failed']);
 
