@@ -5,7 +5,7 @@
   import { formatDateTime } from '#lib/format.js';
   import type { Notification } from '#lib/types.js';
 
-  /** The notifications about issues on orders, in the order the API returns them: newest first (US-CT-27). */
+  /** The notifications about issues on orders (US-CT-27) and late orders (US-CT-29), in the order the API returns them: newest first. */
   let {
     notifications,
     onopen

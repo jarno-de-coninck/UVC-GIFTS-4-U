@@ -58,6 +58,7 @@ const receiveOrder = (
       is_priority: isPriority,
       items: skus.map((sku) => ({ order_item_id: randomUUID(), sku, quantity: 1 })),
       promised_delivery_date: '2026-12-02T17:00:00Z',
+      placed_at: OCCURRED_AT,
     },
     new Date(OCCURRED_AT),
   );
