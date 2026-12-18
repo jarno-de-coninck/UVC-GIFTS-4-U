@@ -64,8 +64,9 @@ src/
 ├── printJobs/
 │   ├── advancePrintJob.ts  # Moves a print job to its next status and writes the event to the outbox in one transaction
 │   ├── printAgain.ts       # Puts a FAILED print job back in the queue
+│   ├── printJobResource.ts # Turns a print job row into the PrintJob of the API specification
 │   ├── printQueue.ts       # The print queue order (B2B first, then by arrival) and finding one print job
-│   └── printJobResource.ts # Turns a print job row into the PrintJob of the API specification
+│   └── skuDimensions.ts    # Weight and volume per SKU, for the parcel of a job that is ready to ship
 ├── scenarios/
 │   ├── machineBreakdown.ts # Delays every job on the machine and writes a print.delayed per job to the outbox
 │   └── printFailed.ts      # Makes a printing job FAILED and writes a print.failed to the outbox
@@ -99,9 +100,10 @@ tests/
 │   ├── printJobs.test.ts   # Supertest tests for the /print-jobs endpoints on a real test database
 │   └── scenarios.test.ts   # Supertest tests for the scenario endpoints on a real test database
 ├── printJobs/
-│   ├── advancePrintJob.test.ts # Status changes, print.started and print.completed in the outbox, and the rollback when the outbox write fails
+│   ├── advancePrintJob.test.ts # Status changes, their events in the outbox, and the rollback when the outbox write fails
 │   ├── printAgain.test.ts  # A failed job back in the queue, every other status refused, two requests at once
-│   └── printQueue.test.ts  # The queue order: B2B before B2C, each by arrival, the next job to print, and pages
+│   ├── printQueue.test.ts  # The queue order: B2B before B2C, each by arrival, the next job to print, and pages
+│   └── skuDimensions.test.ts   # The parcel of a print job
 ├── scenarios/
 │   ├── machineBreakdown.test.ts # Which jobs are delayed, the print.delayed events and the rollback
 │   └── printFailed.test.ts # Which jobs can fail, the print.failed event, two requests at once and the rollback
@@ -211,6 +213,7 @@ PRINTZ rejects a print order as a whole when one of these is true (US-PZ-01 AC2)
 | An item has no `personalisation` | PRINTZ can not print an item without an image or a text. The API Message Design allows it (a blank product), but such an item never needs PRINTZ. |
 | `type` `TEXT` without a `text`, or `PHOTO` / `LOGO` without an `asset_url` | There is nothing to print (API Message Design > Personalisation) |
 | `items` is empty, or an item has a `quantity` below 1 | There is nothing to print |
+| An item has a `sku` that is not in the fixed list (API Message Design > SKUs) | PRINTZ knows no weight and volume for it, so the job would get stuck after printing, when its parcel is made |
 | `is_reprint` is true without an `action_id` | A reprint always comes from a Control Tower action |
 | The envelope is wrong: a missing field, another `event_type`, a `producer` other than `WAREHOUSE`, or a `correlation_id` that is not the `order_id` | The message does not follow the shared event contract |
 
@@ -315,7 +318,7 @@ The seed only creates days that don't have a capacity yet. A capacity that was a
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "printz-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while PRINTZ is (re)connecting to RabbitMQ |
 | `GET` | `/print-jobs` | One page of the print queue: the print jobs as `PrintJob`s, B2B (`is_priority`) first, then in order of arrival. The first `QUEUED` job is the next one to print (US-PZ-04). `?page=1&page_size=25` (the defaults) returns `{ "data": [...], "page": 1, "page_size": 25, "total": 140 }`, `400` `VALIDATION_FAILED` when `page` or `page_size` is not a positive whole number |
 | `GET` | `/print-jobs/:printJobId` | One print job as a `PrintJob`. `404` `NOT_FOUND` for an unknown id |
-| `POST` | `/print-jobs/:printJobId/advance` | Moves the job to its next status, writes the event of that step to the outbox in the same transaction and returns the job: `QUEUED` → `PRINTING` with `print.started`, `PRINTING` → `PRINTED` with `print.completed` (`quantity_printed` is the quantities of all its items together, and `completed_at` is set). `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that cannot be advanced (yet). The step to `READY_TO_SHIP` follows |
+| `POST` | `/print-jobs/:printJobId/advance` | Moves the job to its next status, writes the event of that step to the outbox in the same transaction and returns the job: `QUEUED` → `PRINTING` with `print.started`, `PRINTING` → `PRINTED` with `print.completed` (`quantity_printed` is the quantities of all its items together, and `completed_at` is set), `PRINTED` → `READY_TO_SHIP` with `print.ready_to_ship` (`parcel` is the weight and volume of all its items together, from `src/printJobs/skuDimensions.ts`). `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that is waiting for its blanks or already ready to ship |
 | `POST` | `/print-jobs/:printJobId/print-again` | Puts a `FAILED` job back in the queue, see [Failed print](#failed-print). `200` with the job as a `PrintJob` in status `QUEUED`, `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that did not fail |
 | `POST` | `/scenarios/machine-breakdown` | Simulates a machine breakdown, see [Machine breakdown](#machine-breakdown). Body `{ "reason": string, "delay_hours": int >= 1 }`. `202` with `{ "affected_order_ids": [...] }`, `400` `VALIDATION_FAILED` for an invalid body |
 | `POST` | `/print-jobs/{print_job_id}/scenarios/print-failed` | Simulates a failed print, see [Failed print](#failed-print). Body `{ "reason": string }`. `202` with `{ "affected_order_ids": [order_id] }`, `404` `NOT_FOUND` for an unknown job, `409` `CONFLICT` when the job is not printing, `400` `VALIDATION_FAILED` for an invalid body |

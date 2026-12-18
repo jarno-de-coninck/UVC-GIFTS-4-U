@@ -1,5 +1,5 @@
 /**
- * Supertest tests for the print job endpoints (US-PZ-02 AC1 + AC2).
+ * Supertest tests for the print job endpoints (US-PZ-02 AC1-AC3).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API returns from the PRINTZ database.
@@ -119,16 +119,36 @@ describe('POST /print-jobs/:printJobId/advance', () => {
     expect(rows.map((row) => [row.eventType, JSON.parse(row.payload).data.quantity_printed])).toEqual([['print.completed', 3]]);
   });
 
-  it('starts and then finishes a job with two advances', async () => {
-    await addPrintJob();
+  it('returns 200 with the job in status READY_TO_SHIP for a printed job (AC3)', async () => {
+    await addPrintJob('PRINTED');
 
-    await advance().expect(200);
     const res = await advance().expect(200);
 
-    expect(res.body.status).toBe('PRINTED');
+    expect(res.body).toMatchObject({ print_job_id: PRINT_JOB_ID, status: 'READY_TO_SHIP' });
+  });
+
+  it('puts exactly one print.ready_to_ship with the parcel of the job in the outbox (AC3)', async () => {
+    await addPrintJob('PRINTED');
+
+    await advance().expect(200);
+
+    const rows = await prisma.outboxEvent.findMany();
+    expect(rows.map((row) => [row.eventType, JSON.parse(row.payload).data.parcel])).toEqual([
+      ['print.ready_to_ship', { weight_kg: 0.87, volume_cm3: 4100 }],
+    ]);
+  });
+
+  it('takes a queued job through every step with three advances, and then refuses a fourth', async () => {
+    await addPrintJob();
+
+    const statuses = [];
+    for (let step = 0; step < 3; step++) statuses.push((await advance().expect(200)).body.status);
+    await advance().expect(409);
+
+    expect(statuses).toEqual(['PRINTING', 'PRINTED', 'READY_TO_SHIP']);
     // Sorted by name, not by time: two quick requests can get the same millisecond
     const types = (await prisma.outboxEvent.findMany()).map((row) => row.eventType).sort();
-    expect(types).toEqual(['print.completed', 'print.started']);
+    expect(types).toEqual(['print.completed', 'print.ready_to_ship', 'print.started']);
   });
 
   it('returns 404 for an unknown print job', async () => {
