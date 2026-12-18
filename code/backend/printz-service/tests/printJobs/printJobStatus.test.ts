@@ -14,6 +14,8 @@ describe('nextStatus', () => {
     ['PRINTING', 'PRINTED'],
     ['PRINTED', 'READY_TO_SHIP'],
     ['READY_TO_SHIP', null],
+    // Back to the queue through print-again, not through advance (US-PZ-10 AC3)
+    ['FAILED', null],
   ])('gives %s the next status %s', (status, next) => {
     expect(nextStatus(status)).toBe(next);
   });
