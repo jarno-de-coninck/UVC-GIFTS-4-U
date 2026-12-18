@@ -11,24 +11,21 @@ describe('RestockConsumer and ShipmentConsumer (US-WH-11)', () => {
   let prisma: PrismaClient;
   let RestockConsumer: typeof import('../../src/consumers/RestockConsumer.js').RestockConsumer;
   let ShipmentConsumer: typeof import('../../src/consumers/ShipmentConsumer.js').ShipmentConsumer;
-  let clearPendingDispatches: typeof import('../../src/services/restockDeliveryService.js').clearPendingDispatches;
 
   beforeAll(async () => {
     createTestDatabase('test-restock-delivery-consumers');
     const prismaMod = await import('../../src/lib/prisma.js');
     const restockConsumerMod = await import('../../src/consumers/RestockConsumer.js');
     const shipmentConsumerMod = await import('../../src/consumers/ShipmentConsumer.js');
-    const deliveryMod = await import('../../src/services/restockDeliveryService.js');
     prisma = prismaMod.prisma;
     RestockConsumer = restockConsumerMod.RestockConsumer;
     ShipmentConsumer = shipmentConsumerMod.ShipmentConsumer;
-    clearPendingDispatches = deliveryMod.clearPendingDispatches;
   });
 
   beforeEach(async () => {
-    clearPendingDispatches();
     await prisma.outboxEvent.deleteMany();
     await prisma.stockMovement.deleteMany();
+    await prisma.restockDispatch.deleteMany();
     await prisma.restockOrder.deleteMany();
     await prisma.stockReservation.deleteMany();
     await prisma.seasonalThreshold.deleteMany();
@@ -47,8 +44,8 @@ describe('RestockConsumer and ShipmentConsumer (US-WH-11)', () => {
     await prisma.restockOrder.create({
       data: {
         restockOrderId,
-        sku: 'MUG-001',
-        quantityOrdered: 250,
+        sku: 'MUG-WHT-330ML-001',
+        quantityOrdered: 125,
         triggerType: RestockTrigger.AUTOMATIC,
         status: RestockStatus.CONFIRMED,
       },
@@ -76,16 +73,16 @@ describe('RestockConsumer and ShipmentConsumer (US-WH-11)', () => {
 
     expect(result?.status).toBe('BOOKED');
     if (result?.status !== 'BOOKED') return;
-    expect(result.quantityReceived).toBe(250);
+    expect(result.quantityReceived).toBe(125);
     expect(result.isComplete).toBe(true);
     expect(result.restockStatus).toBe(RestockStatus.RECEIVED);
 
-    const item = await prisma.inventoryItem.findUniqueOrThrow({ where: { sku: 'MUG-001' } });
-    expect(item.quantityOnHand).toBe(450); // 200 seeded + 250 delivered
+    const item = await prisma.inventoryItem.findUniqueOrThrow({ where: { sku: 'MUG-WHT-330ML-001' } });
+    expect(item.quantityOnHand).toBe(235); // 110 seeded + 125 delivered
 
     const order = await prisma.restockOrder.findUniqueOrThrow({ where: { restockOrderId } });
     expect(order.status).toBe(RestockStatus.RECEIVED);
-    expect(order.quantityReceived).toBe(250);
+    expect(order.quantityReceived).toBe(125);
     expect(order.receivedAt).not.toBeNull();
 
     const sender: MessageSender = { send: jest.fn(async () => {}) };
@@ -113,28 +110,28 @@ describe('RestockConsumer and ShipmentConsumer (US-WH-11)', () => {
       },
     });
     expect(duplicate?.status).toBe('DUPLICATE');
-    const afterDup = await prisma.inventoryItem.findUniqueOrThrow({ where: { sku: 'MUG-001' } });
-    expect(afterDup.quantityOnHand).toBe(450);
+    const afterDup = await prisma.inventoryItem.findUniqueOrThrow({
+      where: { sku: 'MUG-WHT-330ML-001' },
+    });
+    expect(afterDup.quantityOnHand).toBe(235);
   });
 
-  it('US-WH-11 AC2: adds only the dispatched quantity on partial delivery and completes on the second shipment', async () => {
+  it('US-WH-11 AC2: persists partial dispatches in DB, deduplicates restock.dispatched by event_id, and consumes oldest first', async () => {
     const restockOrderId = randomUUID();
     await prisma.restockOrder.create({
       data: {
         restockOrderId,
-        sku: 'MUG-001',
-        quantityOrdered: 250,
+        sku: 'MUG-WHT-330ML-001',
+        quantityOrdered: 100,
         triggerType: RestockTrigger.AUTOMATIC,
         status: RestockStatus.CONFIRMED,
       },
     });
 
     const restockConsumer = new RestockConsumer(prisma);
-    const shipmentConsumer = new ShipmentConsumer(prisma);
-
-    // First partial dispatch of 100
-    await restockConsumer.handle({
-      event_id: randomUUID(),
+    const dispatchEventId = randomUUID();
+    const firstDispatchMsg = {
+      event_id: dispatchEventId,
       event_type: RoutingKey.RESTOCK_DISPATCHED,
       event_version: 1,
       occurred_at: '2026-12-16T09:00:00Z',
@@ -142,14 +139,21 @@ describe('RestockConsumer and ShipmentConsumer (US-WH-11)', () => {
       correlation_id: restockOrderId,
       data: {
         restock_order_id: restockOrderId,
-        sku: 'MUG-001',
-        quantity_ordered: 250,
-        quantity_dispatched: 100,
+        sku: 'MUG-WHT-330ML-001',
+        quantity_ordered: 100,
+        quantity_dispatched: 30,
         is_partial: true,
         dispatched_at: '2026-12-16T09:00:00Z',
       },
-    });
+    };
 
+    // First delivery of restock.dispatched is saved; duplicate with same event_id is ignored
+    expect(await restockConsumer.handle(firstDispatchMsg)).toBe(true);
+    expect(await restockConsumer.handle(firstDispatchMsg)).toBe(false);
+    expect(await prisma.restockDispatch.count({ where: { restockOrderId } })).toBe(1);
+
+    // Fresh ShipmentConsumer instance (simulating restart) still reads persisted dispatch from DB
+    const shipmentConsumer = new ShipmentConsumer(prisma);
     const first = await shipmentConsumer.handle({
       event_id: randomUUID(),
       event_type: RoutingKey.SHIPMENT_DELIVERED,
@@ -171,15 +175,15 @@ describe('RestockConsumer and ShipmentConsumer (US-WH-11)', () => {
 
     expect(first?.status).toBe('BOOKED');
     if (first?.status !== 'BOOKED') return;
-    expect(first.quantityReceived).toBe(100);
+    expect(first.quantityReceived).toBe(30);
     expect(first.isComplete).toBe(false);
     expect(first.restockStatus).toBe(RestockStatus.PARTIALLY_RECEIVED);
 
     const midOrder = await prisma.restockOrder.findUniqueOrThrow({ where: { restockOrderId } });
     expect(midOrder.status).toBe(RestockStatus.PARTIALLY_RECEIVED);
-    expect(midOrder.quantityReceived).toBe(100);
+    expect(midOrder.quantityReceived).toBe(30);
 
-    // Second partial dispatch of remaining 150
+    // Second partial dispatch of remaining 70
     await restockConsumer.handle({
       event_id: randomUUID(),
       event_type: RoutingKey.RESTOCK_DISPATCHED,
@@ -189,9 +193,9 @@ describe('RestockConsumer and ShipmentConsumer (US-WH-11)', () => {
       correlation_id: restockOrderId,
       data: {
         restock_order_id: restockOrderId,
-        sku: 'MUG-001',
-        quantity_ordered: 250,
-        quantity_dispatched: 150,
+        sku: 'MUG-WHT-330ML-001',
+        quantity_ordered: 100,
+        quantity_dispatched: 70,
         is_partial: false,
         dispatched_at: '2026-12-22T09:00:00Z',
       },
@@ -218,12 +222,12 @@ describe('RestockConsumer and ShipmentConsumer (US-WH-11)', () => {
 
     expect(second?.status).toBe('BOOKED');
     if (second?.status !== 'BOOKED') return;
-    expect(second.quantityReceived).toBe(150);
+    expect(second.quantityReceived).toBe(70);
     expect(second.isComplete).toBe(true);
     expect(second.restockStatus).toBe(RestockStatus.RECEIVED);
 
-    const item = await prisma.inventoryItem.findUniqueOrThrow({ where: { sku: 'MUG-001' } });
-    expect(item.quantityOnHand).toBe(450);
+    const item = await prisma.inventoryItem.findUniqueOrThrow({ where: { sku: 'MUG-WHT-330ML-001' } });
+    expect(item.quantityOnHand).toBe(210); // 110 + 30 + 70
   });
 
   it('updates restock order status on restock.confirmed and restock.delayed, and ignores non-restock deliveries', async () => {
@@ -231,8 +235,8 @@ describe('RestockConsumer and ShipmentConsumer (US-WH-11)', () => {
     await prisma.restockOrder.create({
       data: {
         restockOrderId,
-        sku: 'TSH-001',
-        quantityOrdered: 300,
+        sku: 'TSH-WHT-M-001',
+        quantityOrdered: 50,
         triggerType: RestockTrigger.AUTOMATIC,
         status: RestockStatus.ORDERED,
       },
@@ -250,8 +254,8 @@ describe('RestockConsumer and ShipmentConsumer (US-WH-11)', () => {
       correlation_id: restockOrderId,
       data: {
         restock_order_id: restockOrderId,
-        sku: 'TSH-001',
-        quantity_ordered: 300,
+        sku: 'TSH-WHT-M-001',
+        quantity_ordered: 50,
         expected_delivery_date: '2026-12-29T10:00:00Z',
       },
     });
@@ -268,7 +272,7 @@ describe('RestockConsumer and ShipmentConsumer (US-WH-11)', () => {
       correlation_id: restockOrderId,
       data: {
         restock_order_id: restockOrderId,
-        sku: 'TSH-001',
+        sku: 'TSH-WHT-M-001',
         exception: {
           exception_type: 'DISPATCH_DELAY',
           problem_dimension: 'TIME',

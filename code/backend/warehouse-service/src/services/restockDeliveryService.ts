@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   MovementType,
+  Prisma,
   ReservationStatus,
   RestockStatus,
   type PrismaClient,
@@ -32,12 +33,6 @@ export type RestockDeliveryResult =
       event: RestockReceivedEventPayload;
     };
 
-const pendingDispatches = new Map<string, number[]>();
-
-export function clearPendingDispatches(): void {
-  pendingDispatches.clear();
-}
-
 export async function handleRestockConfirmed(
   event: RestockConfirmedEvent,
   db: PrismaClient = prisma,
@@ -64,16 +59,32 @@ export async function handleRestockDispatched(
   event: RestockDispatchedEvent,
   db: PrismaClient = prisma,
 ): Promise<boolean> {
-  const { restock_order_id: restockOrderId, quantity_dispatched: quantityDispatched } = event.data;
+  const {
+    restock_order_id: restockOrderId,
+    quantity_dispatched: quantityDispatched,
+    dispatched_at: dispatchedAt,
+  } = event.data;
   const existing = await db.restockOrder.findUnique({ where: { restockOrderId } });
   if (!existing || existing.status === RestockStatus.RECEIVED) {
     return false;
   }
 
-  const queue = pendingDispatches.get(restockOrderId) ?? [];
-  queue.push(quantityDispatched);
-  pendingDispatches.set(restockOrderId, queue);
-  return true;
+  try {
+    await db.restockDispatch.create({
+      data: {
+        eventId: event.event_id,
+        restockOrderId,
+        quantityDispatched,
+        dispatchedAt: new Date(dispatchedAt),
+      },
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      return false;
+    }
+    throw error;
+  }
 }
 
 export async function handleRestockDelayed(
@@ -110,6 +121,7 @@ export async function handleRestockShipmentDelivered(
 
   const restockOrderId = event.data.reference_id;
   const idempotencyKey = `restock-delivery:${event.data.shipment_id}`;
+  const deliveredAt = new Date(event.data.delivered_at);
 
   return db.$transaction(async (tx): Promise<RestockDeliveryResult> => {
     const duplicate = await tx.stockMovement.findUnique({ where: { idempotencyKey } });
@@ -127,13 +139,21 @@ export async function handleRestockShipmentDelivered(
       return { status: 'IGNORED' };
     }
 
-    const queue = pendingDispatches.get(restockOrderId);
-    const queuedQty = queue && queue.length > 0 ? queue.shift() : undefined;
-    if (queue && queue.length === 0) {
-      pendingDispatches.delete(restockOrderId);
+    const oldestDispatch = await tx.restockDispatch.findFirst({
+      where: { restockOrderId, deliveredAt: null },
+      orderBy: [{ dispatchedAt: 'asc' }, { createdAt: 'asc' }],
+    });
+
+    if (oldestDispatch) {
+      await tx.restockDispatch.update({
+        where: { eventId: oldestDispatch.eventId },
+        data: { deliveredAt },
+      });
     }
 
-    const deliveredQty = queuedQty !== undefined ? Math.min(queuedQty, remaining) : remaining;
+    const deliveredQty = oldestDispatch
+      ? Math.min(oldestDispatch.quantityDispatched, remaining)
+      : remaining;
     const newQuantityReceived = order.quantityReceived + deliveredQty;
     const isComplete = newQuantityReceived >= order.quantityOrdered;
     const nextStatus = isComplete ? RestockStatus.RECEIVED : RestockStatus.PARTIALLY_RECEIVED;
@@ -160,7 +180,7 @@ export async function handleRestockShipmentDelivered(
       data: {
         quantityReceived: newQuantityReceived,
         status: nextStatus,
-        ...(isComplete ? { receivedAt: new Date(event.data.delivered_at) } : {}),
+        ...(isComplete ? { receivedAt: deliveredAt } : {}),
       },
     });
 
