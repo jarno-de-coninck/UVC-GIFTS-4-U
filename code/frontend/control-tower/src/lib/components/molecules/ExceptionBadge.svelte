@@ -7,8 +7,9 @@
   /**
    * Shows an exception of an order as a readable label with a warning icon, and the partner that has to solve it
    * (US-CT-10), e.g. "Lost package · DHL". "Unknown" when the sender is not a supply chain partner.
+   * Only needs the type and the partner, so a notification can be passed too (US-CT-27).
    */
-  let { exception }: { exception: OrderException } = $props();
+  let { exception }: { exception: Pick<OrderException, 'exception_type' | 'responsible_partner'> } = $props();
 
   const partner = $derived(exception.responsible_partner ? PARTNER_NAMES[exception.responsible_partner] : 'Unknown');
 </script>

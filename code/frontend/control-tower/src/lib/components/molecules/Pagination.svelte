@@ -13,14 +13,18 @@
     page,
     pageSize,
     total,
+    items = 'Orders',
     onpagechange,
     onpagesizechange
   }: {
     /** The page shown, counted from 1 */
     page: number;
-    pageSize: PageSize;
+    /** How many items one page has */
+    pageSize: number;
     /** How many items there are on all pages together */
     total: number;
+    /** What is in the list, with a capital, for the texts, e.g. "Notifications per page" */
+    items?: string;
     onpagechange: (page: number) => void;
     onpagesizechange: (pageSize: PageSize) => void;
   } = $props();
@@ -33,9 +37,9 @@
   const pageButton = 'border-2 border-ink bg-white px-3 py-1 font-semibold disabled:opacity-40';
 </script>
 
-<nav aria-label="Pages of orders" class="mt-4 flex flex-wrap items-center justify-between gap-4">
+<nav aria-label="Pages of {items.toLowerCase()}" class="mt-4 flex flex-wrap items-center justify-between gap-4">
   <label class="font-semibold">
-    Orders per page
+    {items} per page
     <select
       class="ml-2 border-2 border-ink bg-white px-2 py-1 font-normal"
       value={pageSize}
@@ -46,9 +50,9 @@
       {/each}
     </select>
   </label>
-  <!-- aria-live: a screen reader hears which orders are shown after Previous or Next -->
+  <!-- aria-live: a screen reader hears which items are shown after Previous or Next -->
   <p aria-live="polite">
-    {#if total > 0}Orders {first}–{last} of {total}{/if}
+    {#if total > 0}{items} {first}–{last} of {total}{/if}
   </p>
   <div class="flex gap-2">
     <button type="button" class={pageButton} disabled={page <= 1} onclick={() => onpagechange(page - 1)}>

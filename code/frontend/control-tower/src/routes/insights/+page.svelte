@@ -63,11 +63,12 @@
     title="Orders per week"
     weeks={trends.map((week) => ({ week_start_date: week.week_start_date, value: week.order_count }))}
   />
-  <div>
-    <label class="mb-4 inline-block font-semibold">
+  <!-- min-w-0 and max-w-full: a long product name must not make the select, and so the page, wider than a narrow window -->
+  <div class="min-w-0">
+    <label class="mb-4 inline-block max-w-full font-semibold">
       SKU
       <select
-        class="ml-2 border-2 border-ink bg-white px-2 py-1 font-normal"
+        class="ml-2 max-w-full border-2 border-ink bg-white px-2 py-1 font-normal"
         value={sku}
         onchange={(event) => {
           sku = event.currentTarget.value;
