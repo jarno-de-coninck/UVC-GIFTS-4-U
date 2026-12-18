@@ -83,7 +83,10 @@ function hasCausationId(payload: string, eventId: string): boolean {
 export function reserveOrder(
   event: OrderReceivedEvent,
   db: PrismaClient = prisma,
+  options?: { isRetry?: boolean },
 ): Promise<ReserveOrderResult> {
+  const isRetry = options?.isRetry ?? false;
+
   return withReservationLock(() =>
     db.$transaction(async (tx): Promise<ReserveOrderResult> => {
       const { order_id: orderId, is_priority: isPriority, items } = event.data;
@@ -92,15 +95,18 @@ export function reserveOrder(
         where: { orderId },
       });
       if (existingCount > 0) {
+        await tx.waitingOrder.deleteMany({ where: { orderId } });
         return { status: 'DUPLICATE' };
       }
 
-      const existingOutOfStock = await tx.outboxEvent.findMany({
-        where: { correlationId: orderId, eventType: RoutingKey.STOCK_OUT_OF_STOCK },
-        select: { payload: true },
-      });
-      if (existingOutOfStock.some((row) => hasCausationId(row.payload, event.event_id))) {
-        return { status: 'DUPLICATE' };
+      if (!isRetry) {
+        const existingOutOfStock = await tx.outboxEvent.findMany({
+          where: { correlationId: orderId, eventType: RoutingKey.STOCK_OUT_OF_STOCK },
+          select: { payload: true },
+        });
+        if (existingOutOfStock.some((row) => hasCausationId(row.payload, event.event_id))) {
+          return { status: 'DUPLICATE' };
+        }
       }
 
       const requestedBySku = new Map<string, number>();
@@ -145,6 +151,24 @@ export function reserveOrder(
       }
 
       if (shortages.length > 0) {
+        await tx.waitingOrder.upsert({
+          where: { orderId },
+          create: {
+            orderId,
+            isPriority,
+            occurredAt: new Date(event.occurred_at),
+            payload: JSON.stringify(event),
+          },
+          update: {
+            isPriority,
+            payload: JSON.stringify(event),
+          },
+        });
+
+        if (isRetry) {
+          return { status: 'INSUFFICIENT_STOCK', shortages, events: [] };
+        }
+
         const now = new Date().toISOString();
         const events: StockOutOfStockEventPayload[] = [];
 
@@ -178,6 +202,8 @@ export function reserveOrder(
 
         return { status: 'INSUFFICIENT_STOCK', shortages, events };
       }
+
+      await tx.waitingOrder.deleteMany({ where: { orderId } });
 
       const priorityTier = isPriority ? PriorityTier.B2B : PriorityTier.B2C;
       const reservedItems: Array<{ reservation_id: string; sku: string; quantity: number }> = [];
