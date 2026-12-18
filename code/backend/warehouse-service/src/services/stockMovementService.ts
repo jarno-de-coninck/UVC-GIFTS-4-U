@@ -13,6 +13,7 @@ import { enqueueOutboxEvent } from '../messaging/OutboxRelay.js';
 import type { WarehouseEvent } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
 import { checkAndOrderRestockInTx } from './restockService.js';
+import { reserveWaitingOrders } from './priorityReservationService.js';
 
 const uuidSchema = z.uuid();
 
@@ -212,7 +213,11 @@ export async function applyStockMovement(
     throw new ValidationError('quantityDelta must be a non-zero integer.');
   }
 
-  return db.$transaction((tx) => applyStockMovementInTx(tx, input));
+  const result = await db.$transaction((tx) => applyStockMovementInTx(tx, input));
+  if (result.applied && input.quantityDelta > 0) {
+    await reserveWaitingOrders(db);
+  }
+  return result;
 }
 
 export function recordRestockDelivery(
