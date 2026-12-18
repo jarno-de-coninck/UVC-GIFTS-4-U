@@ -25,6 +25,15 @@ const EVENTS_EXCHANGE = 'gifts4u.events';
 /** The Control Tower's own queue on the events exchange. */
 const EVENTS_QUEUE = 'control-tower.events';
 
+/** Keeps the events that could not be processed, so they can be looked at and sent again (US-CT-40 AC4). Nothing reads it. */
+const DEAD_LETTER_QUEUE = 'control-tower.dead-letter';
+
+/** How often an event that fails is tried again before it goes to the dead-letter queue. */
+const MAX_RETRIES = 3;
+
+/** Pause before each retry, so a short problem, like a locked database, has time to pass. */
+const RETRY_DELAY_MS = 1000;
+
 const connection = await amqp.connect(process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672');
 // amqplib doesn't reconnect by itself: without this the service keeps running but gets no events anymore.
 // So it stops instead, and Docker (restart: unless-stopped) starts it again with a new connection
@@ -43,22 +52,41 @@ await channel.assertExchange(EVENTS_EXCHANGE, 'topic', { durable: true });
 await channel.assertQueue(EVENTS_QUEUE, { durable: true });
 // '#' matches every routing key, so the Control Tower gets every event
 await channel.bindQueue(EVENTS_QUEUE, EVENTS_EXCHANGE, '#');
+await channel.assertQueue(DEAD_LETTER_QUEUE, { durable: true });
 
-/** Handles one message from either queue. */
+/**
+ * Processes one message, and tries again when that fails. It retries here instead of giving the message back to RabbitMQ,
+ * so the events after it wait and the order is kept.
+ *
+ * @throws The last error, when the message also failed on every retry.
+ */
+async function processWithRetries(msg: ConsumeMessage): Promise<void> {
+  for (let retry = 1; ; retry++) {
+    try {
+      return await handleEvent(JSON.parse(msg.content.toString()));
+    } catch (error) {
+      if (retry > MAX_RETRIES) throw error;
+      console.warn(`Could not process event, retry ${retry} of ${MAX_RETRIES}:`, error);
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    }
+  }
+}
+
+/** Handles one message from either queue. One that keeps failing moves to the dead-letter queue, so the events after it continue. */
 async function onMessage(msg: ConsumeMessage | null): Promise<void> {
   // RabbitMQ sends null when the consumer is cancelled, e.g. the queue was deleted
   if (!msg) return;
   try {
-    await handleEvent(JSON.parse(msg.content.toString()));
-    channel.ack(msg);
+    await processWithRetries(msg);
   } catch (error) {
-    // Reject without requeueing, so one broken message can't crash the service again and again
-    console.error('Could not process event, message rejected:', error);
-    channel.nack(msg, false, false);
+    console.error(`Could not process event, message moved to "${DEAD_LETTER_QUEUE}":`, error);
+    // The original message, with the reason next to it. Sent before the ack, so the event is never in neither queue
+    channel.sendToQueue(DEAD_LETTER_QUEUE, msg.content, { persistent: true, headers: { reason: String(error) } });
   }
+  channel.ack(msg);
 }
 
-// One unacknowledged message per consumer: RabbitMQ sends the next one only after onMessage acked or nacked this one.
+// One unacknowledged message per consumer: RabbitMQ sends the next one only after onMessage acked this one.
 // So the events of a queue are handled in the order they were sent, also the backlog after a restart, where
 // handling them in parallel could e.g. handle a restock.delayed before its restock.ordered and skip it.
 // Before consume: it only applies to consumers that start after it

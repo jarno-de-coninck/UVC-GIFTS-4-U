@@ -9,7 +9,7 @@
  *
  * @module tests/server
  */
-import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import { EventEmitter } from 'node:events';
 import type { Channel, ConsumeMessage, Replies } from 'amqplib';
 import { envelope, exceptionInfo, orderReceived } from './helpers/events.js';
@@ -26,7 +26,7 @@ const channel = {
   // Typed with the async callback the server passes in, so the tests can await it
   consume: jest.fn<(queue: string, onMessage: OnMessage) => Promise<Replies.Consume>>(),
   ack: jest.fn<Channel['ack']>(),
-  nack: jest.fn<Channel['nack']>(),
+  sendToQueue: jest.fn<Channel['sendToQueue']>(),
 };
 /** Fake connection: an EventEmitter like amqplib's, so tests can emit 'close' and 'error'. */
 const connection = Object.assign(new EventEmitter(), { createChannel: async () => channel });
@@ -49,6 +49,7 @@ jest.unstable_mockModule('../src/lib/b2bAlerts.js', () => ({ sendAllB2bAlerts })
 jest.unstable_mockModule('../src/app.js', () => ({ app: { listen: jest.fn() } }));
 
 jest.spyOn(console, 'log').mockImplementation(() => {});
+const consoleWarn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
 // dotenv never overwrites a variable that is already set, so a local .env can't change this
 process.env.RABBITMQ_URL = 'amqp://test';
@@ -84,6 +85,10 @@ describe('startup', () => {
     expect(channel.bindQueue).toHaveBeenCalledWith('control-tower.events', 'gifts4u.events', '#');
   });
 
+  it('US-CT-40 AC4: creates a durable queue for the events that keep failing', () => {
+    expect(channel.assertQueue).toHaveBeenCalledWith('control-tower.dead-letter', { durable: true });
+  });
+
   it('US-CT-40 AC2: takes one message at a time before it starts consuming, so a backlog is handled in the order it was sent', () => {
     expect(channel.prefetch).toHaveBeenCalledWith(1);
     // prefetch only applies to consumers that start after it
@@ -103,7 +108,6 @@ describe('receiving an order', () => {
 
   beforeEach(() => {
     channel.ack.mockClear();
-    channel.nack.mockClear();
     handleEvent.mockReset();
   });
 
@@ -124,40 +128,107 @@ describe('receiving an order', () => {
     expect(handleEvent.mock.invocationCallOrder[0]).toBeLessThan(channel.ack.mock.invocationCallOrder[0]);
   });
 
-  it('rejects the message without requeueing if saving fails, so the service keeps running', async () => {
-    handleEvent.mockRejectedValue(new Error('duplicate order number'));
-    const msg = fakeMessage(event);
-
-    await deliver(msg);
-
-    expect(channel.nack).toHaveBeenCalledWith(msg, false, false);
-    expect(channel.ack).not.toHaveBeenCalled();
-  });
-
-  it('AC6: logs why a message is rejected', async () => {
-    const error = new Error('invalid event');
-    handleEvent.mockRejectedValue(error);
-
-    await deliver(fakeMessage(event));
-
-    expect(consoleError).toHaveBeenCalledWith('Could not process event, message rejected:', error);
-  });
-
-  it('rejects a message that is not valid JSON', async () => {
-    const msg = { content: Buffer.from('not json') } as ConsumeMessage;
-
-    await deliver(msg);
-
-    expect(handleEvent).not.toHaveBeenCalled();
-    expect(channel.nack).toHaveBeenCalledWith(msg, false, false);
-  });
-
   it('ignores a null message (consumer cancelled by RabbitMQ)', async () => {
     await deliver(null);
 
     expect(handleEvent).not.toHaveBeenCalled();
     expect(channel.ack).not.toHaveBeenCalled();
-    expect(channel.nack).not.toHaveBeenCalled();
+  });
+});
+
+/** Tests for US-CT-40 AC4: an event that fails is tried again, and moves to the dead-letter queue when it keeps failing. */
+describe('an event that fails', () => {
+  const msg = fakeMessage(envelope('order.received', orderReceived));
+
+  /** Delivers a message and skips the pauses between the retries. */
+  async function deliverWithRetries(message: ConsumeMessage): Promise<void> {
+    const delivered = deliver(message);
+    await jest.runAllTimersAsync();
+    await delivered;
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    channel.ack.mockClear();
+    channel.sendToQueue.mockClear();
+    consoleWarn.mockClear();
+    handleEvent.mockReset();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('is processed on a retry when the problem has passed', async () => {
+    handleEvent.mockRejectedValueOnce(new Error('database is locked'));
+
+    await deliverWithRetries(msg);
+
+    expect(handleEvent).toHaveBeenCalledTimes(2);
+    expect(channel.sendToQueue).not.toHaveBeenCalled();
+    expect(channel.ack).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits a second before a retry, and is not acknowledged in the meantime, so the next event waits too', async () => {
+    handleEvent.mockRejectedValueOnce(new Error('database is locked'));
+
+    const delivered = deliver(msg);
+    await jest.advanceTimersByTimeAsync(999);
+    expect(handleEvent).toHaveBeenCalledTimes(1);
+    expect(channel.ack).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(1);
+    await delivered;
+    expect(handleEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves to the dead-letter queue with the reason after 3 retries', async () => {
+    handleEvent.mockRejectedValue(new Error('invalid event'));
+
+    await deliverWithRetries(msg);
+
+    // The first try and 3 retries
+    expect(handleEvent).toHaveBeenCalledTimes(4);
+    expect(channel.sendToQueue).toHaveBeenCalledTimes(1);
+    expect(channel.sendToQueue).toHaveBeenCalledWith('control-tower.dead-letter', msg.content, {
+      persistent: true,
+      headers: { reason: 'Error: invalid event' },
+    });
+    // Only then removed from its own queue, so a crash in between can't lose it
+    expect(channel.ack).toHaveBeenCalledWith(msg);
+    expect(channel.sendToQueue.mock.invocationCallOrder[0]).toBeLessThan(channel.ack.mock.invocationCallOrder[0]);
+  });
+
+  it('logs every retry, and why it was moved', async () => {
+    const error = new Error('invalid event');
+    handleEvent.mockRejectedValue(error);
+
+    await deliverWithRetries(msg);
+
+    expect(consoleWarn.mock.calls).toEqual([1, 2, 3].map((retry) => [`Could not process event, retry ${retry} of 3:`, error]));
+    expect(consoleError).toHaveBeenCalledWith('Could not process event, message moved to "control-tower.dead-letter":', error);
+  });
+
+  it('moves a message that is not valid JSON too', async () => {
+    const broken = { content: Buffer.from('not json') } as ConsumeMessage;
+
+    await deliverWithRetries(broken);
+
+    expect(handleEvent).not.toHaveBeenCalled();
+    expect(channel.sendToQueue).toHaveBeenCalledWith('control-tower.dead-letter', broken.content, expect.anything());
+    expect(channel.ack).toHaveBeenCalledWith(broken);
+  });
+
+  it('lets the events after it continue', async () => {
+    handleEvent.mockRejectedValue(new Error('invalid event'));
+    await deliverWithRetries(msg);
+    handleEvent.mockReset();
+    const next = fakeMessage(envelope('order.received', orderReceived));
+
+    await deliverWithRetries(next);
+
+    expect(handleEvent).toHaveBeenCalledTimes(1);
+    expect(channel.ack).toHaveBeenLastCalledWith(next);
   });
 });
 

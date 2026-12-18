@@ -28,6 +28,12 @@ npm run prisma:migrate  # Apply migrations locally; after a schema change it cre
 
 No event is lost while the Control Tower is down (US-CT-40): RabbitMQ keeps the events in its durable queues, and after a restart the Control Tower handles them one at a time, in the order they were sent (`prefetch(1)` in `src/server.ts`). A message that arrives again, because the Control Tower went down before it acked it, is skipped: its `event_id` is already in the event log (US-CT-41). The log shows it as info, `Skipped duplicate event <event_id> (<event_type>): already handled`, not as an error (US-CT-39).
 
+## Events that keep failing
+
+When an event can't be processed, the Control Tower tries 3 more times, 1 second apart; the events after it wait, so the order is kept. If it still fails, it moves to the queue `control-tower.dead-letter` and the next events continue (US-CT-40 AC4). The log shows `Could not process event, message moved to "control-tower.dead-letter"` with the error.
+
+To look at these events, open the queue in RabbitMQ (http://localhost:15672, "Get messages"): the header `reason` says what went wrong. To process one again, publish its payload to the queue `control-tower.events`.
+
 ## Emails
 
 When an issue hits B2B orders, the Control Tower waits 30 seconds and then sends one email to `B2B_EMAIL_TO` listing every B2B order with that issue, with its urgency and its returns as follow-up complaints.
