@@ -260,7 +260,7 @@ The stock itself can't be changed through the API. It only changes through messa
 
 | Endpoint | Status | When |
 |---|---|---|
-| `POST /print-jobs/{print_job_id}/advance` | 409 | Job is waiting for blanks or already ready to ship |
+| `POST /print-jobs/{print_job_id}/advance` | 409 | Job is waiting for blanks, already ready to ship, or failed (it goes back to the queue with print-again) |
 | `POST /print-jobs/{print_job_id}/print-again` | 404 | Job does not exist |
 | `POST /print-jobs/{print_job_id}/print-again` | 409 | Job did not fail |
 | `POST /print-jobs/{print_job_id}/scenarios/print-failed` | 404 | Job does not exist |

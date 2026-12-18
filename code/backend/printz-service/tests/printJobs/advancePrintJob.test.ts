@@ -1,5 +1,5 @@
 /**
- * Tests for {@link advancePrintJob} (US-PZ-02 AC1-AC3, US-PZ-13 AC1).
+ * Tests for {@link advancePrintJob} (US-PZ-02 AC1-AC4, US-PZ-13 AC1).
  *
  * Uses a real, migrated SQLite test database, so the tests prove what is
  * written to the print job and the outbox, and what a failing transaction
@@ -233,6 +233,20 @@ describe('advancePrintJob on a printed job (US-PZ-02 AC3)', () => {
 
     expect(await findStatus()).toBe('PRINTED');
     expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+});
+
+describe('advancePrintJob with two requests at the same time (US-PZ-02 AC4)', () => {
+  it('moves the job only one step and writes only one event', async () => {
+    await addPrintJob();
+
+    // Both read QUEUED before either one saves, as two clicks on the button at once
+    const results = await Promise.all([advancePrintJob(prisma, PRINT_JOB_ID), advancePrintJob(prisma, PRINT_JOB_ID)]);
+
+    expect(results.map((result) => result.outcome).sort()).toEqual(['ADVANCED', 'CANNOT_ADVANCE']);
+    expect(results).toContainEqual({ outcome: 'CANNOT_ADVANCE', status: 'PRINTING' });
+    expect(await findStatus()).toBe('PRINTING');
+    expect((await prisma.outboxEvent.findMany()).map((row) => row.eventType)).toEqual(['print.started']);
   });
 });
 
