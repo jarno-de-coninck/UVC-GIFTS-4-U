@@ -128,3 +128,15 @@ model OutboxEvent {
 
   @@map("outbox_event")
 }
+
+model WarehouseOrder {
+  orderId              String   @id @map("order_id")
+  orderNumber          String   @map("order_number")
+  isPriority           Boolean  @map("is_priority")
+  shipToJson           String   @map("ship_to_json")
+  itemsJson            String   @map("items_json")
+  promisedDeliveryDate DateTime @map("promised_delivery_date")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  @@map("warehouse_order")
+}
