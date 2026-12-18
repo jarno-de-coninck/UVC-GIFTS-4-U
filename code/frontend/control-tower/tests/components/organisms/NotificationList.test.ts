@@ -20,6 +20,21 @@ describe('NotificationList', () => {
     expect(link).toHaveTextContent('29 Nov, 10:00');
   });
 
+  it('US-CT-29 AC4: a lead time alert shows the order number, the current and the promised lead time, with a clock', () => {
+    const alert = notification({
+      exception_type: null,
+      responsible_partner: 'WAREHOUSE',
+      message: 'Lead time 7.5 days, promised 5.0 days'
+    });
+    render(NotificationList, { props: { notifications: [alert], onopen: vi.fn() } });
+
+    const link = screen.getByRole('link');
+    expect(link).toHaveTextContent('G4U-2026-000123');
+    expect(link).toHaveTextContent('Lead time 7.5 days, promised 5.0 days');
+    const badge = screen.getByText('Lead time exceeded · Warehouse').parentElement;
+    expect(badge?.querySelector('.material-icons')).toHaveTextContent('schedule');
+  });
+
   it('keeps the order of the API and marks only the unread notification as new', () => {
     const notifications = [
       notification({ notification_id: '1', order_number: 'G4U-1', is_read: true }),
