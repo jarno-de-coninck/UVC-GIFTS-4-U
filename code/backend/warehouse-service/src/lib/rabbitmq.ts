@@ -7,6 +7,7 @@ import { consumeQueue } from '../messaging/consume.js';
 import {
   WAREHOUSE_ORDERS_QUEUE,
   WAREHOUSE_RETURNS_QUEUE,
+  WAREHOUSE_SHIPMENTS_QUEUE,
   declareTopology,
 } from '../messaging/topology.js';
 import { OrderConsumer, ReturnConsumer } from '../consumers/index.js';
@@ -26,6 +27,9 @@ async function setupMessaging(connection: ChannelModel): Promise<void> {
   });
   await consumeQueue(connection, WAREHOUSE_RETURNS_QUEUE, async (message) => {
     await returnConsumer.handle(message);
+  });
+  await consumeQueue(connection, WAREHOUSE_SHIPMENTS_QUEUE, async (message) => {
+    await returnConsumer.handleShipmentDelivered(message);
   });
 }
 

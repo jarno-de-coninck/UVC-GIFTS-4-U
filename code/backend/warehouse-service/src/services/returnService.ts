@@ -6,7 +6,10 @@ import {
 } from '../generated/prisma/client.js';
 import { prisma } from '../lib/prisma.js';
 import { enqueueOutboxEvent } from '../messaging/OutboxRelay.js';
-import type { ReturnResolvedEvent } from '../messaging/returnSchemas.js';
+import type {
+  ReturnResolvedEvent,
+  ReturnShipmentDeliveredEvent,
+} from '../messaging/returnSchemas.js';
 import type { WarehouseEvent } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
 
@@ -15,69 +18,40 @@ export type ReturnReceivedEventPayload = Extract<
   { event_type: 'return.received' }
 >;
 
-export type ProcessReturnResult =
+export type RegisterReturnResult =
   | { status: 'IGNORED' }
   | { status: 'DUPLICATE' }
-  | { status: 'PROCESSED'; restocked: boolean; event: ReturnReceivedEventPayload };
+  | { status: 'PENDING_DELIVERY'; returnId: string };
 
-function hasReturnOrCausation(payload: string, eventId: string, returnId: string): boolean {
-  try {
-    const parsed = JSON.parse(payload) as {
-      causation_id?: unknown;
-      data?: { return_id?: unknown };
-    };
-    return parsed.causation_id === eventId || parsed.data?.return_id === returnId;
-  } catch {
-    return false;
-  }
-}
+export type ProcessReturnDeliveryResult =
+  | { status: 'IGNORED' }
+  | { status: 'NOT_FOUND' }
+  | { status: 'DUPLICATE' }
+  | { status: 'PROCESSED'; restocked: boolean; event: ReturnReceivedEventPayload };
 
 export async function processReturnResolved(
   event: ReturnResolvedEvent,
   db: PrismaClient = prisma,
-): Promise<ProcessReturnResult> {
+): Promise<RegisterReturnResult> {
   const {
     return_id: returnId,
     order_id: orderId,
+    order_item_id: orderItemId,
+    sku,
+    quantity,
+    reason,
     resolution,
     requires_physical_return: requiresPhysicalReturn,
-    reason,
   } = event.data;
 
   if (!requiresPhysicalReturn || resolution === 'REJECTED') {
     return { status: 'IGNORED' };
   }
 
-  const idempotencyKey = `return:${event.event_id}`;
-
-  return db.$transaction(async (tx): Promise<ProcessReturnResult> => {
-    const existingMovement = await tx.stockMovement.findUnique({ where: { idempotencyKey } });
-    if (existingMovement) {
+  return db.$transaction(async (tx): Promise<RegisterReturnResult> => {
+    const existing = await tx.pendingReturn.findUnique({ where: { returnId } });
+    if (existing) {
       return { status: 'DUPLICATE' };
-    }
-
-    const existingOutbox = await tx.outboxEvent.findMany({
-      where: { correlationId: orderId, eventType: RoutingKey.RETURN_RECEIVED },
-      select: { payload: true },
-    });
-    if (existingOutbox.some((row) => hasReturnOrCausation(row.payload, event.event_id, returnId))) {
-      return { status: 'DUPLICATE' };
-    }
-
-    let sku = event.data.sku;
-    let quantity = event.data.quantity;
-
-    if (!sku || !quantity) {
-      const reservation = await tx.stockReservation.findFirst({
-        where: { orderId },
-        orderBy: { createdAt: 'desc' },
-        select: { sku: true, quantity: true },
-      });
-      if (!reservation) {
-        return { status: 'IGNORED' };
-      }
-      sku = sku ?? reservation.sku;
-      quantity = quantity ?? reservation.quantity;
     }
 
     const item = await tx.inventoryItem.findUnique({ where: { sku }, select: { sku: true } });
@@ -85,28 +59,77 @@ export async function processReturnResolved(
       return { status: 'IGNORED' };
     }
 
-    const restocked = reason !== 'DAMAGED';
+    await tx.pendingReturn.create({
+      data: {
+        returnId,
+        orderId,
+        orderItemId,
+        sku,
+        quantity,
+        reason,
+        resolution,
+      },
+    });
+
+    return { status: 'PENDING_DELIVERY', returnId };
+  });
+}
+
+export async function processReturnDelivery(
+  event: ReturnShipmentDeliveredEvent,
+  db: PrismaClient = prisma,
+): Promise<ProcessReturnDeliveryResult> {
+  const {
+    shipment_id: shipmentId,
+    leg,
+    reference_type: referenceType,
+    reference_id: returnId,
+    delivered_at: deliveredAt,
+  } = event.data;
+
+  if (leg !== 'CUSTOMER_TO_WAREHOUSE' || referenceType !== 'RETURN') {
+    return { status: 'IGNORED' };
+  }
+
+  const idempotencyKey = `return-delivery:${shipmentId}`;
+
+  return db.$transaction(async (tx): Promise<ProcessReturnDeliveryResult> => {
+    const pending = await tx.pendingReturn.findUnique({ where: { returnId } });
+    if (!pending) {
+      return { status: 'NOT_FOUND' };
+    }
+
+    if (pending.receivedAt !== null) {
+      return { status: 'DUPLICATE' };
+    }
+
+    const existingMovement = await tx.stockMovement.findUnique({ where: { idempotencyKey } });
+    if (existingMovement) {
+      return { status: 'DUPLICATE' };
+    }
+
+    const restocked = pending.reason !== 'DAMAGED';
     const now = new Date();
     const nowIso = now.toISOString();
 
     if (restocked) {
       await tx.inventoryItem.update({
-        where: { sku },
-        data: { quantityOnHand: { increment: quantity } },
+        where: { sku: pending.sku },
+        data: { quantityOnHand: { increment: pending.quantity } },
       });
 
       await tx.stockMovement.create({
         data: {
-          sku,
+          sku: pending.sku,
           movementType: MovementType.RETURN_RECEIPT,
-          quantityDelta: quantity,
+          quantityDelta: pending.quantity,
           referenceId: returnId,
           idempotencyKey,
         },
       });
 
       const snapshot = await tx.inventoryItem.findUniqueOrThrow({
-        where: { sku },
+        where: { sku: pending.sku },
         include: {
           stockReservations: {
             where: { status: ReservationStatus.ACTIVE },
@@ -132,7 +155,7 @@ export async function processReturnResolved(
         event_version: 1,
         occurred_at: nowIso,
         producer: 'WAREHOUSE',
-        correlation_id: orderId,
+        correlation_id: pending.orderId,
         causation_id: event.event_id,
         data: {
           sku: snapshot.sku,
@@ -142,12 +165,17 @@ export async function processReturnResolved(
           quantity_available: quantityAvailable,
           reorder_point: reorderPoint,
           physical_store_stock: snapshot.physicalStoreStock,
-          quantity_delta: quantity,
+          quantity_delta: pending.quantity,
         },
       };
 
       await enqueueOutboxEvent(tx, stockChangedEvent);
     }
+
+    await tx.pendingReturn.update({
+      where: { returnId },
+      data: { receivedAt: new Date(deliveredAt) },
+    });
 
     const returnReceivedEvent: ReturnReceivedEventPayload = {
       event_id: randomUUID(),
@@ -155,13 +183,13 @@ export async function processReturnResolved(
       event_version: 1,
       occurred_at: nowIso,
       producer: 'WAREHOUSE',
-      correlation_id: orderId,
+      correlation_id: pending.orderId,
       causation_id: event.event_id,
       data: {
         return_id: returnId,
-        order_id: orderId,
-        sku,
-        quantity,
+        order_id: pending.orderId,
+        sku: pending.sku,
+        quantity: pending.quantity,
         restocked,
       },
     };
