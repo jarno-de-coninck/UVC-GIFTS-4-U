@@ -12,7 +12,8 @@ export type AdvancedStatus = 'PRINTING' | 'PRINTED' | 'READY_TO_SHIP';
 /**
  * The status after each status, one step at a time. `WAITING_FOR_BLANKS` has
  * none: the job is queued when its blanks arrive, not through `advance`.
- * `READY_TO_SHIP` has none: it is the last step at PRINTZ.
+ * `READY_TO_SHIP` has none: it is the last step at PRINTZ. `FAILED` has none:
+ * it goes back to `QUEUED` through print-again (US-PZ-10 AC3), not through `advance`.
  */
 const NEXT_STATUS: Readonly<Record<PrintJobStatus, AdvancedStatus | null>> = {
   WAITING_FOR_BLANKS: null,
@@ -20,6 +21,7 @@ const NEXT_STATUS: Readonly<Record<PrintJobStatus, AdvancedStatus | null>> = {
   PRINTING: 'PRINTED',
   PRINTED: 'READY_TO_SHIP',
   READY_TO_SHIP: null,
+  FAILED: null,
 };
 
 /**
