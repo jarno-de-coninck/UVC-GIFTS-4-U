@@ -46,7 +46,7 @@ const sendAllB2bAlerts = jest.fn(async () => {});
 jest.unstable_mockModule('../src/lib/b2bAlerts.js', () => ({ sendAllB2bAlerts }));
 
 /** Fake app, so importing server.ts doesn't open a port. */
-const listen = jest.fn();
+const listen = jest.fn<(port: string | number, onListening: (error?: Error) => void) => void>();
 jest.unstable_mockModule('../src/app.js', () => ({ app: { listen } }));
 
 jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -106,12 +106,17 @@ describe('startup', () => {
     expect(channel.bindQueue).toHaveBeenCalledWith('control-tower.events', 'gifts4u.events', '#');
   });
 
-  it('US-CT-40 AC4: creates a durable queue for the events that keep failing', () => {
-    expect(channel.assertQueue).toHaveBeenCalledWith('control-tower.dead-letter', { durable: true });
+  it('stops when the port is already in use, instead of taking events without an API', () => {
+    const [, onListening] = listen.mock.calls[0];
+    const inUse = new Error('listen EADDRINUSE: address already in use :::4007');
+
+    expect(() => onListening(inUse)).toThrow(inUse);
+    expect(() => onListening()).not.toThrow();
   });
 
-  it('US-CT-40 AC2: takes one message at a time before it starts consuming, so a backlog is handled in the order it was sent', () => {
-    expect(channel.prefetch).toHaveBeenCalledWith(1);
+  it('US-CT-40 AC2: takes one message at a time from both queues together before it starts consuming, so a backlog is handled in the order it was sent', () => {
+    // true: shared by both queues, so a status can't overtake its order while the order is tried again
+    expect(channel.prefetch).toHaveBeenCalledWith(1, true);
     // prefetch only applies to consumers that start after it
     expect(channel.prefetch.mock.invocationCallOrder[0]).toBeLessThan(Math.min(...channel.consume.mock.invocationCallOrder));
   });
@@ -242,6 +247,24 @@ describe('an event that fails', () => {
     // Only then removed from its own queue, so a crash in between can't lose it
     expect(channel.ack).toHaveBeenCalledWith(msg);
     expect(channel.sendToQueue.mock.invocationCallOrder[0]).toBeLessThan(channel.ack.mock.invocationCallOrder[0]);
+  });
+
+  it('makes sure the durable dead-letter queue exists before every move, as it can be deleted in the meantime', async () => {
+    handleEvent.mockRejectedValue(new Error('invalid event'));
+    channel.assertQueue.mockClear();
+
+    await deliverWithRetries(msg);
+
+    expect(channel.assertQueue).toHaveBeenCalledWith('control-tower.dead-letter', { durable: true });
+    expect(channel.assertQueue.mock.invocationCallOrder[0]).toBeLessThan(channel.sendToQueue.mock.invocationCallOrder[0]);
+  });
+
+  it('shortens a very long reason, because RabbitMQ closes the connection on a header that is too large', async () => {
+    handleEvent.mockRejectedValue(new Error('x'.repeat(100_000)));
+
+    await deliverWithRetries(msg);
+
+    expect(channel.sendToQueue.mock.calls[0][2]?.headers.reason).toHaveLength(1000);
   });
 
   it('logs every retry, and why it was moved', async () => {
