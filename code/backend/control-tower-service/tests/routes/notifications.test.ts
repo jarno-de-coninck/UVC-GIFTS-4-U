@@ -181,3 +181,54 @@ describe('PATCH /notifications/:notificationId', () => {
     expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Notification ${unknownId} not found.` } });
   });
 });
+
+/** Tests for US-CT-28: an order that is out of stock and also delayed by DHL has a notification for each problem. */
+describe('US-CT-28 a notification for every issue', () => {
+  /** The notification about one issue type, as the API returns it. */
+  const notificationAbout = async (exceptionType: string) => {
+    const res = await request(app).get('/notifications');
+    return res.body.data.find((notification: { exception_type: string }) => notification.exception_type === exceptionType);
+  };
+
+  beforeEach(async () => {
+    await handleEvent(envelope('stock.out_of_stock', { order_id: ORDER_ID, ...exceptionInfo('OUT_OF_STOCK', 'QUANTITY') }, 'WAREHOUSE'));
+  });
+
+  /** DHL reports that the parcel of the same order is stuck in customs. */
+  const customsDelay = () =>
+    handleEvent(envelope('shipment.delayed', { order_id: ORDER_ID, ...exceptionInfo('CUSTOMS_DELAY', 'TIME') }, 'DHL'));
+
+  it('AC1: a second, different issue on the order gets its own notification', async () => {
+    expect(await listedTypes()).toEqual(['OUT_OF_STOCK']);
+
+    await customsDelay();
+
+    // Sorted, because two notifications made at the same moment have no fixed order
+    expect((await listedTypes()).sort()).toEqual(['CUSTOMS_DELAY', 'OUT_OF_STOCK']);
+  });
+
+  it('AC2: each notification shows its own reason and responsible company, about the same order', async () => {
+    await customsDelay();
+
+    expect(await notificationAbout('OUT_OF_STOCK')).toMatchObject({
+      order_id: ORDER_ID,
+      message: 'Test: OUT_OF_STOCK',
+      responsible_partner: 'WAREHOUSE',
+    });
+    expect(await notificationAbout('CUSTOMS_DELAY')).toMatchObject({
+      order_id: ORDER_ID,
+      message: 'Test: CUSTOMS_DELAY',
+      responsible_partner: 'DHL',
+    });
+  });
+
+  it('AC3: marking one notification as read keeps the other unread', async () => {
+    await customsDelay();
+    const { notification_id } = await notificationAbout('OUT_OF_STOCK');
+
+    await request(app).patch(`/notifications/${notification_id}`).send({ is_read: true });
+
+    expect(await listedTypes('?is_read=true')).toEqual(['OUT_OF_STOCK']);
+    expect(await listedTypes('?is_read=false')).toEqual(['CUSTOMS_DELAY']);
+  });
+});
