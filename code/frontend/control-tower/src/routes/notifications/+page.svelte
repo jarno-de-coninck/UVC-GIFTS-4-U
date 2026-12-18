@@ -4,6 +4,7 @@
   import Pagination, { PAGE_SIZES, type PageSize } from '#lib/components/molecules/Pagination.svelte';
   import { fetchNotifications, markNotificationRead, subscribeToOrders } from '#lib/api.js';
   import type { Notification, Page } from '#lib/types.js';
+  import type { Snapshot } from './$types';
 
   /** The page of notifications shown; undefined until the first one is loaded, so it never says "No notifications" too early */
   let list: Page<Notification> | undefined = $state();
@@ -33,6 +34,12 @@
     requestedSize = pageSize;
     load();
   }
+
+  /** SvelteKit remembers the page and page size in this tab, so Back from an order shows the same part of the list. */
+  export const snapshot: Snapshot<{ page: number; pageSize: PageSize }> = {
+    capture: () => ({ page: requestedPage, pageSize: requestedSize }),
+    restore: ({ page, pageSize }) => showPage(page, pageSize)
+  };
 
   /** Marks a notification as read when its order is opened (US-CT-27 AC6). The link itself opens the order. */
   async function markRead({ notification_id, is_read }: Notification) {

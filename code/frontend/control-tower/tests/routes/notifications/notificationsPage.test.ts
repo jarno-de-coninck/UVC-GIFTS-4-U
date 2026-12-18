@@ -123,6 +123,23 @@ describe('notifications page', () => {
     expect(fetchNotifications).toHaveBeenLastCalledWith(1, 50);
   });
 
+  it('shows the same page and page size again after going back from an order', async () => {
+    const left = render(NotificationsPage);
+    await screen.findByText('G4U-1');
+    await fireEvent.change(screen.getByLabelText('Notifications per page'), { target: { value: '50' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const saved = left.component.snapshot.capture();
+    left.unmount();
+
+    // SvelteKit gives the saved place to the new page
+    vi.mocked(fetchNotifications).mockImplementation(async (page = 1) => pageWith(`G4U-page-${page}`, { page }));
+    const { component } = render(NotificationsPage);
+    component.snapshot.restore(saved);
+
+    expect(await screen.findByText('G4U-page-2')).toBeInTheDocument();
+    expect(fetchNotifications).toHaveBeenLastCalledWith(2, 50);
+  });
+
   it('US-CT-27 AC6: marks a new notification as read when it is clicked', async () => {
     render(NotificationsPage);
 
