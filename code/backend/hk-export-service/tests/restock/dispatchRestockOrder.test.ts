@@ -1,5 +1,5 @@
 /**
- * Tests for {@link dispatchRestockOrder} (US-HK-04, US-HK-05 and US-HK-06 AC2).
+ * Tests for {@link dispatchRestockOrder} (US-HK-04, US-HK-05, US-HK-06 AC2 and US-HK-10 AC1).
  *
  * Uses a real, migrated SQLite test database, so the tests prove what ends
  * up in the restock order and in the outbox.
@@ -7,7 +7,7 @@
  * @module tests/restock/dispatchRestockOrder
  */
 import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
-import { createTestDatabase } from '../helpers/testDatabase.js';
+import { createTestDatabase, failOutboxWrites } from '../helpers/testDatabase.js';
 import { fakeConnection } from '../helpers/connection.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { subscribe } from '../../src/lib/live.js';
@@ -122,6 +122,15 @@ describe('dispatchRestockOrder', () => {
     expect(event.data.request_id).not.toBe(event.event_id);
   });
 
+  it('saves transport.requested later than restock.dispatched, so the relay always publishes them in that order (US-HK-10 AC3)', async () => {
+    await dispatchAndRead();
+
+    const dispatched = await prisma.outboxEvent.findFirstOrThrow({ where: { eventType: 'restock.dispatched' } });
+    const transport = await prisma.outboxEvent.findFirstOrThrow({ where: { eventType: 'transport.requested' } });
+    // Strictly later: with the same time, the order would depend on how SQLite happens to read the rows
+    expect(transport.createdAt.getTime()).toBeGreaterThan(dispatched.createdAt.getTime());
+  });
+
   it('bases the parcel on the dispatched quantity, not the ordered one (US-HK-05 AC3)', async () => {
     await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20);
 
@@ -163,6 +172,21 @@ describe('dispatchRestockOrder', () => {
 
       const [event] = await dispatchedEvents();
       expect(event!.data).toMatchObject({ quantity_ordered: 50, quantity_dispatched: 20, is_partial: true });
+    });
+
+    it('publishes a partial delivery with category QUANTITY (US-HK-08 AC3)', async () => {
+      await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20);
+
+      const [event] = await dispatchedEvents();
+      expect(event!.data.problem_dimension).toBe('QUANTITY');
+    });
+
+    it('publishes a full dispatch without a category, because nothing went wrong (US-HK-08 AC3)', async () => {
+      await dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 50);
+
+      // The raw payload, so the test sees that the field is left out, not only empty
+      const row = await prisma.outboxEvent.findFirstOrThrow({ where: { eventType: 'restock.dispatched' } });
+      expect(JSON.parse(row.payload).data).not.toHaveProperty('problem_dimension');
     });
 
     it('dispatches the rest later: the order becomes DISPATCHED and the messages describe only the rest', async () => {
@@ -210,6 +234,24 @@ describe('dispatchRestockOrder', () => {
     const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
     expect(order).toEqual(first);
     expect(await prisma.outboxEvent.findMany()).toEqual(outboxBefore);
+  });
+
+  describe('one transaction with the outbox (US-HK-10 AC1)', () => {
+    it('rolls back the dispatch and restock.dispatched when writing transport.requested to the outbox fails', async () => {
+      // The last of the three writes fails, so the update and the first event were already done
+      const restore = await failOutboxWrites(prisma, 'transport.requested');
+
+      try {
+        // Prisma replaces the trigger's message with its own, but names the call that failed
+        await expect(dispatchRestockOrder(prisma, RESTOCK_ORDER_ID, 20)).rejects.toThrow('outboxEvent.create()');
+      } finally {
+        await restore();
+      }
+
+      const order = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
+      expect(order).toMatchObject({ status: 'CONFIRMED', quantityDispatched: 0, dispatchedAt: null });
+      expect(await prisma.outboxEvent.count()).toBe(0);
+    });
   });
 
   describe('live updates (US-HK-06 AC2)', () => {

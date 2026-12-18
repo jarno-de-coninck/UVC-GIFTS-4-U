@@ -15,7 +15,6 @@ jobs:
       matrix:
         service:
           - api-gateway-service
-          - auth-service
           - control-tower-service
           - dhl-service
           - hk-export-service

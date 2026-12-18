@@ -14,7 +14,9 @@ import { order } from '../helpers/testData.js';
 import { subscribeToOrders } from '../../src/lib/api.js';
 import { fetchOrder } from '../../src/lib/api.js';
 import { setPriority } from '../../src/lib/api.js';
+import { fetchKpis } from '../../src/lib/api.js';
 import { fetchStock } from '../../src/lib/api.js';
+import { flagOrder, saveNotes, unflagOrder } from '../../src/lib/api.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
@@ -242,6 +244,9 @@ describe('fetchOrderEvents', () => {
   });
 });
 
+/** The period the Insights tests ask for. */
+const period = { from: '2026-09-07', to: '2026-11-29' };
+
 /** Tests for loading the trends of the Insights page. */
 describe('fetchTrends', () => {
   it('US-CT-34 AC1: returns the weeks from GET /trends', async () => {
@@ -249,8 +254,16 @@ describe('fetchTrends', () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: weeks })));
     vi.stubGlobal('fetch', fetchMock);
 
-    expect(await fetchTrends()).toEqual(weeks);
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends$/));
+    expect(await fetchTrends(period)).toEqual(weeks);
+  });
+
+  it('US-CT-34 AC3: asks for the weeks of the chosen period', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [] })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchTrends(period);
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends\?from=2026-09-07&to=2026-11-29$/));
   });
 
   it('US-CT-34 AC2: asks for every SKU in one page, more than the default 25, so the SKU select misses none', async () => {
@@ -266,15 +279,15 @@ describe('fetchTrends', () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [] })));
     vi.stubGlobal('fetch', fetchMock);
 
-    await fetchTrends('MUG-WHT-330ML-001');
+    await fetchTrends(period, 'MUG-WHT-330ML-001');
 
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends\?sku=MUG-WHT-330ML-001$/));
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/trends\?from=2026-09-07&to=2026-11-29&sku=MUG-WHT-330ML-001$/));
   });
 
   it('throws when the API answers with an error', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
 
-    await expect(fetchTrends()).rejects.toThrow('Could not load the trends (500)');
+    await expect(fetchTrends(period)).rejects.toThrow('Could not load the trends (500)');
   });
 });
 
@@ -370,5 +383,90 @@ describe('setPriority', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 409 })));
 
     await expect(setPriority('order-1', true)).rejects.toEqual(new ConflictError(body.error.message));
+  });
+});
+
+/** Tests for saving the employee's note on an order (US-CT-21 AC8). */
+describe('saveNotes', () => {
+  it('AC8: puts the note on the order and returns the order the API saved', async () => {
+    const saved = order({ order_id: 'order-1', notes: 'Customer called about the colour' });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(saved)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await saveNotes('order-1', 'Customer called about the colour')).toEqual(saved);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/orders\/order-1\/notes$/),
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ notes: 'Customer called about the colour' }) })
+    );
+  });
+
+  it('throws when the API refuses the note', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+
+    await expect(saveNotes('order-1', 'A note')).rejects.toThrow('Could not save the note (404)');
+  });
+});
+
+/** Tests for flagging an order and removing the flag (US-CT-25). */
+describe('flagOrder and unflagOrder', () => {
+  it('AC1: posts the issue and the responsible partner, and returns the flagged order', async () => {
+    const saved = order({ order_id: 'order-1', is_flagged: true });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(saved)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await flagOrder('order-1', 'Wrong logo', 'PRINTZ')).toEqual(saved);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/orders\/order-1\/flag$/),
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ issue: 'Wrong logo', responsible_partner: 'PRINTZ' }) })
+    );
+  });
+
+  it('throws a ConflictError with the message of the API when the order is already flagged', async () => {
+    const body = { error: { code: 'CONFLICT', message: 'Order G4U-2026-000123 is already flagged.' } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 409 })));
+
+    await expect(flagOrder('order-1', 'Wrong logo', 'PRINTZ')).rejects.toEqual(new ConflictError(body.error.message));
+  });
+
+  it('AC5: deletes the flag and returns the order without it', async () => {
+    const saved = order({ order_id: 'order-1' });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(saved)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await unflagOrder('order-1')).toEqual(saved);
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\/order-1\/flag$/), { method: 'DELETE' });
+  });
+
+  it('throws when the API refuses the request', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
+
+    await expect(flagOrder('order-1', 'Wrong logo', 'PRINTZ')).rejects.toThrow('Could not flag the order (404)');
+    await expect(unflagOrder('order-1')).rejects.toThrow('Could not remove the flag (404)');
+  });
+});
+
+/** Tests for loading the KPI overview of the Insights page. */
+describe('fetchKpis', () => {
+  it('US-CT-35 AC1: returns the KPIs from GET /kpis', async () => {
+    const kpis = [{ name: 'ON_TIME_PERCENTAGE', value: 91.7, status: 'WARNING' }];
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: kpis })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await fetchKpis(period)).toEqual(kpis);
+  });
+
+  it('US-CT-34 AC3: asks for the KPIs of the chosen period', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [] })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchKpis(period);
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/kpis\?from=2026-09-07&to=2026-11-29$/));
+  });
+
+  it('throws when the API answers with an error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchKpis(period)).rejects.toThrow('Could not load the KPIs (500)');
   });
 });

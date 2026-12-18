@@ -12,7 +12,7 @@ Editable draw.io source: [`products/images/erd.drawio`](/products/images/erd.dra
 
 ![Control Tower ERD](/products/images/erd-control-tower.png)
 
-Stores live order and stock read-models built from partner events, a 12-month event timeline (`event_id` prevents duplicate processing), normalized `PARTNER` and `USER` tables for traceability and exception assignment, plus partner actions and messages. `ORDER_EXCEPTION` links optionally (`0..1`) to `ORDER_EVENT` so manually flagged orders work too, and `NOTIFICATION` references `ORDER_EXCEPTION` directly. `ORDER_RETURN` follows each return of an order from request to agreed outcome (FR007), keyed by the `return_id` of the return events. Derived flags like stock risk are calculated from `current_stock` and `reorder_point` instead of stored.
+Stores live order and stock read-models built from partner events, a 12-month event timeline (`event_id` prevents duplicate processing), normalized `PARTNER` and `USER` tables for traceability and exception assignment, plus partner actions and messages. `ORDER_EXCEPTION` links optionally (`0..1`) to `ORDER_EVENT`, and `NOTIFICATION` references `ORDER_EXCEPTION` directly. A flag of the employee is not an exception: it sets `is_flagged` on `TRACKED_ORDER`, and its issue and responsible partner are in the `payload` of its `ORDER_EVENT` (FR017). `ORDER_RETURN` follows each return of an order from request to agreed outcome (FR007), keyed by the `return_id` of the return events. Derived flags like stock risk are calculated from `current_stock` and `reorder_point` instead of stored.
 
 ## Webshop
 
@@ -30,7 +30,7 @@ Tracks stock per SKU, physical store stock, seasonal thresholds for busy periods
 
 ![PRINTZ ERD](/products/images/erd-printz.png)
 
-Manages the B2B-prioritised print queue, Control Tower reprint requests, daily print capacity (`scheduled_date` is optional until a job is scheduled), and simulated print exceptions. A print job stores the order lines of `print.requested` in `PRINT_JOB_ITEM` (one row per item) and the delivery address, which PRINTZ needs to request DHL transport to the customer.
+Manages the B2B-prioritised print queue, Control Tower reprint requests, daily print capacity (`scheduled_date` is optional until a job is scheduled), and simulated print exceptions. A print job stores the order lines of `print.requested` in `PRINT_JOB_ITEM` (one row per item) and the delivery address, which PRINTZ needs to request DHL transport to the customer. `BLANKS_DELIVERY` stores every delivery of blanks at PRINTZ (`shipment.delivered`, leg `WAREHOUSE_TO_PRINTZ`) with the print job it queued, because the delivery can arrive before its print order.
 
 ## DHL
 

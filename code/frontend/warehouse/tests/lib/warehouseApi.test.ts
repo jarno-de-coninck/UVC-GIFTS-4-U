@@ -12,7 +12,7 @@ describe('warehouseApi', () => {
       json: async () => ({
         data: [
           {
-            sku: 'TSH-001',
+            sku: 'TSH-WHT-M-001',
             product_name: 'T-Shirt',
             quantity_on_hand: 50,
             quantity_reserved: 5,
@@ -33,7 +33,7 @@ describe('warehouseApi', () => {
       headers: { Accept: 'application/json' }
     });
     expect(items).toHaveLength(1);
-    expect(items[0].sku).toBe('TSH-001');
+    expect(items[0].sku).toBe('TSH-WHT-M-001');
   });
 
   it('throws when the warehouse API responds with an error status', async () => {

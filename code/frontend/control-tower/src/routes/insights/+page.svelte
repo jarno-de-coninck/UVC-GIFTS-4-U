@@ -1,10 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import WeeklyChart from '#lib/components/organisms/WeeklyChart.svelte';
-  import { fetchStock, fetchTrends, subscribeToOrders } from '#lib/api.js';
-  import type { StockItem, StockTrend } from '#lib/types.js';
+  import KpiOverview from '#lib/components/organisms/KpiOverview.svelte';
+  import PeriodPicker from '#lib/components/molecules/PeriodPicker.svelte';
+  import { fetchKpis, fetchStock, fetchTrends, subscribeToOrders } from '#lib/api.js';
+  import { defaultPeriod, periodProblem } from '#lib/period.js';
+  import type { Kpi, StockItem, StockTrend } from '#lib/types.js';
 
+  /** The weeks the KPIs and charts are about (US-CT-34 AC3), by default the last 12 weeks */
+  let period = $state(defaultPeriod());
   let trends: StockTrend[] = $state([]);
+  let kpis: Kpi[] = $state([]);
   /** The SKUs to choose from */
   let stock: StockItem[] = $state([]);
   /** The SKU whose stock level is shown per week (US-CT-34 AC2); '' for none */
@@ -15,10 +21,17 @@
   /** Counts the loads, so only the newest one shows its result. */
   let latestLoad = 0;
 
-  /** Loads the trends and the SKUs. When one fails, it keeps what it showed. */
+  /** Why the API would refuse the chosen period, such as a cleared date; '' when it is fine */
+  const problem = $derived(periodProblem(period));
+
+  /** Loads the trends, the SKUs and the KPIs. When one fails, it keeps what it showed. */
   async function load() {
+    // The API would refuse the period: keep what is shown, the message says what to change
+    if (problem) return;
     const thisLoad = ++latestLoad;
-    const [trendsResult, stockResult] = await Promise.allSettled([fetchTrends(sku), fetchStock()]);
+    // The dates of this moment, not the live state that changes with the next pick
+    const asked = $state.snapshot(period);
+    const [trendsResult, stockResult, kpisResult] = await Promise.allSettled([fetchTrends(asked, sku), fetchStock(), fetchKpis(asked)]);
     // A burst of events starts several loads that can finish in any order: an older one must not overwrite a newer one.
     // A new SKU also starts a new load, so past this line the SKU is still the one this load asked for
     if (thisLoad !== latestLoad) return;
@@ -27,16 +40,23 @@
       loadedSku = sku;
     }
     if (stockResult.status === 'fulfilled') stock = stockResult.value;
+    if (kpisResult.status === 'fulfilled') kpis = kpisResult.value;
   }
 
   onMount(() => {
     load();
-    // A new order or stock level changes the numbers of this week, so the charts update without a page reload
+    // A new order, delivery or stock level changes the numbers, so the charts and KPIs update without a page reload
     return subscribeToOrders(load);
   });
 </script>
 
 <h1>Insights</h1>
+<!-- The period on top, as everything below is about it; then the KPI cards, as in the prototype -->
+<PeriodPicker bind:from={period.from} bind:to={period.to} onchange={load} />
+{#if problem}
+  <p role="alert" class="mb-4 font-semibold text-magenta">{problem}</p>
+{/if}
+<KpiOverview {kpis} />
 <!-- Two columns from lg, as in the prototype; the second column is for the next insights -->
 <div class="grid items-start gap-6 lg:grid-cols-2">
   <WeeklyChart
