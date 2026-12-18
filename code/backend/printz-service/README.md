@@ -67,7 +67,8 @@ src/
 │   ├── printJobStatus.ts   # The order of the statuses: nextStatus()
 │   ├── printJobResource.ts # Turns a print job row into the PrintJob of the API specification
 │   ├── printQueue.ts       # The print queue order (B2B first, then by arrival) and finding one print job
-│   └── skuDimensions.ts    # Weight and volume per SKU, for the parcel of a job that is ready to ship
+│   ├── skuDimensions.ts    # Weight and volume per SKU, for the parcel of a job that is ready to ship
+│   └── transportRequest.ts # The transport.requested to DHL for a job that is ready to ship, and PRINTZ's address
 ├── scenarios/
 │   ├── machineBreakdown.ts # Delays every job on the machine and writes a print.delayed per job to the outbox
 │   └── printFailed.ts      # Makes a printing job FAILED and writes a print.failed to the outbox
@@ -105,7 +106,8 @@ tests/
 │   ├── printAgain.test.ts  # A failed job back in the queue, every other status refused, two requests at once
 │   ├── printJobStatus.test.ts  # The order of the statuses
 │   ├── printQueue.test.ts  # The queue order: B2B before B2C, each by arrival, the next job to print, and pages
-│   └── skuDimensions.test.ts   # The parcel of a print job
+│   ├── skuDimensions.test.ts   # The parcel of a print job
+│   └── transportRequest.test.ts # The transport request: contract, addresses and priority
 ├── scenarios/
 │   ├── machineBreakdown.test.ts # Which jobs are delayed, the print.delayed events and the rollback
 │   └── printFailed.test.ts # Which jobs can fail, the print.failed event, two requests at once and the rollback
@@ -372,7 +374,7 @@ A `FAILED` job is not advanced: it goes back to `QUEUED` with print-again, see [
 | --- | --- | --- |
 | `QUEUED` → `PRINTING` | `print.started` with `expected_ready_date` | |
 | `PRINTING` → `PRINTED` | `print.completed` with `quantity_printed`: the quantities of all items together | sets `completed_at` |
-| `PRINTED` → `READY_TO_SHIP` | `print.ready_to_ship` with `ready_at` and `parcel`: the weight and volume of all items together, from `src/printJobs/skuDimensions.ts` | |
+| `PRINTED` → `READY_TO_SHIP` | `print.ready_to_ship` with `ready_at` and `parcel`: the weight and volume of all items together, from `src/printJobs/skuDimensions.ts` | `transport.requested` to DHL, see [Transport to the customer](#transport-to-the-customer) |
 
 The errors of `advance`, all `{ "error": { "code", "message" } }`. Nothing is saved and no event is written:
 
@@ -385,6 +387,20 @@ The errors of `advance`, all `{ "error": { "code", "message" } }`. Nothing is sa
 | `409` | `CONFLICT` | Another request moved the job at the same moment, e.g. a double click | `Print job <id> was just moved to <status> by another request` |
 
 The last one is why the update only saves when the job still has the status it was read with: two requests at the same moment move the job one step and write one event, not two.
+
+### Transport to the customer
+
+When a job becomes `READY_TO_SHIP`, PRINTZ asks DHL to bring the parcel to the customer (US-PZ-03). The `transport.requested` is written to the outbox in the same transaction as `print.ready_to_ship`, as the API Message Design sends them together (Happy flow step 4). Its `data`, built in `src/printJobs/transportRequest.ts`:
+
+| Field | Value |
+| --- | --- |
+| `request_id` | A new uuid, so DHL never makes two shipments for one request |
+| `leg` / `reference_type` / `reference_id` | `PRINTZ_TO_CUSTOMER` / `ORDER` / the `order_id` of the job |
+| `origin` | PRINTZ: Drukkerijweg 8, 4332 AA Middelburg, NL (the same address the warehouse sends the blanks to) |
+| `destination` | The job's `ship_to`, the customer's address from `print.requested` |
+| `parcel` | The same parcel as in `print.ready_to_ship` |
+| `is_priority` | The job's `is_priority`: `true` for a B2B priority order (AC3) |
+| `requested_pickup_date` | The moment the job was packed: DHL may pick it up right away |
 
 ### Machine breakdown
 

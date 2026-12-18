@@ -1,5 +1,5 @@
 /**
- * Supertest tests for the print job endpoints (US-PZ-02 AC1-AC4).
+ * Supertest tests for the print job endpoints (US-PZ-02 AC1-AC4, US-PZ-03 AC1).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API returns from the PRINTZ database.
@@ -132,10 +132,17 @@ describe('POST /print-jobs/:printJobId/advance', () => {
 
     await advance().expect(200);
 
-    const rows = await prisma.outboxEvent.findMany();
-    expect(rows.map((row) => [row.eventType, JSON.parse(row.payload).data.parcel])).toEqual([
-      ['print.ready_to_ship', { weight_kg: 0.87, volume_cm3: 4100 }],
-    ]);
+    const rows = await prisma.outboxEvent.findMany({ where: { eventType: 'print.ready_to_ship' } });
+    expect(rows.map((row) => JSON.parse(row.payload).data.parcel)).toEqual([{ weight_kg: 0.87, volume_cm3: 4100 }]);
+  });
+
+  it('asks DHL for transport to the customer when the job is ready to ship (US-PZ-03 AC1)', async () => {
+    await addPrintJob('PRINTED');
+
+    await advance().expect(200);
+
+    const [row] = await prisma.outboxEvent.findMany({ where: { eventType: 'transport.requested' } });
+    expect(JSON.parse(row!.payload).data).toMatchObject({ leg: 'PRINTZ_TO_CUSTOMER', reference_id: ORDER_ID, parcel: { weight_kg: 0.87, volume_cm3: 4100 } });
   });
 
   it('takes a queued job through every step with three advances, and then refuses a fourth', async () => {
@@ -148,7 +155,7 @@ describe('POST /print-jobs/:printJobId/advance', () => {
     expect(statuses).toEqual(['PRINTING', 'PRINTED', 'READY_TO_SHIP']);
     // Sorted by name, not by time: two quick requests can get the same millisecond
     const types = (await prisma.outboxEvent.findMany()).map((row) => row.eventType).sort();
-    expect(types).toEqual(['print.completed', 'print.ready_to_ship', 'print.started']);
+    expect(types).toEqual(['print.completed', 'print.ready_to_ship', 'print.started', 'transport.requested']);
   });
 
   it('returns 404 for an unknown print job', async () => {
