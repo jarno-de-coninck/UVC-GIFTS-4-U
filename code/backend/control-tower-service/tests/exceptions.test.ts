@@ -115,6 +115,41 @@ describe('US-CT-08 register exceptions', () => {
   });
 });
 
+/** Tests for US-CT-27 AC1: every issue on an order gets a notification. */
+describe('US-CT-27 notifications', () => {
+  it('AC1: an issue saves one unread notification with the reason, made right away', async () => {
+    const before = new Date();
+
+    await report('shipment.failed', 'DHL', exceptionInfo('LOST_PACKAGE', 'QUANTITY'), shipment);
+
+    const [issue] = await exceptionsOfOrder();
+    const notifications = await prisma.notification.findMany();
+    expect(notifications).toEqual([expect.objectContaining({ exceptionId: issue.exceptionId, message: 'Test: LOST_PACKAGE', isRead: false })]);
+    // Not the time of the event, which can arrive late
+    expect(notifications[0].sentAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
+    expect(notifications[0].sentAt.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('AC1: an issue that arrives twice saves one notification', async () => {
+    const event = envelope('shipment.failed', { ...shipment, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL');
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      await handleEvent(event);
+      await handleEvent(event);
+    } finally {
+      info.mockRestore();
+    }
+
+    expect(await prisma.notification.count()).toBe(1);
+  });
+
+  it('saves no notification for a normal event', async () => {
+    await handleEvent(envelope('print.started', { order_id: ORDER_ID, ...printJob }, 'PRINTZ'));
+
+    expect(await prisma.notification.count()).toBe(0);
+  });
+});
+
 /** Tests for US-CT-10: the partner that reports an issue is responsible for it. */
 describe('US-CT-10 responsible partner', () => {
   it.each([
