@@ -34,28 +34,28 @@ describe('WarehouseEvent schemas', () => {
         data: {
           order_id: ORDER_ID,
           is_priority: true,
-          items: [{ reservation_id: OTHER_ID, sku: 'MUG-001', quantity: 5 }],
+          items: [{ reservation_id: OTHER_ID, sku: 'MUG-WHT-330ML-001', quantity: 5 }],
         },
       },
       {
         ...baseEnvelope('stock.out_of_stock', ORDER_ID),
         data: {
           order_id: ORDER_ID,
-          sku: 'MUG-001',
+          sku: 'MUG-WHT-330ML-001',
           quantity_requested: 10,
           quantity_available: 0,
           restock_order_id: RESTOCK_ID,
           exception: {
             exception_type: 'OUT_OF_STOCK',
             problem_dimension: 'QUANTITY',
-            reason: 'Not enough stock for MUG-001',
+            reason: 'Not enough stock for MUG-WHT-330ML-001',
           },
         },
       },
       {
         ...baseEnvelope('stock.level_changed', ORDER_ID),
         data: {
-          sku: 'MUG-001',
+          sku: 'MUG-WHT-330ML-001',
           product_name: 'Ceramic Mug',
           quantity_on_hand: 100,
           quantity_reserved: 25,
@@ -69,7 +69,7 @@ describe('WarehouseEvent schemas', () => {
         ...baseEnvelope('restock.ordered', RESTOCK_ID),
         data: {
           restock_order_id: RESTOCK_ID,
-          sku: 'MUG-001',
+          sku: 'MUG-WHT-330ML-001',
           quantity_ordered: 200,
           trigger_type: 'AUTOMATIC',
           requested_delivery_date: '2026-12-21T14:00:00Z',
@@ -79,7 +79,7 @@ describe('WarehouseEvent schemas', () => {
         ...baseEnvelope('restock.ordered', RESTOCK_ID),
         data: {
           restock_order_id: RESTOCK_ID,
-          sku: 'MUG-001',
+          sku: 'MUG-WHT-330ML-001',
           quantity_ordered: 100,
           trigger_type: 'MANUAL',
           requested_delivery_date: '2026-12-21T14:00:00Z',
@@ -90,7 +90,7 @@ describe('WarehouseEvent schemas', () => {
         ...baseEnvelope('restock.received', RESTOCK_ID),
         data: {
           restock_order_id: RESTOCK_ID,
-          sku: 'MUG-001',
+          sku: 'MUG-WHT-330ML-001',
           quantity_received: 150,
           is_complete: false,
         },
@@ -100,7 +100,7 @@ describe('WarehouseEvent schemas', () => {
         data: {
           return_id: OTHER_ID,
           order_id: ORDER_ID,
-          sku: 'MUG-001',
+          sku: 'MUG-WHT-330ML-001',
           quantity: 1,
           restocked: true,
         },
@@ -116,7 +116,7 @@ describe('WarehouseEvent schemas', () => {
           items: [
             {
               order_item_id: ACTION_ID,
-              sku: 'MUG-001',
+              sku: 'MUG-WHT-330ML-001',
               quantity: 2,
               personalisation: { type: 'TEXT', text: 'Happy Birthday' },
             },
@@ -151,7 +151,7 @@ describe('WarehouseEvent schemas', () => {
       ...baseEnvelope('restock.ordered', RESTOCK_ID),
       data: {
         restock_order_id: RESTOCK_ID,
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         quantity_ordered: 50,
         trigger_type: 'MANUAL',
         requested_delivery_date: '2026-12-21T14:00:00Z',
@@ -166,7 +166,7 @@ describe('WarehouseEvent schemas', () => {
       ...baseEnvelope('restock.ordered', ORDER_ID),
       data: {
         restock_order_id: RESTOCK_ID,
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         quantity_ordered: 50,
         trigger_type: 'AUTOMATIC',
         requested_delivery_date: '2026-12-21T14:00:00Z',
@@ -182,7 +182,7 @@ describe('WarehouseEvent schemas', () => {
       producer: 'HK_EXPORT',
       data: {
         restock_order_id: RESTOCK_ID,
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         quantity_received: 10,
         is_complete: true,
       },
@@ -192,7 +192,7 @@ describe('WarehouseEvent schemas', () => {
       event_version: 2,
       data: {
         restock_order_id: RESTOCK_ID,
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         quantity_received: 10,
         is_complete: true,
       },
@@ -206,7 +206,7 @@ describe('WarehouseEvent schemas', () => {
     const result = WarehouseEvent.safeParse({
       ...baseEnvelope('stock.level_changed', ORDER_ID),
       data: {
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         product_name: 'Ceramic Mug',
         quantity_on_hand: 50,
         quantity_reserved: 10,
@@ -229,7 +229,7 @@ describe('WarehouseEvent schemas', () => {
         order_number: 'G4U-2026-000123',
         is_priority: true,
         is_reprint: true,
-        items: [{ order_item_id: ACTION_ID, sku: 'MUG-001', quantity: 1 }],
+        items: [{ order_item_id: ACTION_ID, sku: 'MUG-WHT-330ML-001', quantity: 1 }],
         ship_to: ADDRESS,
         required_ready_date: '2026-12-10T17:00:00Z',
       },
@@ -245,7 +245,7 @@ describe('WarehouseEvent schemas', () => {
         items: [
           {
             order_item_id: ACTION_ID,
-            sku: 'MUG-001',
+            sku: 'MUG-WHT-330ML-001',
             quantity: 1,
             personalisation: { type: 'LOGO' },
           },

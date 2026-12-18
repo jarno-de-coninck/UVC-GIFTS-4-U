@@ -5,10 +5,10 @@
  *
  * @module tests/routes/orders/orderPage
  */
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Page from '../../../src/routes/orders/[orderId]/+page.svelte';
-import { fetchOrder, fetchOrderEvents, setPriority } from '../../../src/lib/api.js';
+import { fetchOrder, fetchOrderEvents, flagOrder, setPriority, unflagOrder } from '../../../src/lib/api.js';
 import { order, orderEvent, orderException, orderReturn } from '../../helpers/testData.js';
 import type { OrderEvent, TrackedOrder } from '../../../src/lib/types.js';
 
@@ -22,7 +22,10 @@ vi.mock('../../../src/lib/api.js', () => ({
     live.sendUpdate = onChange;
     return live.close;
   }),
-  setPriority: vi.fn()
+  setPriority: vi.fn(),
+  saveNotes: vi.fn(),
+  flagOrder: vi.fn(),
+  unflagOrder: vi.fn()
 }));
 
 /** Tests for US-CT-21: the detail page of one order. */
@@ -35,6 +38,14 @@ describe('order detail page', () => {
     expect(await screen.findByRole('heading', { name: 'G4U-1' })).toBeInTheDocument();
     expect(screen.getByText('Printing')).toBeInTheDocument();
     expect(fetchOrder).toHaveBeenCalledWith('1');
+  });
+
+  it('US-CT-21 AC8: shows the saved note of the order in the notes field', async () => {
+    vi.mocked(fetchOrder).mockResolvedValue(order({ order_id: '1', notes: 'Customer called about the colour' }));
+
+    render(Page, { props: { data: { orderId: '1' } } });
+
+    expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue('Customer called about the colour');
   });
 
   it('US-CT-21 AC2: shows the timeline of the order it loaded from the API', async () => {
@@ -228,5 +239,58 @@ describe('order detail page', () => {
     const changePriority = await screen.findByRole('button', { name: 'Change priority' });
     expect(changePriority).toBeDisabled();
     expect(changePriority).toHaveAccessibleDescription('Only possible for an open order.');
+  });
+
+  it('US-CT-25 AC1: shows the order as flagged right after the employee flags it', async () => {
+    const unflagged = order({ order_id: '1' });
+    const flagged = { ...unflagged, is_flagged: true };
+    vi.mocked(fetchOrder).mockResolvedValueOnce(unflagged).mockResolvedValue(flagged);
+    vi.mocked(flagOrder).mockResolvedValueOnce(flagged);
+    render(Page, { props: { data: { orderId: '1' } } });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Flag order' }));
+
+    await fireEvent.input(screen.getByLabelText('Issue'), { target: { value: 'Wrong logo' } });
+    await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Flag order' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Order flagged');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText('Flagged')).toBeInTheDocument();
+    // A flagged order can't be flagged again, only its flag removed
+    expect(screen.queryByRole('button', { name: 'Flag order' })).not.toBeInTheDocument();
+  });
+
+  it('US-CT-25 AC1: also flags a delivered order', async () => {
+    vi.mocked(fetchOrder).mockResolvedValue(order({ order_id: '1', current_status: 'DELIVERED' }));
+
+    render(Page, { props: { data: { orderId: '1' } } });
+
+    expect(await screen.findByRole('button', { name: 'Flag order' })).toBeEnabled();
+  });
+
+  it('US-CT-25 AC5: removes the flag with "Remove flag"', async () => {
+    const flagged = order({ order_id: '1', is_flagged: true });
+    const unflagged = { ...flagged, is_flagged: false };
+    vi.mocked(fetchOrder).mockResolvedValueOnce(flagged).mockResolvedValue(unflagged);
+    vi.mocked(unflagOrder).mockResolvedValueOnce(unflagged);
+    render(Page, { props: { data: { orderId: '1' } } });
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Remove flag' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Flag removed');
+    expect(unflagOrder).toHaveBeenCalledWith('1');
+    expect(screen.queryByText('Flagged')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Flag order' })).toBeInTheDocument();
+  });
+
+  it('keeps the flag and says so when it could not be removed', async () => {
+    vi.mocked(fetchOrder).mockResolvedValue(order({ order_id: '1', is_flagged: true }));
+    vi.mocked(unflagOrder).mockRejectedValueOnce(new Error('Could not remove the flag (500)'));
+    render(Page, { props: { data: { orderId: '1' } } });
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Remove flag' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The flag could not be removed. Try again.');
+    expect(screen.getByText('Flagged')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove flag' })).toBeEnabled();
   });
 });

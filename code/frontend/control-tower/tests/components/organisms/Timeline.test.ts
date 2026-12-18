@@ -99,3 +99,70 @@ describe('Timeline', () => {
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 });
+
+/** Tests for US-CT-30 AC4: an action the employee started shows in the timeline. */
+describe('Timeline with actions', () => {
+  it('AC4: shows a reprint and a re-delivery with their time, sent by the Control Tower', () => {
+    const events = [
+      orderEvent({ event_id: '1', event_type: 'reprint.requested', producer: 'CONTROL_TOWER', occurred_at: '2026-12-01T09:00:00.000Z' }),
+      orderEvent({ event_id: '2', event_type: 'shipment.redelivery.requested', producer: 'CONTROL_TOWER', occurred_at: '2026-12-02T09:00:00.000Z' }),
+    ];
+
+    render(Timeline, { props: { events } });
+
+    const [reprint, redelivery] = screen.getAllByRole('listitem');
+    expect(reprint).toHaveTextContent('Reprint requested');
+    expect(reprint).toHaveTextContent('1 Dec, 10:00');
+    expect(reprint).toHaveTextContent('Control Tower');
+    expect(redelivery).toHaveTextContent('Re-delivery requested');
+    expect(redelivery).toHaveTextContent('2 Dec, 10:00');
+    expect(redelivery).toHaveTextContent('Control Tower');
+    // An action solves an issue, so it is no issue itself
+    expect(screen.queryByText('Issue')).not.toBeInTheDocument();
+  });
+});
+
+/** Tests for US-CT-16 AC4: a priority change shows in the timeline. */
+describe('Timeline with a priority change', () => {
+  /** A priority change made in the Control Tower, on 1 Dec. */
+  const priorityChange = (isPriority: boolean) =>
+    orderEvent({ event_type: 'order.priority_changed', producer: 'CONTROL_TOWER', occurred_at: '2026-12-01T09:00:00.000Z', payload: { is_priority: isPriority } });
+
+  it('AC4: shows a priority change with its time, made in the Control Tower, as a normal event', () => {
+    render(Timeline, { props: { events: [priorityChange(true)] } });
+
+    const [change] = screen.getAllByRole('listitem');
+    expect(change).toHaveTextContent('Marked as priority');
+    expect(change).toHaveTextContent('1 Dec, 10:00');
+    expect(change).toHaveTextContent('Control Tower');
+    // Not the code of the event, and no issue or return mark
+    expect(change).not.toHaveTextContent('order.priority_changed');
+    expect(screen.queryByText('Issue')).not.toBeInTheDocument();
+    expect(screen.queryByText('Return')).not.toBeInTheDocument();
+  });
+
+  it('AC4: shows that the priority was removed', () => {
+    render(Timeline, { props: { events: [priorityChange(false)] } });
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('Priority removed');
+  });
+});
+
+/** Tests for US-CT-25: a flag shows in the timeline with the issue the employee described. */
+describe('Timeline with a flag', () => {
+  const FLAG = { issue: 'Wrong logo on the mugs', responsible_partner: 'PRINTZ' };
+
+  it('shows the issue under "Order flagged"', () => {
+    render(Timeline, { props: { events: [orderEvent({ event_type: 'order.flagged', producer: 'CONTROL_TOWER', payload: FLAG })] } });
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('Order flagged');
+    expect(screen.getByText('Wrong logo on the mugs')).toBeInTheDocument();
+  });
+
+  it('shows no issue when the flag is removed', () => {
+    render(Timeline, { props: { events: [orderEvent({ event_type: 'order.unflagged', producer: 'CONTROL_TOWER', payload: FLAG })] } });
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('Flag removed');
+    expect(screen.queryByText('Wrong logo on the mugs')).not.toBeInTheDocument();
+  });
+});

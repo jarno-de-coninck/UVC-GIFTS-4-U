@@ -14,7 +14,7 @@ describe('stock page', () => {
       json: async () => ({
         data: [
           {
-            sku: 'TSH-001',
+            sku: 'TSH-WHT-M-001',
             product_name: 'White T-Shirt',
             quantity_on_hand: 100,
             quantity_reserved: 10,
@@ -23,7 +23,7 @@ describe('stock page', () => {
             is_below_reorder_point: false
           },
           {
-            sku: 'MUG-001',
+            sku: 'MUG-WHT-330ML-001',
             product_name: 'Ceramic Mug',
             quantity_on_hand: 15,
             quantity_reserved: 5,
@@ -41,8 +41,8 @@ describe('stock page', () => {
     render(Page);
 
     expect(screen.getByRole('heading', { name: 'Stock' })).toBeInTheDocument();
-    expect(await screen.findByText('TSH-001')).toBeInTheDocument();
-    expect(screen.getByText('MUG-001')).toBeInTheDocument();
+    expect(await screen.findByText('TSH-WHT-M-001')).toBeInTheDocument();
+    expect(screen.getByText('MUG-WHT-330ML-001')).toBeInTheDocument();
     expect(screen.getByText('Low stock', { selector: '.badge' })).toBeInTheDocument();
   });
 
@@ -56,7 +56,7 @@ describe('stock page', () => {
         json: async () => ({
           data: [
             {
-              sku: 'MUG-001',
+              sku: 'MUG-WHT-330ML-001',
               product_name: 'Ceramic Mug',
               quantity_on_hand: 50,
               quantity_reserved: 0,
@@ -72,7 +72,7 @@ describe('stock page', () => {
         json: async () => ({
           data: [
             {
-              sku: 'MUG-001',
+              sku: 'MUG-WHT-330ML-001',
               product_name: 'Ceramic Mug',
               quantity_on_hand: 12,
               quantity_reserved: 0,

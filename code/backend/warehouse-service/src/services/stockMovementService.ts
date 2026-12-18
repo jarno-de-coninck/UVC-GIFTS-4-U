@@ -12,6 +12,7 @@ import type { PaginationParams } from '../lib/pagination.js';
 import { enqueueOutboxEvent } from '../messaging/OutboxRelay.js';
 import type { WarehouseEvent } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
+import { checkAndOrderRestockInTx } from './restockService.js';
 
 const uuidSchema = z.uuid();
 
@@ -191,6 +192,10 @@ async function applyStockMovementInTx(
   };
 
   await enqueueOutboxEvent(tx, stockChangedEvent);
+
+  if (input.quantityDelta < 0) {
+    await checkAndOrderRestockInTx(tx, input.sku, { now });
+  }
 
   return {
     applied: true,

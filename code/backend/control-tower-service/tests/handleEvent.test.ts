@@ -5,9 +5,9 @@
  *
  * @module tests/handleEvent
  */
-import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
-import { envelope, orderReceived, ORDER_ID } from './helpers/events.js';
+import { envelope, exceptionInfo, orderReceived, ORDER_ID } from './helpers/events.js';
 import { fakeConnection } from './helpers/connection.js';
 import { subscribe } from '../src/lib/live.js';
 
@@ -15,7 +15,7 @@ createTestDatabase('test-handle-event');
 
 // Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
 const { prisma } = await import('../src/lib/prisma.js');
-const { handleEvent } = await import('../src/handleEvent.js');
+const { handleEvent, categoryOf } = await import('../src/handleEvent.js');
 
 beforeEach(async () => {
   await clearOrders(prisma);
@@ -44,6 +44,22 @@ describe('handleEvent', () => {
 
     await expect(handleEvent(command)).resolves.toBeUndefined();
     expect(await prisma.orderEvent.count()).toBe(0);
+  });
+
+  it('US-CT-41 AC3: skips a message that arrives again, without an error and without handling it twice', async () => {
+    await handleEvent(envelope('order.received', orderReceived));
+    const delayed = envelope('print.delayed', { order_id: ORDER_ID, print_job_id: '4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09', is_reprint: false, ...exceptionInfo('MACHINE_BREAKDOWN', 'TIME') }, 'PRINTZ');
+    await handleEvent(delayed);
+    // The skip is logged as info (US-CT-39 AC5); silenced here, so the test output stays clean
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+
+    await expect(handleEvent(delayed)).resolves.toBeUndefined();
+    // Before the restore, which also forgets the calls
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('Skipped duplicate event'));
+    info.mockRestore();
+
+    expect(await prisma.orderException.count()).toBe(1);
+    expect(await prisma.orderEvent.count({ where: { eventId: delayed.event_id } })).toBe(1);
   });
 
   it('AC5: saves the event with its type, time and reporting partner', async () => {
@@ -79,6 +95,11 @@ describe('handleEvent', () => {
       category: 'RESTOCK',
       payload: data,
     });
+  });
+
+  it('US-CT-30 AC4: gives the reprint command of the Control Tower its own category, its prefix', () => {
+    // The command goes to the Warehouse, not to PRINTZ, so it is no PRINT event
+    expect(categoryOf('reprint.requested')).toBe('REPRINT');
   });
 
   it('rejects an event type whose prefix is not an event category', async () => {
