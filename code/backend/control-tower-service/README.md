@@ -30,7 +30,7 @@ No event is lost while the Control Tower is down (US-CT-40): RabbitMQ keeps the 
 
 ## Lead time alerts
 
-When the Control Tower starts and every hour after that, it checks the open orders (US-CT-29). An order that takes more than 20% longer than promised gets one alert on the Notifications page. The time starts when the customer placed the order (`placed_at`).
+A minute after the start and then every hour, the Control Tower checks the open orders (US-CT-29). The minute gives it time to handle the events that waited in RabbitMQ, so an order that was delivered in the meantime gets no alert. An order that takes more than 20% longer than promised gets one alert on the Notifications page. The time starts when the customer placed the order (`placed_at`).
 
 ## Emails
 
