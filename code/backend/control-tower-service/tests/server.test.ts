@@ -46,7 +46,8 @@ const sendAllB2bAlerts = jest.fn(async () => {});
 jest.unstable_mockModule('../src/lib/b2bAlerts.js', () => ({ sendAllB2bAlerts }));
 
 /** Fake app, so importing server.ts doesn't open a port. */
-jest.unstable_mockModule('../src/app.js', () => ({ app: { listen: jest.fn() } }));
+const listen = jest.fn();
+jest.unstable_mockModule('../src/app.js', () => ({ app: { listen } }));
 
 jest.spyOn(console, 'log').mockImplementation(() => {});
 const consoleWarn = jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -54,8 +55,28 @@ const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
 // dotenv never overwrites a variable that is already set, so a local .env can't change this
 process.env.RABBITMQ_URL = 'amqp://test';
 
+// RabbitMQ is not available for the first two tries, so the server starts without it (US-CT-40 AC5).
+// setImmediate stays real, to wait for the import below
+jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+const unavailable = new Error('connect ECONNREFUSED');
+connect.mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable);
+
 // ESM mocks only apply to modules imported after the mock is registered
-await import('../src/server.js');
+const started = import('../src/server.js');
+while (connect.mock.calls.length === 0) await new Promise(setImmediate);
+
+/** What the server had done after the first failed try, and how often it had tried just before and right after the pause of 5 seconds. */
+const withoutRabbitMQ = { listens: listen.mock.calls.length, consumers: channel.consume.mock.calls.length, triesBeforePause: 0, triesAfterPause: 0 };
+await jest.advanceTimersByTimeAsync(4999);
+withoutRabbitMQ.triesBeforePause = connect.mock.calls.length;
+await jest.advanceTimersByTimeAsync(1);
+withoutRabbitMQ.triesAfterPause = connect.mock.calls.length;
+// The third try succeeds
+await jest.advanceTimersByTimeAsync(5000);
+await started;
+jest.useRealTimers();
+/** The warnings of the startup, kept because later tests clear the mock. */
+const startupWarnings = [...consoleWarn.mock.calls];
 
 /** Builds a fake RabbitMQ message with a JSON body. */
 const fakeMessage = (body: unknown) => ({ content: Buffer.from(JSON.stringify(body)) }) as ConsumeMessage;
@@ -98,6 +119,30 @@ describe('startup', () => {
   it('consumes both queues with the same callback', () => {
     // deliver is the callback of the orders queue, so every test below also covers the events queue
     expect(channel.consume).toHaveBeenCalledWith('control-tower.events', deliver);
+  });
+});
+
+/** Tests for US-CT-40 AC5: the Control Tower starts and shows the saved orders while RabbitMQ is not available. */
+describe('starting without RabbitMQ', () => {
+  it('AC5: starts the API right away, before there is a connection', () => {
+    expect(withoutRabbitMQ.listens).toBe(1);
+    expect(withoutRabbitMQ.consumers).toBe(0);
+  });
+
+  it('AC5: tries again every 5 seconds until RabbitMQ is available, then receives the events', () => {
+    expect(withoutRabbitMQ.triesBeforePause).toBe(1);
+    expect(withoutRabbitMQ.triesAfterPause).toBe(2);
+    expect(connect).toHaveBeenCalledTimes(3);
+    expect(channel.consume).toHaveBeenCalledTimes(2);
+  });
+
+  it('AC5: logs every failed try with the reason', () => {
+    const warning = ['RabbitMQ is not available, trying again in 5 seconds:', unavailable];
+    expect(startupWarnings).toEqual([warning, warning]);
+  });
+
+  it('AC5: opens the port only once', () => {
+    expect(listen).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -4,7 +4,7 @@ The Control Tower follows every order through the supply chain. For now it recei
 
 ## Quick Start
 
-Needs Node.js 24 and a running RabbitMQ (`docker compose up -d rabbitmq` in `code/backend`).
+Needs Node.js 24, and RabbitMQ to receive events (`docker compose up -d rabbitmq` in `code/backend`).
 
 ```bash
 cp .env.example .env
@@ -27,6 +27,12 @@ npm run prisma:migrate  # Apply migrations locally; after a schema change it cre
 ## After a restart
 
 No event is lost while the Control Tower is down (US-CT-40): RabbitMQ keeps the events in its durable queues, and after a restart the Control Tower handles them one at a time, in the order they were sent (`prefetch(1)` in `src/server.ts`). A message that arrives again, because the Control Tower went down before it acked it, is skipped: its `event_id` is already in the event log (US-CT-41). The log shows it as info, `Skipped duplicate event <event_id> (<event_type>): already handled`, not as an error (US-CT-39).
+
+## Without RabbitMQ
+
+The Control Tower also starts while RabbitMQ is not available (US-CT-40 AC5): the overview shows the saved orders, and the log shows `RabbitMQ is not available, trying again in 5 seconds` until it is connected. Actions of the employee, such as sending a message to a partner, are saved and sent after that.
+
+When RabbitMQ stops while the Control Tower is running, the service stops too. Docker starts it again, and it then waits for RabbitMQ in the same way.
 
 ## Events that keep failing
 

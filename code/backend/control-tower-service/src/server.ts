@@ -1,13 +1,13 @@
 /**
  * Entry point for the control-tower-service.
  *
- * Receives the events of all partners, passes them to handleEvent, and starts the REST API.
+ * Starts the REST API, then receives the events of all partners and passes them to handleEvent.
  *
  * @module server
  */
 // Must be the first import: the code below reads process.env
 import 'dotenv/config';
-import amqp, { type ConsumeMessage } from 'amqplib';
+import amqp, { type ChannelModel, type ConsumeMessage } from 'amqplib';
 import { handleEvent } from './handleEvent.js';
 import { startOutbox } from './lib/outbox.js';
 import { sendAllB2bAlerts } from './lib/b2bAlerts.js';
@@ -34,7 +34,29 @@ const MAX_RETRIES = 3;
 /** Pause before each retry, so a short problem, like a locked database, has time to pass. */
 const RETRY_DELAY_MS = 1000;
 
-const connection = await amqp.connect(process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672');
+/** Pause before the next try to connect, while RabbitMQ is not available. */
+const CONNECT_RETRY_MS = 5000;
+
+// Docker stops the service with SIGTERM: send the waiting B2B emails first, so a restart doesn't lose them (US-CT-26)
+process.once('SIGTERM', () => void sendAllB2bAlerts().finally(() => process.exit(0)));
+
+// Before connecting: the saved orders can be seen while RabbitMQ is not available (US-CT-40 AC5)
+const PORT = process.env.PORT || 4007;
+app.listen(PORT, () => console.log(`Control Tower API running at http://localhost:${PORT}`));
+
+/** Connects to RabbitMQ, and keeps trying until it is available. */
+async function connectToRabbitMQ(): Promise<ChannelModel> {
+  for (;;) {
+    try {
+      return await amqp.connect(process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672');
+    } catch (error) {
+      console.warn(`RabbitMQ is not available, trying again in ${CONNECT_RETRY_MS / 1000} seconds:`, error);
+      await new Promise((resolve) => setTimeout(resolve, CONNECT_RETRY_MS));
+    }
+  }
+}
+
+const connection = await connectToRabbitMQ();
 // amqplib doesn't reconnect by itself: without this the service keeps running but gets no events anymore.
 // So it stops instead, and Docker (restart: unless-stopped) starts it again with a new connection
 connection.on('error', (error) => console.error('RabbitMQ connection error:', error));
@@ -99,9 +121,3 @@ console.log(`Waiting for events on queues "${ORDERS_QUEUE}" and "${EVENTS_QUEUE}
 startOutbox((routingKey, content) =>
   channel.publish(EVENTS_EXCHANGE, routingKey, content, { persistent: true, contentType: 'application/json' }),
 );
-
-// Docker stops the service with SIGTERM: send the waiting B2B emails first, so a restart doesn't lose them (US-CT-26)
-process.once('SIGTERM', () => void sendAllB2bAlerts().finally(() => process.exit(0)));
-
-const PORT = process.env.PORT || 4007;
-app.listen(PORT, () => console.log(`Control Tower API running at http://localhost:${PORT}`));
