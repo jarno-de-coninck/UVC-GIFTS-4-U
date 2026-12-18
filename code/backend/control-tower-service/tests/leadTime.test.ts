@@ -5,7 +5,7 @@
  *
  * @module tests/leadTime
  */
-import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach, afterEach, afterAll } from '@jest/globals';
 import request from 'supertest';
 import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
 import { envelope, exceptionInfo, orderReceived, ORDER_ID } from './helpers/events.js';
@@ -17,7 +17,7 @@ createTestDatabase('test-lead-time');
 // Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
 const { prisma } = await import('../src/lib/prisma.js');
 const { handleEvent } = await import('../src/handleEvent.js');
-const { checkLeadTimes } = await import('../src/leadTime.js');
+const { checkLeadTimes, startLeadTimeChecks } = await import('../src/leadTime.js');
 const { app } = await import('../src/app.js');
 
 /** The test order is promised in 5 days, so the limit of 120% is 6 days: 7 December, 12:00. */
@@ -95,6 +95,62 @@ describe('checkLeadTimes', () => {
     await checkLeadTimes(TOO_LATE);
     expect(browser.write.mock.calls).toEqual([['data: orders-changed\n\n']]);
     browser.close();
+  });
+});
+
+/** Tests for US-CT-29 AC2: the check runs by itself while the Control Tower is running. */
+describe('startLeadTimeChecks', () => {
+  const HOUR = 60 * 60 * 1000;
+  let stop = () => {};
+
+  /** Lets a check that was started finish: setImmediate stays real, so the database can answer. */
+  const finishCheck = async () => {
+    for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  };
+
+  /** Starts the checks at a moment, with a fake clock. */
+  const startAt = async (now: Date) => {
+    jest.useFakeTimers({ now, doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+    stop = startLeadTimeChecks();
+    await finishCheck();
+  };
+
+  afterEach(() => {
+    stop();
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  it('AC2: checks right away', async () => {
+    await startAt(TOO_LATE);
+
+    expect(await alerts()).toHaveLength(1);
+  });
+
+  it('AC2: checks again after an hour, not earlier', async () => {
+    await startAt(AT_LIMIT);
+
+    jest.advanceTimersByTime(HOUR - 1);
+    await finishCheck();
+    expect(await alerts()).toEqual([]);
+
+    jest.advanceTimersByTime(1);
+    await finishCheck();
+    expect(await alerts()).toEqual([expect.objectContaining({ sentAt: new Date(AT_LIMIT.getTime() + HOUR) })]);
+  });
+
+  it('logs a check that fails, and checks again an hour later', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const error = new Error('database is locked');
+    const findMany = jest.spyOn(prisma.trackedOrder, 'findMany').mockRejectedValueOnce(error);
+
+    await startAt(TOO_LATE);
+    expect(consoleError).toHaveBeenCalledWith('Could not check the lead times, trying again in an hour:', error);
+
+    jest.advanceTimersByTime(HOUR);
+    await finishCheck();
+    expect(findMany).toHaveBeenCalledTimes(2);
+    expect(await alerts()).toHaveLength(1);
   });
 });
 
