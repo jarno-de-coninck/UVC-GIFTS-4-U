@@ -31,6 +31,36 @@ const receiveOrderAt = (occurredAt: string) => {
   return handleEvent({ ...envelope('order.received', order, 'WEBSHOP', orderId), occurred_at: occurredAt });
 };
 
+/** The SKU of the stock tests: the mug. */
+const SKU = 'MUG-WHT-330ML-001';
+
+/** Sends a stock.level_changed of the Warehouse, as in products/api-message-design.md: `available` of `sku` left at `occurredAt`. */
+const stockAt = (available: number, occurredAt: string, sku = SKU) =>
+  handleEvent({
+    ...envelope(
+      'stock.level_changed',
+      {
+        sku,
+        product_name: 'Mug',
+        quantity_on_hand: available,
+        quantity_reserved: 0,
+        quantity_available: available,
+        reorder_point: 100,
+        physical_store_stock: 0,
+        quantity_delta: -1,
+      },
+      'WAREHOUSE',
+      randomUUID(),
+    ),
+    occurred_at: occurredAt,
+  });
+
+/** The stock levels per week of SKU in the period. */
+const stockLevels = async (from: string, to: string) => {
+  const res = await request(app).get(`/trends?from=${from}&to=${to}&sku=${SKU}`);
+  return res.body.data.map((week: { stock_level: number | null }) => week.stock_level);
+};
+
 beforeEach(async () => {
   await clearOrders(prisma);
 });
@@ -96,5 +126,53 @@ describe('GET /trends', () => {
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: { code: 'VALIDATION_FAILED', message: 'from must be a date as YYYY-MM-DD.' } });
+  });
+});
+
+/** Tests for US-CT-34 AC2: the stock level of a chosen SKU per week. */
+describe('GET /trends with sku', () => {
+  it('AC2: shows the stock level at the end of every week, also for a week without a change', async () => {
+    await stockAt(40, '2026-11-17T10:00:00Z');
+    await stockAt(25, '2026-11-19T10:00:00Z');
+
+    const res = await request(app).get(`/trends?from=2026-11-16&to=2026-11-29&sku=${SKU}`);
+
+    expect(res.body.data).toEqual([
+      { week_start_date: '2026-11-16', order_count: 0, stock_level: 25 },
+      { week_start_date: '2026-11-23', order_count: 0, stock_level: 25 },
+    ]);
+  });
+
+  it('AC2: shows no stock level for the weeks before the first known level', async () => {
+    await stockAt(40, '2026-11-24T10:00:00Z');
+
+    expect(await stockLevels('2026-11-16', '2026-11-29')).toEqual([null, 40]);
+  });
+
+  it('AC2: starts with the level from before the period', async () => {
+    await stockAt(60, '2026-10-01T10:00:00Z');
+
+    expect(await stockLevels('2026-11-16', '2026-11-29')).toEqual([60, 60]);
+  });
+
+  it('AC2: ignores the stock levels of other SKUs', async () => {
+    await stockAt(99, '2026-11-17T10:00:00Z', 'TSH-WHT-M-001');
+    await stockAt(30, '2026-11-24T10:00:00Z');
+
+    expect(await stockLevels('2026-11-16', '2026-11-29')).toEqual([null, 30]);
+  });
+
+  it('AC2: keeps the newest level of a week when an older one arrives late', async () => {
+    await stockAt(25, '2026-11-19T10:00:00Z');
+    await stockAt(40, '2026-11-17T10:00:00Z');
+
+    expect(await stockLevels('2026-11-16', '2026-11-22')).toEqual([25]);
+  });
+
+  it('AC2: counts a change at Monday 00:30 in Amsterdam in the new week, though it is still Sunday in UTC', async () => {
+    await stockAt(40, '2026-11-17T10:00:00Z');
+    await stockAt(25, '2026-11-22T23:30:00Z');
+
+    expect(await stockLevels('2026-11-16', '2026-11-29')).toEqual([40, 25]);
   });
 });

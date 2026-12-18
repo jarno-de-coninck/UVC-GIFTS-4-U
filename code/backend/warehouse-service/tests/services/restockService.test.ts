@@ -49,17 +49,17 @@ describe('restockService (US-WH-12 & US-WH-14)', () => {
     const sender: MessageSender = { send: jest.fn(async () => {}) };
     const relay = new OutboxRelay(prisma, new EventPublisher(sender));
 
-    // MUG-001 starts at 200 with reorder point 100 and batch size 250
+    // MUG-WHT-330ML-001 starts at 110 with reorder point 50 and batch size 125
     await recordBlanksShipped(
-      { sku: 'MUG-001', quantity: 110, orderId: 'ord-1', idempotencyKey: 'auto-1' },
+      { sku: 'MUG-WHT-330ML-001', quantity: 70, orderId: 'ord-1', idempotencyKey: 'auto-1' },
       prisma,
     );
 
-    const orders = await prisma.restockOrder.findMany({ where: { sku: 'MUG-001' } });
+    const orders = await prisma.restockOrder.findMany({ where: { sku: 'MUG-WHT-330ML-001' } });
     expect(orders).toHaveLength(1);
     expect(orders[0]).toMatchObject({
-      sku: 'MUG-001',
-      quantityOrdered: 250,
+      sku: 'MUG-WHT-330ML-001',
+      quantityOrdered: 125,
       triggerType: RestockTrigger.AUTOMATIC,
       status: RestockStatus.ORDERED,
     });
@@ -72,8 +72,8 @@ describe('restockService (US-WH-12 & US-WH-14)', () => {
         correlation_id: orders[0].restockOrderId,
         data: expect.objectContaining({
           restock_order_id: orders[0].restockOrderId,
-          sku: 'MUG-001',
-          quantity_ordered: 250,
+          sku: 'MUG-WHT-330ML-001',
+          quantity_ordered: 125,
           trigger_type: 'AUTOMATIC',
         }),
       }),
@@ -81,64 +81,76 @@ describe('restockService (US-WH-12 & US-WH-14)', () => {
 
     // AC2: dropping further while the restock order is still open does not create a second order
     await recordBlanksShipped(
-      { sku: 'MUG-001', quantity: 20, orderId: 'ord-2', idempotencyKey: 'auto-2' },
+      { sku: 'MUG-WHT-330ML-001', quantity: 10, orderId: 'ord-2', idempotencyKey: 'auto-2' },
       prisma,
     );
-    expect(await prisma.restockOrder.count({ where: { sku: 'MUG-001' } })).toBe(1);
+    expect(await prisma.restockOrder.count({ where: { sku: 'MUG-WHT-330ML-001' } })).toBe(1);
   });
 
   it('US-WH-12 AC3: uses an updated default reorder point on the next check', async () => {
-    // MUG-001 has 200 on hand; raising reorder point to 220 triggers a restock on the next check
+    // MUG-WHT-330ML-001 has 110 on hand; raising reorder point to 130 triggers a restock on the next check
     await prisma.inventoryItem.update({
-      where: { sku: 'MUG-001' },
-      data: { defaultReorderPoint: 220 },
+      where: { sku: 'MUG-WHT-330ML-001' },
+      data: { defaultReorderPoint: 130 },
     });
 
-    const result = await checkAndOrderRestock('MUG-001', { avgDailySales: 0 }, prisma);
+    const result = await checkAndOrderRestock('MUG-WHT-330ML-001', { avgDailySales: 0 }, prisma);
     expect(result).not.toBeNull();
-    expect(result?.event.data.quantity_ordered).toBe(250);
+    expect(result?.event.data.quantity_ordered).toBe(125);
   });
 
   it('US-WH-14 AC1: reorders when projected stock in 14 days drops below the reorder point', async () => {
-    // MUG-001 has 200 on hand, reorder point 100.
-    // At 10 units/day over 14 days -> expected stock = 200 - 140 = 60 < 100 -> reorder!
-    const result = await checkAndOrderRestock('MUG-001', { avgDailySales: 10 }, prisma);
+    // MUG-WHT-330ML-001 has 110 on hand, reorder point 50.
+    // At 5 units/day over 14 days -> expected stock = 110 - 70 = 40 < 50 -> reorder!
+    const result = await checkAndOrderRestock('MUG-WHT-330ML-001', { avgDailySales: 5 }, prisma);
 
     expect(result).not.toBeNull();
-    expect(result?.event.data.sku).toBe('MUG-001');
+    expect(result?.event.data.sku).toBe('MUG-WHT-330ML-001');
   });
 
   it('US-WH-14 AC2: applies a seasonal threshold starting within 14 days', async () => {
     const now = new Date('2026-12-01T10:00:00Z');
     await prisma.seasonalThreshold.create({
       data: {
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         label: 'Christmas peak',
-        minStockLevel: 260,
-        batchSize: 400,
+        minStockLevel: 150,
+        batchSize: 200,
         startDate: new Date('2026-12-10T00:00:00Z'), // 9 days ahead (< 14 days)
         endDate: new Date('2026-12-31T23:59:59Z'),
       },
     });
 
-    const result = await checkAndOrderRestock('MUG-001', { now, avgDailySales: 0 }, prisma);
+    const result = await checkAndOrderRestock(
+      'MUG-WHT-330ML-001',
+      { now, avgDailySales: 0 },
+      prisma,
+    );
 
     expect(result).not.toBeNull();
-    expect(result?.event.data.quantity_ordered).toBe(400);
+    expect(result?.event.data.quantity_ordered).toBe(200);
     expect(result?.event.data.requested_delivery_date).toBe('2026-12-15T10:00:00.000Z');
   });
 
   it('US-WH-14 AC3: uses an updated lead time setting on the next check', async () => {
     const now = new Date('2026-12-01T10:00:00Z');
-    // At 10 units/day: with 7-day lead time -> 200 - 70 = 130 >= 100 (no reorder)
+    // At 5 units/day: with 7-day lead time -> 110 - 35 = 75 >= 50 (no reorder)
     setRestockLeadTimeDays(7);
-    const shortLead = await checkAndOrderRestock('MUG-001', { now, avgDailySales: 10 }, prisma);
+    const shortLead = await checkAndOrderRestock(
+      'MUG-WHT-330ML-001',
+      { now, avgDailySales: 5 },
+      prisma,
+    );
     expect(shortLead).toBeNull();
 
-    // With 12-day lead time -> 200 - 120 = 80 < 100 (reorders, delivery date = +12 days)
-    setRestockLeadTimeDays(12);
-    const longerLead = await checkAndOrderRestock('MUG-001', { now, avgDailySales: 10 }, prisma);
+    // With 13-day lead time -> 110 - 65 = 45 < 50 (reorders, delivery date = +13 days)
+    setRestockLeadTimeDays(13);
+    const longerLead = await checkAndOrderRestock(
+      'MUG-WHT-330ML-001',
+      { now, avgDailySales: 5 },
+      prisma,
+    );
     expect(longerLead).not.toBeNull();
-    expect(longerLead?.event.data.requested_delivery_date).toBe('2026-12-13T10:00:00.000Z');
+    expect(longerLead?.event.data.requested_delivery_date).toBe('2026-12-14T10:00:00.000Z');
   });
 });

@@ -34,7 +34,7 @@ describe('seasonal thresholds routes', () => {
     const end = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
     const created = await request(app).post('/seasonal-thresholds').send({
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       label: 'Christmas 2026',
       min_stock_level: 250,
       batch_size: 400,
@@ -44,7 +44,7 @@ describe('seasonal thresholds routes', () => {
 
     expect(created.status).toBe(201);
     expect(created.body).toMatchObject({
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       label: 'Christmas 2026',
       min_stock_level: 250,
       batch_size: 400,
@@ -53,7 +53,7 @@ describe('seasonal thresholds routes', () => {
     });
     const thresholdId: string = created.body.threshold_id;
 
-    const inv = await request(app).get('/inventory/MUG-001');
+    const inv = await request(app).get('/inventory/MUG-WHT-330ML-001');
     expect(inv.status).toBe(200);
     expect(inv.body.reorder_point).toBe(250);
     expect(inv.body.is_below_reorder_point).toBe(true);
@@ -64,7 +64,7 @@ describe('seasonal thresholds routes', () => {
     expect(list.body.data[0].threshold_id).toBe(thresholdId);
 
     const updated = await request(app).put(`/seasonal-thresholds/${thresholdId}`).send({
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       label: 'Christmas Peak 2026',
       min_stock_level: 300,
       batch_size: 450,
@@ -83,7 +83,7 @@ describe('seasonal thresholds routes', () => {
 
   it('AC3: rejects end_date before or equal to start_date and invalid payloads with 400', async () => {
     const before = await request(app).post('/seasonal-thresholds').send({
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       label: 'Bad range',
       min_stock_level: 150,
       batch_size: 200,
@@ -95,7 +95,7 @@ describe('seasonal thresholds routes', () => {
     expect(before.body.error.message).toContain('end_date');
 
     const same = await request(app).post('/seasonal-thresholds').send({
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       label: 'Same day',
       min_stock_level: 150,
       batch_size: 200,
@@ -105,7 +105,7 @@ describe('seasonal thresholds routes', () => {
     expect(same.status).toBe(400);
 
     const badCalendar = await request(app).post('/seasonal-thresholds').send({
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       label: 'Impossible date',
       min_stock_level: 150,
       batch_size: 200,
@@ -117,7 +117,7 @@ describe('seasonal thresholds routes', () => {
 
   it('returns 409 CONFLICT when creating or updating an overlapping threshold for the same SKU', async () => {
     const first = await request(app).post('/seasonal-thresholds').send({
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       label: 'December Peak',
       min_stock_level: 200,
       batch_size: 300,
@@ -127,7 +127,7 @@ describe('seasonal thresholds routes', () => {
     expect(first.status).toBe(201);
 
     const overlap = await request(app).post('/seasonal-thresholds').send({
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       label: 'Christmas Overlap',
       min_stock_level: 250,
       batch_size: 350,
@@ -139,7 +139,7 @@ describe('seasonal thresholds routes', () => {
 
     // Different SKU in the same period is allowed
     const otherSku = await request(app).post('/seasonal-thresholds').send({
-      sku: 'TSH-001',
+      sku: 'TSH-WHT-M-001',
       label: 'December Shirts',
       min_stock_level: 300,
       batch_size: 400,
@@ -150,7 +150,7 @@ describe('seasonal thresholds routes', () => {
 
     // Non-overlapping period on the same SKU is allowed, then updating it to overlap fails with 409
     const january = await request(app).post('/seasonal-thresholds').send({
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       label: 'January Sale',
       min_stock_level: 180,
       batch_size: 250,
@@ -162,7 +162,7 @@ describe('seasonal thresholds routes', () => {
     const overlapOnUpdate = await request(app)
       .put(`/seasonal-thresholds/${january.body.threshold_id}`)
       .send({
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         label: 'January Extended',
         min_stock_level: 180,
         batch_size: 250,
@@ -186,7 +186,7 @@ describe('seasonal thresholds routes', () => {
     expect(unknownSku.body.error.code).toBe('NOT_FOUND');
 
     const unknownUpdate = await request(app).put('/seasonal-thresholds/missing-id').send({
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       label: 'Ghost',
       min_stock_level: 10,
       batch_size: 50,

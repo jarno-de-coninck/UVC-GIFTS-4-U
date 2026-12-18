@@ -11,6 +11,7 @@ import type { OrderReceivedEvent } from '../messaging/incomingSchemas.js';
 import type { WarehouseEvent } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
 import { checkAndOrderRestockInTx } from './restockService.js';
+import { parcelForItems, PRINTZ_ADDRESS, WAREHOUSE_ADDRESS } from './skuDimensions.js';
 
 export interface StockShortage {
   sku: string;
@@ -23,6 +24,11 @@ export type StockOutOfStockEventPayload = Extract<
   WarehouseEvent,
   { event_type: 'stock.out_of_stock' }
 >;
+export type PrintRequestedEventPayload = Extract<WarehouseEvent, { event_type: 'print.requested' }>;
+export type TransportRequestedEventPayload = Extract<
+  WarehouseEvent,
+  { event_type: 'transport.requested' }
+>;
 
 export type ReserveOrderResult =
   | { status: 'DUPLICATE' }
@@ -31,7 +37,22 @@ export type ReserveOrderResult =
       shortages: StockShortage[];
       events: StockOutOfStockEventPayload[];
     }
-  | { status: 'RESERVED'; event: StockReservedEventPayload };
+  | {
+      status: 'RESERVED';
+      event: StockReservedEventPayload;
+      printCommand?: PrintRequestedEventPayload;
+      transportCommand?: TransportRequestedEventPayload;
+    };
+
+const PRINT_LEAD_BUFFER_MS = 2 * 24 * 60 * 60 * 1000;
+
+function computeRequiredReadyDate(promisedDeliveryDate: string, now: Date): string {
+  const promisedMs = Date.parse(promisedDeliveryDate);
+  const targetMs = Number.isNaN(promisedMs)
+    ? now.getTime() + PRINT_LEAD_BUFFER_MS
+    : Math.max(now.getTime(), promisedMs - PRINT_LEAD_BUFFER_MS);
+  return new Date(targetMs).toISOString();
+}
 
 let reservationQueue: Promise<void> = Promise.resolve();
 
@@ -178,11 +199,14 @@ export function reserveOrder(
         });
       }
 
+      const now = new Date();
+      const nowIso = now.toISOString();
+
       const reservedEvent: StockReservedEventPayload = {
         event_id: randomUUID(),
         event_type: RoutingKey.STOCK_RESERVED,
         event_version: 1,
-        occurred_at: new Date().toISOString(),
+        occurred_at: nowIso,
         producer: 'WAREHOUSE',
         correlation_id: orderId,
         causation_id: event.event_id,
@@ -196,10 +220,59 @@ export function reserveOrder(
       await enqueueOutboxEvent(tx, reservedEvent);
 
       for (const sku of skus) {
-        await checkAndOrderRestockInTx(tx, sku);
+        await checkAndOrderRestockInTx(tx, sku, { now });
       }
 
-      return { status: 'RESERVED', event: reservedEvent };
+      const printItems = items.filter((item) => item.personalisation !== undefined);
+      if (printItems.length === 0) {
+        return { status: 'RESERVED', event: reservedEvent };
+      }
+
+      const printCommand: PrintRequestedEventPayload = {
+        event_id: randomUUID(),
+        event_type: RoutingKey.PRINT_REQUESTED,
+        event_version: 1,
+        occurred_at: nowIso,
+        producer: 'WAREHOUSE',
+        correlation_id: orderId,
+        causation_id: event.event_id,
+        data: {
+          print_job_id: randomUUID(),
+          order_id: orderId,
+          order_number: event.data.order_number,
+          is_priority: isPriority,
+          is_reprint: false,
+          items: printItems,
+          ship_to: event.data.delivery_address,
+          required_ready_date: computeRequiredReadyDate(event.data.promised_delivery_date, now),
+        },
+      };
+
+      const transportCommand: TransportRequestedEventPayload = {
+        event_id: randomUUID(),
+        event_type: RoutingKey.TRANSPORT_REQUESTED,
+        event_version: 1,
+        occurred_at: nowIso,
+        producer: 'WAREHOUSE',
+        correlation_id: orderId,
+        causation_id: event.event_id,
+        data: {
+          request_id: randomUUID(),
+          leg: 'WAREHOUSE_TO_PRINTZ',
+          reference_type: 'ORDER',
+          reference_id: orderId,
+          origin: { ...WAREHOUSE_ADDRESS },
+          destination: { ...PRINTZ_ADDRESS },
+          parcel: parcelForItems(printItems),
+          is_priority: isPriority,
+          requested_pickup_date: nowIso,
+        },
+      };
+
+      await enqueueOutboxEvent(tx, printCommand);
+      await enqueueOutboxEvent(tx, transportCommand);
+
+      return { status: 'RESERVED', event: reservedEvent, printCommand, transportCommand };
     }),
   );
 }

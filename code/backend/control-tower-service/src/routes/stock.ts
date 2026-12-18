@@ -28,7 +28,7 @@ stockRouter.get('/', async (req, res) => {
 /**
  * `GET /stock/:sku/affected-orders` - one page of the open orders that wait for this SKU (US-CT-23):
  * orders with an item of this SKU that have no stock reserved yet, so still ORDER_RECEIVED.
- * An SKU without such orders gives an empty list.
+ * B2B orders come first, then B2C (US-CT-23 AC3). An SKU without such orders gives an empty list.
  *
  * @example
  * // Request

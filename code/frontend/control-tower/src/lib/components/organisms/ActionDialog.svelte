@@ -6,6 +6,10 @@
   let {
     title,
     description,
+    textLabel = 'Reason',
+    emptyError = 'Enter a reason.',
+    submitLabel = 'Send request',
+    maxlength,
     send,
     onsent,
     onclose,
@@ -15,20 +19,28 @@
     title: string;
     /** Which order or product the request is about, and where it goes */
     description: string;
-    /** Sends the request with the reason the employee entered; throws when the API refuses it */
-    send: (reason: string) => Promise<void>;
+    /** The label of the text field */
+    textLabel?: string;
+    /** Shown when the text field holds only spaces */
+    emptyError?: string;
+    /** The text of the main button */
+    submitLabel?: string;
+    /** The longest text the API accepts; left out when it has no limit */
+    maxlength?: number;
+    /** Sends the request with the text the employee entered; throws when the API refuses it */
+    send: (text: string) => Promise<void>;
     /** Called after the request was sent */
     onsent: () => void;
     /** Called when the employee cancels */
     onclose: () => void;
-    /** The fields of this action, shown above the reason; left out when the reason is all it needs */
+    /** The fields of this action, shown above the text field; left out when the text is all it needs */
     children?: Snippet;
   } = $props();
 
   /** Unique per dialog, so the dialog is named by its own title */
   const titleId = $props.id();
 
-  let reason = $state('');
+  let text = $state('');
   /** Why the last send failed, shown above the buttons */
   let error = $state('');
   /** True while the request is on its way, so a double click doesn't send it twice */
@@ -37,14 +49,14 @@
   /** Sends the request; the dialog stays open when it fails, with why it failed. */
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    // `required` accepts a reason of only spaces, which the API refuses
-    if (!reason.trim()) {
-      error = 'Enter a reason.';
+    // `required` accepts a text of only spaces, which the API refuses
+    if (!text.trim()) {
+      error = emptyError;
       return;
     }
     sending = true;
     try {
-      await send(reason);
+      await send(text);
       onsent();
     } catch (err) {
       // A conflict won't go away by trying again, so the employee reads why
@@ -80,13 +92,13 @@
       <p class="mb-3">{description}</p>
       {@render children?.()}
       <label class={label}>
-        Reason
-        <textarea class={field} rows="3" required bind:value={reason}></textarea>
+        {textLabel}
+        <textarea class={field} rows="3" required {maxlength} bind:value={text}></textarea>
       </label>
       {#if error}
         <p role="alert" class="mb-3 font-semibold text-magenta">{error}</p>
       {/if}
-      <button type="submit" class="{button} bg-yellow" disabled={sending}>Send request</button>
+      <button type="submit" class="{button} bg-yellow" disabled={sending}>{submitLabel}</button>
       <button type="button" class="{button} mt-3 bg-page" onclick={onclose}>Cancel</button>
     </form>
   </div>

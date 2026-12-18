@@ -20,12 +20,12 @@ afterAll(async () => {
 });
 
 describe('warehouse database seed', () => {
-  it('seeds all 6 GIFTS-4-U SKUs with starting stock and reorder points on an empty DB', async () => {
+  it('seeds all 24 GIFTS-4-U SKUs with starting stock and reorder points on an empty DB', async () => {
     await seedInventory(prisma);
 
     const items = await prisma.inventoryItem.findMany({ orderBy: { sku: 'asc' } });
 
-    expect(items).toHaveLength(6);
+    expect(items).toHaveLength(24);
     expect(items.map((i) => i.sku)).toEqual(
       [...DEFAULT_SKUS].map((s) => s.sku).sort(),
     );
@@ -40,16 +40,16 @@ describe('warehouse database seed', () => {
   it('does not overwrite existing stock or duplicate rows when run twice', async () => {
     await seedInventory(prisma);
     await prisma.inventoryItem.update({
-      where: { sku: 'MUG-001' },
+      where: { sku: 'MUG-WHT-330ML-001' },
       data: { quantityOnHand: 42 },
     });
 
     await seedInventory(prisma);
 
     const items = await prisma.inventoryItem.findMany();
-    const mug = await prisma.inventoryItem.findUnique({ where: { sku: 'MUG-001' } });
+    const mug = await prisma.inventoryItem.findUnique({ where: { sku: 'MUG-WHT-330ML-001' } });
 
-    expect(items).toHaveLength(6);
+    expect(items).toHaveLength(24);
     expect(mug?.quantityOnHand).toBe(42);
   });
 });
