@@ -8,6 +8,10 @@ import { notifyOrdersChanged } from './lib/live.js';
 
 /** How often the lead times are checked: every hour (US-CT-29 AC2). */
 const LEAD_TIME_INTERVAL_MS = 60 * 60 * 1000;
+
+/** Pause before the first check: the events that waited in RabbitMQ during a restart are handled first, e.g. a delivery. */
+const FIRST_CHECK_MS = 60 * 1000;
+
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
 /** An order is late enough for an alert above this part of its promised lead time: 20% longer (FR028). */
@@ -41,14 +45,17 @@ export async function checkLeadTimes(now = new Date()): Promise<void> {
 }
 
 /**
- * Runs {@link checkLeadTimes} now and then every {@link LEAD_TIME_INTERVAL_MS}. Now too, so a restart doesn't delay an alert.
+ * Runs {@link checkLeadTimes} after {@link FIRST_CHECK_MS}, so a restart hardly delays an alert, and every {@link LEAD_TIME_INTERVAL_MS}.
  * A check that fails is logged, and tried again on the next one.
  *
  * @returns A function that stops the checks.
  */
 export function startLeadTimeChecks(): () => void {
   const check = () => void checkLeadTimes().catch((error) => console.error('Could not check the lead times, trying again in an hour:', error));
-  check();
+  const first = setTimeout(check, FIRST_CHECK_MS);
   const timer = setInterval(check, LEAD_TIME_INTERVAL_MS);
-  return () => clearInterval(timer);
+  return () => {
+    clearTimeout(first);
+    clearInterval(timer);
+  };
 }

@@ -100,19 +100,20 @@ describe('checkLeadTimes', () => {
 
 /** Tests for US-CT-29 AC2: the check runs by itself while the Control Tower is running. */
 describe('startLeadTimeChecks', () => {
-  const HOUR = 60 * 60 * 1000;
+  const MINUTE = 60 * 1000;
+  const HOUR = 60 * MINUTE;
   let stop = () => {};
 
-  /** Lets a check that was started finish: setImmediate stays real, so the database can answer. */
-  const finishCheck = async () => {
+  /** Moves the fake clock and lets a check that starts then finish: setImmediate stays real, so the database can answer. */
+  const wait = async (ms: number) => {
+    jest.advanceTimersByTime(ms);
     for (let i = 0; i < 20; i++) await new Promise(setImmediate);
   };
 
-  /** Starts the checks at a moment, with a fake clock. */
-  const startAt = async (now: Date) => {
-    jest.useFakeTimers({ now, doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+  /** Starts the checks with a fake clock, a minute before `firstCheck`. */
+  const startBefore = (firstCheck: Date) => {
+    jest.useFakeTimers({ now: firstCheck.getTime() - MINUTE, doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
     stop = startLeadTimeChecks();
-    await finishCheck();
   };
 
   afterEach(() => {
@@ -121,22 +122,34 @@ describe('startLeadTimeChecks', () => {
     jest.useRealTimers();
   });
 
-  it('AC2: checks right away', async () => {
-    await startAt(TOO_LATE);
+  it('AC2: checks a minute after the start', async () => {
+    startBefore(TOO_LATE);
 
-    expect(await alerts()).toHaveLength(1);
+    await wait(MINUTE);
+
+    expect(await alerts()).toEqual([expect.objectContaining({ sentAt: TOO_LATE })]);
   });
 
-  it('AC2: checks again after an hour, not earlier', async () => {
-    await startAt(AT_LIMIT);
+  it('AC5: creates no alert for an order that was delivered while the Control Tower was down', async () => {
+    startBefore(TOO_LATE);
+    await wait(MINUTE - 1);
 
-    jest.advanceTimersByTime(HOUR - 1);
-    await finishCheck();
+    // It waited in RabbitMQ and is handled after the start
+    await handleEvent(envelope('shipment.delivered', { order_id: ORDER_ID, leg: 'PRINTZ_TO_CUSTOMER' }, 'DHL'));
+    await wait(HOUR);
+
+    expect(await alerts()).toEqual([]);
+  });
+
+  it('AC2: checks again an hour after the start, not earlier', async () => {
+    // The first check is at the limit, so it gives no alert yet
+    startBefore(AT_LIMIT);
+
+    await wait(HOUR - 1);
     expect(await alerts()).toEqual([]);
 
-    jest.advanceTimersByTime(1);
-    await finishCheck();
-    expect(await alerts()).toEqual([expect.objectContaining({ sentAt: new Date(AT_LIMIT.getTime() + HOUR) })]);
+    await wait(1);
+    expect(await alerts()).toEqual([expect.objectContaining({ sentAt: new Date(AT_LIMIT.getTime() - MINUTE + HOUR) })]);
   });
 
   it('logs a check that fails, and checks again an hour later', async () => {
@@ -144,11 +157,11 @@ describe('startLeadTimeChecks', () => {
     const error = new Error('database is locked');
     const findMany = jest.spyOn(prisma.trackedOrder, 'findMany').mockRejectedValueOnce(error);
 
-    await startAt(TOO_LATE);
+    startBefore(TOO_LATE);
+    await wait(MINUTE);
     expect(consoleError).toHaveBeenCalledWith('Could not check the lead times, trying again in an hour:', error);
 
-    jest.advanceTimersByTime(HOUR);
-    await finishCheck();
+    await wait(HOUR);
     expect(findMany).toHaveBeenCalledTimes(2);
     expect(await alerts()).toHaveLength(1);
   });
