@@ -221,6 +221,7 @@ The stock itself can't be changed through the API. It only changes through messa
 | GET | `/print-jobs` | Print queue, B2B first | 200 PrintJob[] | Should Have |
 | GET | `/print-jobs/{print_job_id}` | One print job | 200 PrintJob | Should Have |
 | POST | `/print-jobs/{print_job_id}/advance` | Move the job to the next status and send the event | 200 PrintJob | Must Have |
+| POST | `/print-jobs/{print_job_id}/print-again` | Put a failed job back in the queue | 200 PrintJob | Must Have |
 | POST | `/scenarios/machine-breakdown` | Simulate a machine breakdown | 202 ScenarioResult | Must Have |
 | POST | `/print-jobs/{print_job_id}/scenarios/print-failed` | Simulate a failed print | 202 ScenarioResult | Must Have |
 | GET | `/capacity` | Capacity per day | 200 DailyCapacity[] | Could Have |
@@ -260,6 +261,8 @@ The stock itself can't be changed through the API. It only changes through messa
 | Endpoint | Status | When |
 |---|---|---|
 | `POST /print-jobs/{print_job_id}/advance` | 409 | Job is waiting for blanks or already ready to ship |
+| `POST /print-jobs/{print_job_id}/print-again` | 404 | Job does not exist |
+| `POST /print-jobs/{print_job_id}/print-again` | 409 | Job did not fail |
 | `POST /print-jobs/{print_job_id}/scenarios/print-failed` | 404 | Job does not exist |
 | `POST /print-jobs/{print_job_id}/scenarios/print-failed` | 409 | Job is not printing |
 
