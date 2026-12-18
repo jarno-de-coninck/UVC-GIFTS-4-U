@@ -29,6 +29,7 @@ describe('stockMovementService', () => {
   beforeEach(async () => {
     await prisma.outboxEvent.deleteMany();
     await prisma.stockMovement.deleteMany();
+    await prisma.restockOrder.deleteMany();
     await prisma.stockReservation.deleteMany();
     await prisma.seasonalThreshold.deleteMany();
     await prisma.inventoryItem.deleteMany();
@@ -240,7 +241,7 @@ describe('stockMovementService', () => {
       data: {
         sku: 'TSH-WHT-M-001',
         label: 'Peak season',
-        minStockLevel: 260,
+        minStockLevel: 40,
         batchSize: 300,
         startDate: new Date(now.getTime() - 24 * 60 * 60 * 1000),
         endDate: new Date(now.getTime() + 24 * 60 * 60 * 1000),
@@ -281,7 +282,7 @@ describe('stockMovementService', () => {
           quantity_on_hand: 60,
           quantity_reserved: 0,
           quantity_available: 60,
-          reorder_point: 260,
+          reorder_point: 40,
           quantity_delta: -20,
         }),
       }),

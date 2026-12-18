@@ -10,6 +10,7 @@ import { enqueueOutboxEvent } from '../messaging/OutboxRelay.js';
 import type { OrderReceivedEvent } from '../messaging/incomingSchemas.js';
 import type { WarehouseEvent } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
+import { checkAndOrderRestockInTx } from './restockService.js';
 import { parcelForItems, PRINTZ_ADDRESS, WAREHOUSE_ADDRESS } from './skuDimensions.js';
 
 export interface StockShortage {
@@ -217,6 +218,10 @@ export function reserveOrder(
       };
 
       await enqueueOutboxEvent(tx, reservedEvent);
+
+      for (const sku of skus) {
+        await checkAndOrderRestockInTx(tx, sku, { now });
+      }
 
       const printItems = items.filter((item) => item.personalisation !== undefined);
       if (printItems.length === 0) {

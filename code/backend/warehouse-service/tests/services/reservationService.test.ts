@@ -237,12 +237,12 @@ describe('reservationService', () => {
     const event = makeOrderReceived(
       [
         {
-          sku: 'MUG-001',
+          sku: 'MUG-WHT-330ML-001',
           quantity: 4,
           personalisation: { type: 'LOGO', asset_url: 'https://cdn.gifts4u.local/logo.png' },
         },
         {
-          sku: 'TSH-001',
+          sku: 'TSH-WHT-M-001',
           quantity: 2,
           personalisation: { type: 'TEXT', text: 'Team 7' },
         },
@@ -303,7 +303,7 @@ describe('reservationService', () => {
     const event = makeOrderReceived(
       [
         {
-          sku: 'MUG-001',
+          sku: 'MUG-WHT-330ML-001',
           quantity: 1,
           personalisation: { type: 'TEXT', text: 'Happy birthday' },
         },
