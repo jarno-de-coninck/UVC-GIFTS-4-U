@@ -16,10 +16,17 @@ describe('AppHeader', () => {
     expect(screen.getByRole('link', { name: 'Insights' })).toHaveAttribute('href', '/insights');
   });
 
+  it('US-CT-27: links to the Notifications page', () => {
+    render(AppHeader, { props: { path: '/' } });
+
+    expect(screen.getByRole('link', { name: 'Notifications' })).toHaveAttribute('href', '/notifications');
+  });
+
   it.each([
     ['/', 'Orders'],
     ['/orders/abc', 'Orders'],
-    ['/insights', 'Insights']
+    ['/insights', 'Insights'],
+    ['/notifications', 'Notifications']
   ])('marks the link of the current page %s as %s', (path, current) => {
     render(AppHeader, { props: { path } });
 

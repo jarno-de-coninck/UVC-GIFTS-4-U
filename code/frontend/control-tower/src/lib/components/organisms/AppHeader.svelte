@@ -7,7 +7,8 @@
   /** The pages in the nav, as in the prototype's header. An order's detail page belongs to Orders. */
   const LINKS = [
     { href: '/', label: 'Orders', isCurrent: (path: string) => path === '/' || path.startsWith('/orders') },
-    { href: '/insights', label: 'Insights', isCurrent: (path: string) => path.startsWith('/insights') }
+    { href: '/insights', label: 'Insights', isCurrent: (path: string) => path.startsWith('/insights') },
+    { href: '/notifications', label: 'Notifications', isCurrent: (path: string) => path.startsWith('/notifications') }
   ] as const;
 </script>
 

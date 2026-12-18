@@ -17,6 +17,8 @@ import { setPriority } from '../../src/lib/api.js';
 import { fetchKpis } from '../../src/lib/api.js';
 import { fetchStock } from '../../src/lib/api.js';
 import { saveNotes } from '../../src/lib/api.js';
+import { fetchNotifications, markNotificationRead } from '../../src/lib/api.js';
+import { notification } from '../helpers/testData.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
@@ -404,6 +406,44 @@ describe('saveNotes', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
 
     await expect(saveNotes('order-1', 'A note')).rejects.toThrow('Could not save the note (404)');
+  });
+});
+
+/** Tests for loading the notifications (US-CT-27). */
+describe('fetchNotifications', () => {
+  it('asks for the page and returns it with the total', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([notification()], 60));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await fetchNotifications(2, 50)).toMatchObject({ data: [notification()], total: 60 });
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/notifications\?page=2&page_size=50$/));
+  });
+
+  it('throws when the API answers with an error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchNotifications()).rejects.toThrow('Could not load the notifications (500)');
+  });
+});
+
+/** Tests for marking a notification as read (US-CT-27 AC6). */
+describe('markNotificationRead', () => {
+  it('AC6: sends is_read for that notification', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(notification({ is_read: true }))));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await markNotificationRead('notification-1');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/notifications\/notification-1$/),
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ is_read: true }) })
+    );
+  });
+
+  it('throws when the API refuses the change', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+
+    await expect(markNotificationRead('notification-1')).rejects.toThrow('Could not mark the notification as read (404)');
   });
 });
 

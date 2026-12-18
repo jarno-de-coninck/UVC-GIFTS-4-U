@@ -3,6 +3,7 @@ import { ConflictError } from './errors';
 import type { ActionRequest, OrderEvent, Page, RestockOverview, StockItem, StockTrend, TrackedOrder } from './types';
 // Its own line, so it doesn't touch the import above that other branches also change
 import type { Kpi } from './types';
+import type { Notification } from './types';
 import type { Period } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
@@ -155,6 +156,32 @@ export async function fetchKpis(period: Period): Promise<Kpi[]> {
   const res = await fetch(`${API_URL}/kpis?${new URLSearchParams(period)}`);
   if (!res.ok) throw new Error(`Could not load the KPIs (${res.status})`);
   return (await res.json()).data;
+}
+
+/**
+ * One page of the notifications, newest first, for the Notifications page (US-CT-27).
+ *
+ * @param page - The page number, counted from 1.
+ * @param pageSize - How many notifications one page has.
+ */
+export async function fetchNotifications(page = 1, pageSize = 25): Promise<Page<Notification>> {
+  const res = await fetch(`${API_URL}/notifications?page=${page}&page_size=${pageSize}`);
+  if (!res.ok) throw new Error(`Could not load the notifications (${res.status})`);
+  return res.json();
+}
+
+/**
+ * Marks a notification as read (US-CT-27 AC6). The API tells every open page about it.
+ *
+ * @throws When the API refuses the change, e.g. the notification is not known.
+ */
+export async function markNotificationRead(notificationId: string): Promise<void> {
+  const res = await fetch(`${API_URL}/notifications/${notificationId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ is_read: true })
+  });
+  if (!res.ok) throw new Error(`Could not mark the notification as read (${res.status})`);
 }
 
 /** The page size of {@link fetchStock}: more than the 24 SKUs there are, so every SKU is in one page. */
