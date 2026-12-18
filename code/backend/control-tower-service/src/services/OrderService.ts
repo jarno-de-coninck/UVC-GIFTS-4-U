@@ -8,6 +8,7 @@ import { prisma } from '../lib/prisma.js';
 import { ConflictError, NotFoundError } from '../lib/errors.js';
 import { categoryOf } from '../handleEvent.js';
 import { notifyOrdersChanged } from '../lib/live.js';
+import { sendFlagEmail } from '../lib/flagEmail.js';
 import type { FlagRequest } from '../lib/flagRequest.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { OrderFilters, OrderReturn, Page, Pagination, TrackedOrder } from '../types/index.js';
@@ -206,23 +207,27 @@ export class OrderService {
   }
 
   /**
-   * Flags an order with the issue the employee described (US-CT-25 AC1). Also a delivered order: a complaint comes after the delivery.
+   * Flags an order with the issue the employee described (US-CT-25 AC1) and emails it, see {@link sendFlagEmail}.
+   * Also a delivered order: a complaint comes after the delivery.
    * The issue goes in the event history of the order. Only for the Control Tower: no message to the partners.
    *
    * @param orderId - The id of the order.
-   * @param flag - The issue, and the partner that has to solve it.
+   * @param flag - The issue the employee described, and the partner that has to solve it.
    * @throws {NotFoundError} When the Control Tower doesn't know the order.
    * @throws {ConflictError} When the order is already flagged, so a second issue is never dropped without telling the employee.
    */
-  async flagOrder(orderId: string, { issue, responsible_partner }: FlagRequest): Promise<TrackedOrder> {
+  async flagOrder(orderId: string, flag: FlagRequest): Promise<TrackedOrder> {
     const current = await prisma.trackedOrder.findUnique({ where: { orderId } });
     if (!current) throw new NotFoundError(`Order ${orderId} not found.`);
     if (current.isFlagged) throw new ConflictError(`Order ${current.orderNumber} is already flagged.`);
-    return this.saveFlag(orderId, true, ownEvent(orderId, 'order.flagged', { order_id: orderId, issue, responsible_partner }));
+    const order = await this.saveFlag(orderId, true, ownEvent(orderId, 'order.flagged', { order_id: orderId, ...flag }));
+    // After saving, so no email goes out for a flag that wasn't saved. Not awaited: a slow mail server must not keep the employee waiting
+    void sendFlagEmail(order.order_number, flag);
+    return order;
   }
 
   /**
-   * Removes the flag of an order (US-CT-25 AC5). Nothing changes when the order is not flagged.
+   * Removes the flag of an order, without an email (US-CT-25 AC5). Nothing changes when the order is not flagged.
    *
    * @param orderId - The id of the order.
    * @throws {NotFoundError} When the Control Tower doesn't know the order.

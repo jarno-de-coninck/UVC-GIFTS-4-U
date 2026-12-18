@@ -95,7 +95,7 @@ ordersRouter.put('/:orderId/notes', async (req, res) => {
 });
 
 /**
- * `POST /orders/:orderId/flag` - flags an order with the issue the employee described, also a delivered one (US-CT-25 AC1).
+ * `POST /orders/:orderId/flag` - flags an order with the issue the employee described, also a delivered one, and emails it (US-CT-25).
  *
  * @example
  * // Request
@@ -115,7 +115,7 @@ ordersRouter.post('/:orderId/flag', async (req, res) => {
 });
 
 /**
- * `DELETE /orders/:orderId/flag` - removes the flag of an order (US-CT-25 AC5).
+ * `DELETE /orders/:orderId/flag` - removes the flag of an order, without an email (US-CT-25 AC5).
  *
  * @example
  * // Request

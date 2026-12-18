@@ -14,9 +14,13 @@ import { fakeConnection } from '../helpers/connection.js';
 import { subscribe } from '../../src/lib/live.js';
 import type { EventEnvelope, OrderReceived } from '../../src/events.js';
 
+/** Fake mailer: records every email instead of sending it. */
+const sendEmail = jest.fn<(to: string, subject: string, text: string) => Promise<void>>();
+jest.unstable_mockModule('../../src/lib/mailer.js', () => ({ sendEmail }));
+
 createTestDatabase('test-orders-api');
 
-// Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
+// Imported after the fake mailer and the test database, because they are used when these modules load
 const { prisma } = await import('../../src/lib/prisma.js');
 const { handleOrderReceived } = await import('../../src/handleOrderReceived.js');
 const { handleEvent } = await import('../../src/handleEvent.js');
@@ -859,10 +863,14 @@ describe('PATCH /orders/:orderId', () => {
   });
 });
 
-/** Tests for US-CT-25 AC1 and AC5: the employee flags an order with POST and removes the flag with DELETE /orders/:orderId/flag. */
+/** Tests for US-CT-25: the employee flags an order with POST and removes the flag with DELETE /orders/:orderId/flag. */
 describe('/orders/:orderId/flag', () => {
   const FLAG = { issue: 'Wrong logo on the mugs', responsible_partner: 'PRINTZ' };
   const UNKNOWN_ID = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+  beforeEach(() => {
+    sendEmail.mockReset().mockResolvedValue();
+  });
 
   /** Flags the order from beforeEach with `body`. */
   const flag = (body: object = FLAG) => request(app).post(`/orders/${ORDER_ID}/flag`).send(body);
@@ -906,6 +914,7 @@ describe('/orders/:orderId/flag', () => {
     expect(res.status).toBe(409);
     expect(res.body).toEqual({ error: { code: 'CONFLICT', message: 'Order G4U-2026-000123 is already flagged.' } });
     expect(await flagEvents()).toHaveLength(1);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -921,6 +930,62 @@ describe('/orders/:orderId/flag', () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringMatching(new RegExp(`^${field}: `)) });
     expect((await request(app).get(`/orders/${ORDER_ID}`)).body.is_flagged).toBe(false);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('US-CT-25 AC2, AC3, AC4: emails the order number, the issue and the responsible partner', async () => {
+    await flag();
+
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledWith(
+      'supply-chain@gifts4u.local',
+      'Flagged order G4U-2026-000123',
+      'Order: G4U-2026-000123\nResponsible partner: PRINTZ\n\nIssue:\nWrong logo on the mugs',
+    );
+  });
+
+  it('US-CT-25 AC2: sends to FLAG_EMAIL_TO when it is set', async () => {
+    process.env.FLAG_EMAIL_TO = 'planning@gifts4u.local';
+    try {
+      await flag();
+    } finally {
+      delete process.env.FLAG_EMAIL_TO;
+    }
+
+    expect(sendEmail).toHaveBeenCalledWith('planning@gifts4u.local', expect.any(String), expect.any(String));
+  });
+
+  it('keeps the flag and logs it when the email can not be sent', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    sendEmail.mockRejectedValueOnce(new Error('connect ECONNREFUSED 127.0.0.1:1025'));
+
+    const res = await flag();
+
+    expect(res.status).toBe(200);
+    expect(res.body.is_flagged).toBe(true);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('G4U-2026-000123'), expect.any(Error));
+    error.mockRestore();
+  });
+
+  it('answers without waiting for a slow mail server', async () => {
+    let finishSending = () => {};
+    sendEmail.mockReturnValueOnce(new Promise((resolve) => (finishSending = resolve)));
+
+    try {
+      // With a timeout, so the test fails instead of hanging when the answer does wait for the email
+      expect((await flag().timeout(2000)).status).toBe(200);
+    } finally {
+      finishSending();
+    }
+  });
+
+  it('US-CT-25 AC5: sends no email when the flag is removed', async () => {
+    await flag();
+    sendEmail.mockClear();
+
+    await unflag();
+
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 
   it('US-CT-25 AC5: removes the flag, and the history shows it', async () => {
