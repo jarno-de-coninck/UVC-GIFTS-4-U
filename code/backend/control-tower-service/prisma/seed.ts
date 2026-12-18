@@ -98,6 +98,7 @@ export async function seedOrders(count: number): Promise<void> {
           is_priority: isB2B,
           items: skus.map((sku) => ({ order_item_id: randomUUID(), sku, quantity: isB2B ? 50 : 1 })),
           promised_delivery_date: promisedDate,
+          placed_at: new Date(placedAt).toISOString(),
         },
       },
       ...HAPPY_FLOW.slice(0, stepsDone),
