@@ -1,4 +1,4 @@
-# Runs the full car-auction-starter stack: docker compose up --build
+# Runs the full GIFTS-4-U stack: docker compose up --build
 # Each service builds from its own folder and Dockerfile; nothing here is shared config.
 
 services:
@@ -15,47 +15,17 @@ services:
       timeout: 5s
       retries: 5
 
-  car-service:
-    build: ./car-service
-    environment:
-      DATABASE_URL: file:/data/database.sqlite
-      PORT: 4000
-      # Replaces all cars with the sample data on every start; set to "false" to keep your data
-      SEED_DATABASE: "true"
-    volumes:
-      - car-data:/data
-    ports:
-      - "4000:4000"
-
-  auth-service:
-    build: ./auth-service
-    environment:
-      DATABASE_URL: file:/data/database.sqlite
-      PORT: 4001
-      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production}
-      JWT_EXPIRES_IN: 7d
-      # Creates/resets the demo users (student@ and admin@example.com, password supersecret1); other users are kept
-      SEED_DATABASE: "true"
-    volumes:
-      - auth-data:/data
-    ports:
-      - "4001:4001"
-
   api-gateway-service:
     build: ./api-gateway-service
     environment:
       PORT: 3000
       # Service names resolve on the compose network; localhost would point at the gateway container itself
-      CAR_SERVICE_URL: http://car-service:4000
-      AUTH_SERVICE_URL: http://auth-service:4001
       WAREHOUSE_SERVICE_URL: http://warehouse-service:4003
       CONTROL_TOWER_SERVICE_URL: http://control-tower-service:4007
       WEBSHOP_SERVICE_URL: http://webshop-service:4002
       HK_EXPORT_SERVICE_URL: http://hk-export-service:4006
       DHL_SERVICE_URL: http://dhl-service:4005
     depends_on:
-      - car-service
-      - auth-service
       - control-tower-service
       - webshop-service
     ports:
@@ -145,6 +115,7 @@ services:
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
       SMTP_URL: smtp://mailpit:1025
       B2B_EMAIL_TO: supply-chain@gifts4u.local
+      FLAG_EMAIL_TO: supply-chain@gifts4u.local
     volumes:
       - control-tower-data:/data
     depends_on:
@@ -181,8 +152,6 @@ services:
       - "8081:80"
 
 volumes:
-  car-data:
-  auth-data:
   warehouse-data:
   dhl-data:
   webshop-data:

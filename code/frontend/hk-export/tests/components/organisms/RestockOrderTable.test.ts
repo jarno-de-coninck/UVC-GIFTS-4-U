@@ -1,5 +1,5 @@
 /**
- * Component tests for the RestockOrderTable organism (US-HK-06 AC1 and AC3).
+ * Component tests for the RestockOrderTable organism (US-HK-06 AC1 and AC3, US-HK-07 AC1).
  *
  * @module tests/components/organisms/RestockOrderTable
  */
@@ -48,7 +48,7 @@ describe('RestockOrderTable', () => {
     it.each(['CONFIRMED', 'PARTIALLY_DISPATCHED'] as const)('shows a Dispatch button on a %s order', (status) => {
       render(RestockOrderTable, { props: { orders: [restockOrder({ status })] } });
 
-      expect(screen.getByRole('button', { name: /Dispatch/ })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /^Dispatch MUG/ })).toBeEnabled();
     });
 
     it('shows no Dispatch button on a DISPATCHED order', () => {
@@ -60,7 +60,7 @@ describe('RestockOrderTable', () => {
     it('names the button after the SKU for screen readers, not after the long restock order id', () => {
       render(RestockOrderTable, { props: { orders: [restockOrder()] } });
 
-      expect(screen.getByRole('button')).toHaveAccessibleName('Dispatch MUG-WHT-330ML-001');
+      expect(screen.getAllByRole('button')[0]).toHaveAccessibleName('Dispatch MUG-WHT-330ML-001');
     });
 
     it('passes the order of the clicked row to ondispatch', async () => {
@@ -78,10 +78,34 @@ describe('RestockOrderTable', () => {
 
       render(RestockOrderTable, { props: { orders, dispatching: FIRST_ID } });
 
-      const buttons = screen.getAllByRole('button');
+      const buttons = screen.getAllByRole('button', { name: /^Dispatch(ing\.\.\.)? MUG/ });
       expect(buttons).toHaveLength(2);
       for (const button of buttons) expect(button).toBeDisabled();
       expect(buttons[0]).toHaveAccessibleName('Dispatching... MUG-WHT-330ML-001');
+    });
+  });
+
+  describe('Dispatch delay button (US-HK-07 AC1)', () => {
+    it.each(['CONFIRMED', 'PARTIALLY_DISPATCHED'] as const)('shows a Dispatch delay button on a %s order', (status) => {
+      render(RestockOrderTable, { props: { orders: [restockOrder({ status })] } });
+
+      expect(screen.getByRole('button', { name: 'Dispatch delay MUG-WHT-330ML-001' })).toBeEnabled();
+    });
+
+    it('shows no Dispatch delay button on a DISPATCHED order', () => {
+      render(RestockOrderTable, { props: { orders: [restockOrder({ status: 'DISPATCHED' })] } });
+
+      expect(screen.queryByRole('button', { name: /Dispatch delay/ })).not.toBeInTheDocument();
+    });
+
+    it('passes the order of the clicked row to ondelay', async () => {
+      const second = restockOrder({ restock_order_id: SECOND_ID, sku: 'TSH-WHT-S-001' });
+      const ondelay = vi.fn();
+      render(RestockOrderTable, { props: { orders: [restockOrder(), second], ondelay } });
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Dispatch delay TSH-WHT-S-001' }));
+
+      expect(ondelay).toHaveBeenCalledWith(second);
     });
   });
 });
