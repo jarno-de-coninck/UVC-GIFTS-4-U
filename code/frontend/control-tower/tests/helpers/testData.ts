@@ -32,6 +32,7 @@ export const order = (overrides: Partial<TrackedOrder> = {}): TrackedOrder => ({
   open_exceptions: [],
   latest_return: null,
   notes: null,
+  is_flagged: false,
   ...overrides
 });
 

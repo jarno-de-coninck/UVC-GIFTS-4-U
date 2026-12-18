@@ -42,6 +42,8 @@
       <StatusBadge status={order.current_status} />
       <!-- Where the order is in the whole chain, at a glance (US-CT-07 AC6) -->
       <SupplyChain {order} />
+      <!-- Above the issues the partners reported: the employee marked this order themselves (US-CT-25 AC1) -->
+      {#if order.is_flagged}<Badge label="Flagged" icon="flag" tone="exception" />{/if}
       {#each order.open_exceptions as exception (exception.exception_id)}
         <ExceptionBadge {exception} />
       {/each}

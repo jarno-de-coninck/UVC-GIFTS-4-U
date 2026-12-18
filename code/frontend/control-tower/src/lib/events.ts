@@ -6,6 +6,9 @@ import type { OrderEvent } from './types.js';
  */
 const EVENT_LABELS: Partial<Record<string, string>> = {
   'order.received': 'Order received',
+  // Added by the Control Tower itself when the employee flags an order or removes the flag (US-CT-25)
+  'order.flagged': 'Order flagged',
+  'order.unflagged': 'Flag removed',
   'stock.reserved': 'Stock reserved',
   'stock.out_of_stock': 'Out of stock',
   'print.requested': 'Sent to print',
@@ -37,6 +40,10 @@ export const eventLabel = ({ event_type, payload }: Pick<OrderEvent, 'event_type
   if (event_type === 'order.priority_changed') return payload.is_priority ? 'Marked as priority' : 'Priority removed';
   return EVENT_LABELS[event_type] ?? event_type;
 };
+
+/** The issue the employee described when they flagged the order (US-CT-25); undefined for every other event. */
+export const flaggedIssue = ({ event_type, payload }: Pick<OrderEvent, 'event_type' | 'payload'>): string | undefined =>
+  event_type === 'order.flagged' && typeof payload.issue === 'string' ? payload.issue : undefined;
 
 /** The events of an order that report an issue: every one carries an ExceptionInfo (products/api-message-design.md). */
 const ISSUE_EVENTS = new Set(['stock.out_of_stock', 'print.delayed', 'print.failed', 'shipment.delayed', 'shipment.failed']);

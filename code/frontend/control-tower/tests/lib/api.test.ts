@@ -16,7 +16,7 @@ import { fetchOrder } from '../../src/lib/api.js';
 import { setPriority } from '../../src/lib/api.js';
 import { fetchKpis } from '../../src/lib/api.js';
 import { fetchStock } from '../../src/lib/api.js';
-import { saveNotes } from '../../src/lib/api.js';
+import { flagOrder, saveNotes, unflagOrder } from '../../src/lib/api.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
@@ -404,6 +404,44 @@ describe('saveNotes', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
 
     await expect(saveNotes('order-1', 'A note')).rejects.toThrow('Could not save the note (404)');
+  });
+});
+
+/** Tests for flagging an order and removing the flag (US-CT-25). */
+describe('flagOrder and unflagOrder', () => {
+  it('AC1: posts the issue and the responsible partner, and returns the flagged order', async () => {
+    const saved = order({ order_id: 'order-1', is_flagged: true });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(saved)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await flagOrder('order-1', 'Wrong logo', 'PRINTZ')).toEqual(saved);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/orders\/order-1\/flag$/),
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ issue: 'Wrong logo', responsible_partner: 'PRINTZ' }) })
+    );
+  });
+
+  it('throws a ConflictError with the message of the API when the order is already flagged', async () => {
+    const body = { error: { code: 'CONFLICT', message: 'Order G4U-2026-000123 is already flagged.' } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 409 })));
+
+    await expect(flagOrder('order-1', 'Wrong logo', 'PRINTZ')).rejects.toEqual(new ConflictError(body.error.message));
+  });
+
+  it('AC5: deletes the flag and returns the order without it', async () => {
+    const saved = order({ order_id: 'order-1' });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(saved)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await unflagOrder('order-1')).toEqual(saved);
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/orders\/order-1\/flag$/), { method: 'DELETE' });
+  });
+
+  it('throws when the API refuses the request', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
+
+    await expect(flagOrder('order-1', 'Wrong logo', 'PRINTZ')).rejects.toThrow('Could not flag the order (404)');
+    await expect(unflagOrder('order-1')).rejects.toThrow('Could not remove the flag (404)');
   });
 });
 

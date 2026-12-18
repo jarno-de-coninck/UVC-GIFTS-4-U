@@ -30,4 +30,8 @@ No event is lost while the Control Tower is down (US-CT-40): RabbitMQ keeps the 
 
 ## Emails
 
-When an issue hits B2B orders, the Control Tower waits 30 seconds and then sends one email to `B2B_EMAIL_TO` listing every B2B order with that issue, with its urgency and its returns as follow-up complaints. In development Mailpit catches these emails (`docker compose up -d mailpit` in `code/backend`); read them on http://localhost:8025.
+When an issue hits B2B orders, the Control Tower waits 30 seconds and then sends one email to `B2B_EMAIL_TO` listing every B2B order with that issue, with its urgency and its returns as follow-up complaints.
+
+When the employee flags an order, the Control Tower sends an email to `FLAG_EMAIL_TO` right away, with the order number, the issue and the responsible partner. When the email can't be sent, the order stays flagged and the log shows why.
+
+In development Mailpit catches these emails (`docker compose up -d mailpit` in `code/backend`); read them on http://localhost:8025.
