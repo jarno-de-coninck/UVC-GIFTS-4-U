@@ -196,6 +196,10 @@ describe('PrintRequestConsumer with an invalid print order (US-PZ-01 AC2)', () =
     ['with a PHOTO personalisation without an asset_url', withPersonalisation({ type: 'PHOTO' })],
     ['without an event_id', withoutEventId()],
     ['that does not come from the warehouse', { ...printRequested(), producer: 'WEBSHOP' }],
+    [
+      'with a SKU that is not in the fixed list, so it never gets stuck after printing',
+      withData({ items: printRequested().data.items.map((item) => ({ ...item, sku: 'MUG-WHT-330ML-002' })) }),
+    ],
   ])('does not save a print order %s', async (_case, message) => {
     await consumer.handle(message);
 

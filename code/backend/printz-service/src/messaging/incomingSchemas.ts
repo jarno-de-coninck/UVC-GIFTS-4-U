@@ -8,6 +8,7 @@
  * @module messaging/incomingSchemas
  */
 import { z } from 'zod';
+import { SKU_DIMENSIONS } from '../printJobs/skuDimensions.js';
 import { Address } from './schemas.js';
 import { RoutingKey } from './topology.js';
 
@@ -33,13 +34,22 @@ const Personalisation = z
   });
 
 /**
+ * A SKU of the fixed list (products/api-message-design.md#skus). An unknown
+ * SKU is refused here, so a job never gets stuck after printing because
+ * PRINTZ knows no weight and volume for its parcel.
+ */
+const Sku = nonEmpty.refine((sku) => Object.hasOwn(SKU_DIMENSIONS, sku), {
+  message: 'sku must be one of the fixed SKUs',
+});
+
+/**
  * One order line to print. In the API Message Design `personalisation` is
  * optional (empty for a blank product), but PRINTZ can not print an item
  * without it, so here it is required (US-PZ-01 AC2).
  */
 const OrderLine = z.object({
   order_item_id: uuid,
-  sku: nonEmpty,
+  sku: Sku,
   quantity: z.int().min(1),
   personalisation: Personalisation,
 });

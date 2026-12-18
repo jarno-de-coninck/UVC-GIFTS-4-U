@@ -211,6 +211,7 @@ PRINTZ rejects a print order as a whole when one of these is true (US-PZ-01 AC2)
 | An item has no `personalisation` | PRINTZ can not print an item without an image or a text. The API Message Design allows it (a blank product), but such an item never needs PRINTZ. |
 | `type` `TEXT` without a `text`, or `PHOTO` / `LOGO` without an `asset_url` | There is nothing to print (API Message Design > Personalisation) |
 | `items` is empty, or an item has a `quantity` below 1 | There is nothing to print |
+| An item has a `sku` that is not in the fixed list (API Message Design > SKUs) | PRINTZ knows no weight and volume for it, so the job would get stuck after printing, when its parcel is made |
 | `is_reprint` is true without an `action_id` | A reprint always comes from a Control Tower action |
 | The envelope is wrong: a missing field, another `event_type`, a `producer` other than `WAREHOUSE`, or a `correlation_id` that is not the `order_id` | The message does not follow the shared event contract |
 
