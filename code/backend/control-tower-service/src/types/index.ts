@@ -61,6 +61,8 @@ export interface TrackedOrder {
   latest_return: OrderReturn | null;
   /** The employee's own note on the order (US-CT-21 AC8); null until one is saved */
   notes: string | null;
+  /** True while the order is flagged by the employee (US-CT-25) */
+  is_flagged: boolean;
 }
 
 /** The newest return of an order, as part of a TrackedOrder. More fields are added per acceptance criterion. */

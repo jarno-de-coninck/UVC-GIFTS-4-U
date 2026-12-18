@@ -859,6 +859,122 @@ describe('PATCH /orders/:orderId', () => {
   });
 });
 
+/** Tests for US-CT-25 AC1 and AC5: the employee flags an order with POST and removes the flag with DELETE /orders/:orderId/flag. */
+describe('/orders/:orderId/flag', () => {
+  const FLAG = { issue: 'Wrong logo on the mugs', responsible_partner: 'PRINTZ' };
+  const UNKNOWN_ID = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+  /** Flags the order from beforeEach with `body`. */
+  const flag = (body: object = FLAG) => request(app).post(`/orders/${ORDER_ID}/flag`).send(body);
+  /** Removes the flag of the order from beforeEach. */
+  const unflag = () => request(app).delete(`/orders/${ORDER_ID}/flag`);
+  /** The flag events in the history of the order. */
+  const flagEvents = () => prisma.orderEvent.findMany({ where: { orderId: ORDER_ID, eventType: { in: ['order.flagged', 'order.unflagged'] } }, include: { partner: true } });
+
+  it('US-CT-25 AC1: flags the order, so the overview shows it as flagged', async () => {
+    expect((await request(app).get('/orders')).body.data[0].is_flagged).toBe(false);
+
+    const res = await flag();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ order_id: ORDER_ID, is_flagged: true });
+    expect((await request(app).get('/orders')).body.data[0].is_flagged).toBe(true);
+  });
+
+  it('US-CT-25 AC1: keeps the issue and the responsible partner in the event history of the order', async () => {
+    await flag();
+
+    expect(await flagEvents()).toEqual([
+      expect.objectContaining({ eventType: 'order.flagged', category: 'ORDER', payload: { order_id: ORDER_ID, ...FLAG }, partner: expect.objectContaining({ name: 'CONTROL_TOWER' }) }),
+    ]);
+  });
+
+  it('US-CT-25 AC1: also flags a delivered order', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    const res = await flag();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ current_status: 'DELIVERED', is_flagged: true });
+  });
+
+  it('answers 409 CONFLICT for an order that is already flagged, and keeps only the first issue', async () => {
+    await flag();
+
+    const res = await flag({ ...FLAG, issue: 'Another issue' });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: { code: 'CONFLICT', message: 'Order G4U-2026-000123 is already flagged.' } });
+    expect(await flagEvents()).toHaveLength(1);
+  });
+
+  it.each([
+    ['issue', { ...FLAG, issue: '' }],
+    ['issue', { ...FLAG, issue: '   ' }],
+    ['issue', { ...FLAG, issue: 'a'.repeat(2001) }],
+    ['issue', { responsible_partner: 'PRINTZ' }],
+    ['responsible_partner', { ...FLAG, responsible_partner: 'AMAZON' }],
+    ['responsible_partner', { issue: FLAG.issue }],
+  ])('answers 400 VALIDATION_FAILED about %s and flags nothing (case %#)', async (field, body) => {
+    const res = await flag(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringMatching(new RegExp(`^${field}: `)) });
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.is_flagged).toBe(false);
+  });
+
+  it('US-CT-25 AC5: removes the flag, and the history shows it', async () => {
+    await flag();
+
+    const res = await unflag();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ order_id: ORDER_ID, is_flagged: false });
+    expect((await flagEvents()).map((event) => event.eventType).sort()).toEqual(['order.flagged', 'order.unflagged']);
+  });
+
+  it('changes nothing when the flag of an order without one is removed', async () => {
+    const res = await unflag();
+
+    expect(res.status).toBe(200);
+    expect(res.body.is_flagged).toBe(false);
+    expect(await flagEvents()).toEqual([]);
+  });
+
+  it('can flag an order again after its flag was removed', async () => {
+    await flag();
+    await unflag();
+
+    expect((await flag()).body.is_flagged).toBe(true);
+  });
+
+  it('keeps the flag to the Control Tower: sends nothing to the partners', async () => {
+    await flag();
+    await unflag();
+
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('tells every open page about a new and a removed flag, so another browser updates without a reload', async () => {
+    const otherBrowser = fakeConnection();
+    subscribe(otherBrowser.res);
+    const updates = () => otherBrowser.write.mock.calls.filter(([text]) => text === 'data: orders-changed\n\n').length;
+
+    await flag();
+    expect(updates()).toBe(1);
+    await unflag();
+    expect(updates()).toBe(2);
+    otherBrowser.close();
+  });
+
+  it('answers 404 NOT_FOUND for an unknown order', async () => {
+    const error = { code: 'NOT_FOUND', message: `Order ${UNKNOWN_ID} not found.` };
+
+    expect((await request(app).post(`/orders/${UNKNOWN_ID}/flag`).send(FLAG)).body).toEqual({ error });
+    expect((await request(app).delete(`/orders/${UNKNOWN_ID}/flag`)).body).toEqual({ error });
+  });
+});
+
 /** Tests for US-CT-21: the timeline of the order detail page gets its events from GET /orders/:orderId/events. */
 describe('GET /orders/:orderId/events', () => {
   /** Sends an event about the order from beforeEach, at the given time. */

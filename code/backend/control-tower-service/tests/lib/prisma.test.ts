@@ -51,6 +51,7 @@ describe('tracked_order', () => {
       responsiblePartnerId: null,
       // Empty until the employee saves a note (US-CT-21 AC8)
       notes: null,
+      isFlagged: false,
     });
   });
 
