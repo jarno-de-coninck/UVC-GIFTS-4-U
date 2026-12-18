@@ -99,11 +99,11 @@ const ownEvent = (orderId: string, eventType: string, payload: Prisma.InputJsonO
   }) satisfies Prisma.OrderEventCreateInput;
 
 /**
- * The overview only lists open orders: an order is open until it is delivered,
- * and again while a return of it has no agreed outcome yet (US-CT-11 AC8).
+ * The overview only lists open orders: an order is open until it is delivered, and again while
+ * a return of it has no agreed outcome yet (US-CT-11 AC8) or while it is flagged (US-CT-25 AC1).
  */
 export const openOrders = {
-  OR: [{ currentStatus: { not: 'DELIVERED' } }, { returns: { some: { outcome: null } } }],
+  OR: [{ currentStatus: { not: 'DELIVERED' } }, { returns: { some: { outcome: null } } }, { isFlagged: true }],
 } satisfies Prisma.TrackedOrderWhereInput;
 
 /**
@@ -132,7 +132,7 @@ export class OrderService {
    * @param filters - Only the open orders that match, e.g. one status or one SKU.
    */
   async listOrders({ page, pageSize }: Pagination, { status, sku }: OrderFilters = {}): Promise<Page<TrackedOrder>> {
-    // AND, so a filter on DELIVERED only finds delivered orders with an open return. An undefined filter filters nothing:
+    // AND, so a filter on DELIVERED only finds delivered orders with an open return or a flag. An undefined filter filters nothing:
     // items must stay undefined without a SKU, because `some: {}` would leave out orders without items
     const where = {
       AND: [openOrders, { currentStatus: status, items: sku ? { some: { sku } } : undefined }],

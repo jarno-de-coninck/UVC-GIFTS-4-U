@@ -356,7 +356,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 
 | Method | Path | Description | Success | Priority |
 |---|---|---|---|---|
-| GET | `/orders` | Open orders, filter on `status`, `is_priority` and `sku`. Priority orders (B2B by default) first, then the earliest promised delivery date. | 200 TrackedOrder[] | Must Have |
+| GET | `/orders` | Open orders, and delivered orders that are flagged or have a return without an agreed outcome. Filter on `status`, `is_priority` and `sku`. Priority orders (B2B by default) first, then the earliest promised delivery date. | 200 TrackedOrder[] | Must Have |
 | GET | `/orders/{order_id}` | One order with its exceptions | 200 TrackedOrder | Must Have |
 | GET | `/orders/{order_id}/events` | Timeline of the order | 200 OrderEvent[] | Must Have |
 | PATCH | `/orders/{order_id}` | Change the priority | 200 TrackedOrder | Should Have |

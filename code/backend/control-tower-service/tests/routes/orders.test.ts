@@ -906,6 +906,15 @@ describe('/orders/:orderId/flag', () => {
     expect(res.body).toMatchObject({ current_status: 'DELIVERED', is_flagged: true });
   });
 
+  it('US-CT-25 AC1: keeps a flagged order in the overview after its delivery, until the flag is removed', async () => {
+    await flag();
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    expect(await listedOrderNumbers()).toEqual(['G4U-2026-000123']);
+    await unflag();
+    expect(await listedOrderNumbers()).toEqual([]);
+  });
+
   it('answers 409 CONFLICT for an order that is already flagged, and keeps only the first issue', async () => {
     await flag();
 

@@ -19,7 +19,7 @@ export const ordersRouter = Router();
 
 /**
  * `GET /orders` - one page of the open orders for the overview: every order that is not delivered,
- * and delivered orders with a return that has no outcome yet (US-CT-11 AC8).
+ * and delivered orders with a return that has no outcome yet (US-CT-11 AC8) or a flag (US-CT-25 AC1).
  * Priority orders come first, then the earliest promised delivery date.
  * `?status=` shows only the open orders with that status.
  *
