@@ -13,8 +13,14 @@ import { OutboxRelay } from '../../src/messaging/OutboxRelay.js';
 import type { OrderReceivedEvent } from '../../src/messaging/incomingSchemas.js';
 import { EXCHANGE, RoutingKey } from '../../src/messaging/topology.js';
 
+type TestOrderItem = {
+  sku: string;
+  quantity: number;
+  personalisation?: OrderReceivedEvent['data']['items'][number]['personalisation'];
+};
+
 function makeOrderReceived(
-  items: Array<{ sku: string; quantity: number }>,
+  items: TestOrderItem[],
   overrides: Partial<OrderReceivedEvent['data']> = {},
 ): OrderReceivedEvent {
   const orderId = overrides.order_id ?? randomUUID();
@@ -27,12 +33,21 @@ function makeOrderReceived(
     correlation_id: orderId,
     data: {
       order_id: orderId,
+      order_number: 'G4U-2026-000123',
       is_priority: false,
       items: items.map((item) => ({
         order_item_id: randomUUID(),
         sku: item.sku,
         quantity: item.quantity,
+        ...(item.personalisation ? { personalisation: item.personalisation } : {}),
       })),
+      delivery_address: {
+        street: 'Dorpsstraat 12',
+        postal_code: '1234 AB',
+        city: 'Utrecht',
+        country: 'NL',
+      },
+      promised_delivery_date: '2026-12-21T17:00:00Z',
       ...overrides,
     },
   };
@@ -214,5 +229,94 @@ describe('reservationService', () => {
     expect(second.status).toBe('DUPLICATE');
     expect(await prisma.stockReservation.count({ where: { orderId: event.data.order_id } })).toBe(1);
     expect(await prisma.outboxEvent.count()).toBe(1);
+  });
+
+  it('US-WH-08 AC1/AC2/AC3: enqueues valid print.requested and transport.requested for personalised B2B orders', async () => {
+    const sender: MessageSender = { send: jest.fn(async () => {}) };
+    const relay = new OutboxRelay(prisma, new EventPublisher(sender));
+    const event = makeOrderReceived(
+      [
+        {
+          sku: 'MUG-001',
+          quantity: 4,
+          personalisation: { type: 'LOGO', asset_url: 'https://cdn.gifts4u.local/logo.png' },
+        },
+        {
+          sku: 'TSH-001',
+          quantity: 2,
+          personalisation: { type: 'TEXT', text: 'Team 7' },
+        },
+      ],
+      { is_priority: true, order_number: 'G4U-2026-000456' },
+    );
+
+    const result = await reserveOrder(event, prisma);
+
+    expect(result.status).toBe('RESERVED');
+    if (result.status !== 'RESERVED') return;
+
+    expect(result.printCommand).toBeDefined();
+    expect(result.transportCommand).toBeDefined();
+    expect(result.printCommand?.data).toMatchObject({
+      order_id: event.data.order_id,
+      order_number: 'G4U-2026-000456',
+      is_priority: true,
+      is_reprint: false,
+      ship_to: event.data.delivery_address,
+    });
+    expect(result.printCommand?.data.items).toHaveLength(2);
+    expect(result.printCommand?.data.items[0].personalisation).toEqual({
+      type: 'LOGO',
+      asset_url: 'https://cdn.gifts4u.local/logo.png',
+    });
+    expect(result.printCommand?.data.items[1].personalisation).toEqual({
+      type: 'TEXT',
+      text: 'Team 7',
+    });
+
+    expect(result.transportCommand?.data).toMatchObject({
+      leg: 'WAREHOUSE_TO_PRINTZ',
+      reference_type: 'ORDER',
+      reference_id: event.data.order_id,
+      is_priority: true,
+      origin: { city: 'Zierikzee', country: 'NL' },
+      destination: { city: 'Middelburg', country: 'NL' },
+    });
+    expect(result.transportCommand?.data.parcel.weight_kg).toBeGreaterThan(0);
+    expect(result.transportCommand?.data.parcel.volume_cm3).toBeGreaterThan(0);
+
+    expect(await relay.runOnce()).toBe(3);
+    expect(sender.send).toHaveBeenCalledWith(EXCHANGE, RoutingKey.STOCK_RESERVED, result.event);
+    expect(sender.send).toHaveBeenCalledWith(
+      EXCHANGE,
+      RoutingKey.PRINT_REQUESTED,
+      result.printCommand,
+    );
+    expect(sender.send).toHaveBeenCalledWith(
+      EXCHANGE,
+      RoutingKey.TRANSPORT_REQUESTED,
+      result.transportCommand,
+    );
+  });
+
+  it('US-WH-08 AC3: sets is_priority false on print.requested and transport.requested for B2C orders', async () => {
+    const event = makeOrderReceived(
+      [
+        {
+          sku: 'MUG-001',
+          quantity: 1,
+          personalisation: { type: 'TEXT', text: 'Happy birthday' },
+        },
+      ],
+      { is_priority: false },
+    );
+
+    const result = await reserveOrder(event, prisma);
+
+    expect(result.status).toBe('RESERVED');
+    if (result.status !== 'RESERVED') return;
+
+    expect(result.printCommand?.data.is_priority).toBe(false);
+    expect(result.transportCommand?.data.is_priority).toBe(false);
   });
 });
