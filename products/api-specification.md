@@ -221,6 +221,7 @@ The stock itself can't be changed through the API. It only changes through messa
 | GET | `/print-jobs` | Print queue, B2B first | 200 PrintJob[] | Should Have |
 | GET | `/print-jobs/{print_job_id}` | One print job | 200 PrintJob | Should Have |
 | POST | `/print-jobs/{print_job_id}/advance` | Move the job to the next status and send the event | 200 PrintJob | Must Have |
+| POST | `/print-jobs/{print_job_id}/print-again` | Put a failed job back in the queue | 200 PrintJob | Must Have |
 | POST | `/scenarios/machine-breakdown` | Simulate a machine breakdown | 202 ScenarioResult | Must Have |
 | POST | `/print-jobs/{print_job_id}/scenarios/print-failed` | Simulate a failed print | 202 ScenarioResult | Must Have |
 | GET | `/capacity` | Capacity per day | 200 DailyCapacity[] | Could Have |
@@ -259,7 +260,9 @@ The stock itself can't be changed through the API. It only changes through messa
 
 | Endpoint | Status | When |
 |---|---|---|
-| `POST /print-jobs/{print_job_id}/advance` | 409 | Job is waiting for blanks or already ready to ship |
+| `POST /print-jobs/{print_job_id}/advance` | 409 | Job is waiting for blanks, already ready to ship, or failed (it goes back to the queue with print-again) |
+| `POST /print-jobs/{print_job_id}/print-again` | 404 | Job does not exist |
+| `POST /print-jobs/{print_job_id}/print-again` | 409 | Job did not fail |
 | `POST /print-jobs/{print_job_id}/scenarios/print-failed` | 404 | Job does not exist |
 | `POST /print-jobs/{print_job_id}/scenarios/print-failed` | 409 | Job is not printing |
 
@@ -356,12 +359,13 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 
 | Method | Path | Description | Success | Priority |
 |---|---|---|---|---|
-| GET | `/orders` | Open orders, filter on `status`, `is_priority` and `sku`. Priority orders (B2B by default) first, then the earliest promised delivery date. | 200 TrackedOrder[] | Must Have |
+| GET | `/orders` | Open orders, and delivered orders that are flagged or have a return without an agreed outcome. Filter on `status`, `is_priority` and `sku`. Priority orders (B2B by default) first, then the earliest promised delivery date. | 200 TrackedOrder[] | Must Have |
 | GET | `/orders/{order_id}` | One order with its exceptions | 200 TrackedOrder | Must Have |
 | GET | `/orders/{order_id}/events` | Timeline of the order | 200 OrderEvent[] | Must Have |
 | PATCH | `/orders/{order_id}` | Change the priority | 200 TrackedOrder | Should Have |
 | PUT | `/orders/{order_id}/notes` | Save the employee's note on the order, replacing the previous one. Also for a delivered order | 200 TrackedOrder | Must Have |
-| POST | `/orders/{order_id}/flag` | Flag the order and send an email | 200 TrackedOrder | Should Have |
+| POST | `/orders/{order_id}/flag` | Flag the order and send an email. Also for a delivered order | 200 TrackedOrder | Should Have |
+| DELETE | `/orders/{order_id}/flag` | Remove the flag, without an email. Changes nothing when the order is not flagged | 200 TrackedOrder | Should Have |
 | POST | `/orders/{order_id}/messages` | Send a message to a partner | 202 | Could Have |
 | GET | `/exceptions` | All exceptions | 200 OrderException[] | Must Have |
 | PATCH | `/exceptions/{exception_id}` | Assign an exception or change its follow-up status | 200 OrderException | Could Have |
@@ -437,7 +441,7 @@ Calculated from `ORDER_EVENT` and `ORDER_EXCEPTION` when requested. "Delivered" 
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `issue` | string | yes | |
+| `issue` | string | yes | 1 to 2000 characters |
 | `responsible_partner` | Partner | yes | |
 
 **POST /orders/{order_id}/messages**
@@ -496,6 +500,8 @@ Calculated from `ORDER_EVENT` and `ORDER_EXCEPTION` when requested. "Delivered" 
 | `POST /actions` | 409 | `REDELIVERY` for an order that is not `IN_TRANSIT`: not picked up yet, or already delivered |
 | `PATCH /orders/{order_id}` | 409 | The order is already delivered |
 | `PUT /orders/{order_id}/notes` | 400 | `notes` is missing, not a string, or longer than 2000 characters |
+| `POST /orders/{order_id}/flag` | 400 | `issue` is empty or longer than 2000 characters, or `responsible_partner` is not a Partner |
+| `POST /orders/{order_id}/flag` | 409 | The order is already flagged |
 | `GET /trends` | 400 | `from` or `to` is not a date as `YYYY-MM-DD`, or `from` is after `to` (today when not given) |
 | `GET /trends` | 400 | The period is longer than 104 weeks |
 | `GET /kpis` | 400 | The same as `GET /trends` |

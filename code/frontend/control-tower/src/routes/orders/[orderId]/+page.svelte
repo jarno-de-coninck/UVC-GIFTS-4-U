@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
+  import Badge from '#lib/components/atoms/Badge.svelte';
   import StatusBadge from '#lib/components/molecules/StatusBadge.svelte';
   import CustomerTypeBadge from '#lib/components/molecules/CustomerTypeBadge.svelte';
   import Timeline from '#lib/components/organisms/Timeline.svelte';
@@ -8,8 +9,9 @@
   import IssuesCard from '#lib/components/organisms/IssuesCard.svelte';
   import ReturnCard from '#lib/components/organisms/ReturnCard.svelte';
   import PriorityDialog from '#lib/components/organisms/PriorityDialog.svelte';
+  import FlagDialog from '#lib/components/organisms/FlagDialog.svelte';
   import NotesCard from '#lib/components/organisms/NotesCard.svelte';
-  import { fetchOrder, fetchOrderEvents, subscribeToOrders } from '#lib/api.js';
+  import { fetchOrder, fetchOrderEvents, subscribeToOrders, unflagOrder } from '#lib/api.js';
   import { button } from '#lib/styles.js';
   import type { OrderEvent, TrackedOrder } from '#lib/types.js';
 
@@ -20,13 +22,31 @@
   let events: OrderEvent[] = $state([]);
   /** True while the "Change priority" dialog is open */
   let changingPriority = $state(false);
-  /** "Priority saved" after a change, shown under the button */
-  let priorityStatus = $state('');
+  /** True while the "Flag order" dialog is open */
+  let flagging = $state(false);
+  /** True while the flag is being removed, so a double click doesn't send it twice */
+  let removingFlag = $state(false);
+  /** What was saved, such as "Priority saved", shown under the buttons */
+  let status = $state('');
+  /** Why the flag could not be removed */
+  let error = $state('');
 
-  /** Opens the "Change priority" dialog and clears the message of an earlier change. */
+  /** Clears the messages of an earlier change. */
+  function clearMessages() {
+    status = '';
+    error = '';
+  }
+
+  /** Opens the "Change priority" dialog. */
   function openPriorityDialog() {
-    priorityStatus = '';
+    clearMessages();
     changingPriority = true;
+  }
+
+  /** Opens the "Flag order" dialog. */
+  function openFlagDialog() {
+    clearMessages();
+    flagging = true;
   }
 
   /** Only an open order can change its priority: the partners are done with a delivered one (US-CT-16 AC1) */
@@ -34,13 +54,31 @@
   /** Unique per page, so the disabled button is described by its own hint */
   const priorityHintId = $props.id();
 
-  /** Shows the order with its new priority right away, closes the dialog and says it was saved. */
-  function prioritySaved(saved: TrackedOrder) {
+  /** Shows the changed order right away and says what was saved. */
+  function showSaved(saved: TrackedOrder, message: string) {
     order = saved;
-    // A load that started before the save would show the old priority; this newer one wins
+    // A load that started before the save would show the old order; this newer one wins
     load();
+    status = message;
+  }
+
+  /** Closes the "Change priority" dialog and shows the order with its new priority. */
+  function prioritySaved(saved: TrackedOrder) {
     changingPriority = false;
-    priorityStatus = 'Priority saved';
+    showSaved(saved, 'Priority saved');
+  }
+
+  /** Removes the flag of the order (US-CT-25 AC5). */
+  async function removeFlag() {
+    clearMessages();
+    removingFlag = true;
+    try {
+      showSaved(await unflagOrder(data.orderId), 'Flag removed');
+    } catch {
+      error = 'The flag could not be removed. Try again.';
+    } finally {
+      removingFlag = false;
+    }
   }
 
   /** Counts the loads, so only the newest one shows its result. */
@@ -68,13 +106,14 @@
   <!-- A heading, so the page still says what it is about (US-CT-21 AC7) -->
   <h1>Order not found</h1>
 {:else if order}
-  <!-- As in the prototype: the order number with its badges, and "Change priority" on the right -->
+  <!-- As in the prototype: the order number with its badges, and "Change priority" and "Flag order" on the right -->
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
       <h1>{order.order_number}</h1>
       <div class="flex flex-wrap items-center gap-2">
         <StatusBadge status={order.current_status} />
         <CustomerTypeBadge {order} />
+        {#if order.is_flagged}<Badge label="Flagged" icon="flag" tone="exception" />{/if}
       </div>
     </div>
     <div class="w-48">
@@ -90,8 +129,17 @@
         <!-- Says why the button is disabled, so it doesn't look broken -->
         <p id={priorityHintId} class="mt-1 text-sm">Only possible for an open order.</p>
       {/if}
-      {#if priorityStatus}
-        <p role="status" class="mt-2 font-semibold">{priorityStatus}</p>
+      <!-- Also for a delivered order: a complaint comes after the delivery (US-CT-25) -->
+      {#if order.is_flagged}
+        <button class="{button} mt-3 bg-page" disabled={removingFlag} onclick={removeFlag}>Remove flag</button>
+      {:else}
+        <button class="{button} mt-3 bg-yellow" onclick={openFlagDialog}>Flag order</button>
+      {/if}
+      {#if status}
+        <p role="status" class="mt-2 font-semibold">{status}</p>
+      {/if}
+      {#if error}
+        <p role="alert" class="mt-2 font-semibold text-magenta">{error}</p>
       {/if}
     </div>
   </div>
@@ -114,5 +162,8 @@
   </div>
   {#if changingPriority}
     <PriorityDialog {order} onsaved={prioritySaved} onclose={() => (changingPriority = false)} />
+  {/if}
+  {#if flagging}
+    <FlagDialog {order} onsaved={(saved) => showSaved(saved, 'Order flagged')} onclose={() => (flagging = false)} />
   {/if}
 {/if}

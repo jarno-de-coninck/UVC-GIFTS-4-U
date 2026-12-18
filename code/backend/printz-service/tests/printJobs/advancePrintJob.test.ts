@@ -1,5 +1,5 @@
 /**
- * Tests for {@link advancePrintJob} (US-PZ-02 AC1 + AC2, US-PZ-13 AC1).
+ * Tests for {@link advancePrintJob} (US-PZ-02 AC1-AC4, US-PZ-13 AC1).
  *
  * Uses a real, migrated SQLite test database, so the tests prove what is
  * written to the print job and the outbox, and what a failing transaction
@@ -165,6 +165,91 @@ describe('advancePrintJob on a printing job (US-PZ-02 AC2)', () => {
   });
 });
 
+describe('advancePrintJob on a printed job (US-PZ-02 AC3)', () => {
+  /** The print.ready_to_ship in the outbox, as it will be published. */
+  const readyEvent = async () => JSON.parse((await prisma.outboxEvent.findFirstOrThrow()).payload);
+
+  it('sets the status to READY_TO_SHIP and keeps completed_at', async () => {
+    await addPrintJob('PRINTED');
+    const completedAt = new Date('2026-12-16T10:00:00Z');
+    await prisma.printJob.update({ where: { printJobId: PRINT_JOB_ID }, data: { completedAt } });
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    const job = await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } });
+    expect(job).toMatchObject({ status: 'READY_TO_SHIP', completedAt });
+  });
+
+  it('writes exactly one print.ready_to_ship to the outbox that matches the event contract', async () => {
+    await addPrintJob('PRINTED');
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    const rows = await prisma.outboxEvent.findMany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ eventType: 'print.ready_to_ship', correlationId: ORDER_ID, publishedAt: null });
+    const event = JSON.parse(rows[0]!.payload);
+    expect(PrintzEvent.safeParse(event).success).toBe(true);
+    expect(event.data).toMatchObject({ print_job_id: PRINT_JOB_ID, order_id: ORDER_ID, is_reprint: false });
+  });
+
+  it('sends the parcel of all items together: 2 mugs and 1 T-shirt M', async () => {
+    await addPrintJob('PRINTED');
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    // 2 × 0.35 kg + 0.17 kg and 2 × 1200 cm³ + 1700 cm³
+    expect((await readyEvent()).data.parcel).toEqual({ weight_kg: 0.87, volume_cm3: 4100 });
+  });
+
+  it('uses the same moment for ready_at and the event', async () => {
+    await addPrintJob('PRINTED');
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    const event = await readyEvent();
+    expect(event.data.ready_at).toBe(event.occurred_at);
+  });
+
+  it('throws and changes nothing for an item whose SKU has no known weight', async () => {
+    await addPrintJob('PRINTED');
+    await prisma.printJobItem.updateMany({ where: { sku: 'TSH-BLK-M-001' }, data: { sku: 'UNKNOWN-SKU' } });
+
+    await expect(advancePrintJob(prisma, PRINT_JOB_ID)).rejects.toThrow('No weight and volume known for SKU UNKNOWN-SKU');
+
+    expect(await findStatus()).toBe('PRINTED');
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('leaves the job PRINTED when writing print.ready_to_ship to the outbox fails (US-PZ-13 AC1)', async () => {
+    await addPrintJob('PRINTED');
+    const restore = await failOutboxWrites(prisma, 'print.ready_to_ship');
+
+    try {
+      await expect(advancePrintJob(prisma, PRINT_JOB_ID)).rejects.toThrow('outboxEvent.create()');
+    } finally {
+      await restore();
+    }
+
+    expect(await findStatus()).toBe('PRINTED');
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+});
+
+describe('advancePrintJob with two requests at the same time (US-PZ-02 AC4)', () => {
+  it('moves the job only one step and writes only one event', async () => {
+    await addPrintJob();
+
+    // Both read QUEUED before either one saves, as two clicks on the button at once
+    const results = await Promise.all([advancePrintJob(prisma, PRINT_JOB_ID), advancePrintJob(prisma, PRINT_JOB_ID)]);
+
+    expect(results.map((result) => result.outcome).sort()).toEqual(['ADVANCED', 'CANNOT_ADVANCE']);
+    expect(results).toContainEqual({ outcome: 'CANNOT_ADVANCE', status: 'PRINTING' });
+    expect(await findStatus()).toBe('PRINTING');
+    expect((await prisma.outboxEvent.findMany()).map((row) => row.eventType)).toEqual(['print.started']);
+  });
+});
+
 describe('advancePrintJob in one transaction with the outbox (US-PZ-13 AC1)', () => {
   it('leaves the job QUEUED when writing print.started to the outbox fails', async () => {
     await addPrintJob();
@@ -182,19 +267,20 @@ describe('advancePrintJob in one transaction with the outbox (US-PZ-13 AC1)', ()
   });
 });
 
-describe('advancePrintJob when the job cannot be started', () => {
+describe('advancePrintJob when the job cannot be advanced', () => {
   it('returns NOT_FOUND and writes nothing for an unknown job', async () => {
     await expect(advancePrintJob(prisma, UNKNOWN_ID)).resolves.toEqual({ outcome: 'NOT_FOUND' });
 
     expect(await prisma.outboxEvent.count()).toBe(0);
   });
 
-  it('returns CANNOT_ADVANCE and changes nothing for a job that is still waiting for blanks', async () => {
-    await addPrintJob('WAITING_FOR_BLANKS');
+  // Still waiting for its blanks, or already at the last step
+  it.each(['WAITING_FOR_BLANKS', 'READY_TO_SHIP'] as const)('returns CANNOT_ADVANCE and changes nothing for a job that is %s', async (status) => {
+    await addPrintJob(status);
 
-    await expect(advancePrintJob(prisma, PRINT_JOB_ID)).resolves.toEqual({ outcome: 'CANNOT_ADVANCE', status: 'WAITING_FOR_BLANKS' });
+    await expect(advancePrintJob(prisma, PRINT_JOB_ID)).resolves.toEqual({ outcome: 'CANNOT_ADVANCE', status });
 
-    expect(await findStatus()).toBe('WAITING_FOR_BLANKS');
+    expect(await findStatus()).toBe(status);
     expect(await prisma.outboxEvent.count()).toBe(0);
   });
 });

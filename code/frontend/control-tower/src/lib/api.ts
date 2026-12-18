@@ -1,5 +1,6 @@
 /** Calls to the Control Tower API, through the API gateway. */
 import { ConflictError } from './errors';
+import type { Partner } from './partners';
 import type { ActionRequest, OrderEvent, Page, RestockOverview, StockItem, StockTrend, TrackedOrder } from './types';
 // Its own line, so it doesn't touch the import above that other branches also change
 import type { Kpi } from './types';
@@ -155,6 +156,37 @@ export async function saveNotes(orderId: string, notes: string): Promise<Tracked
     body: JSON.stringify({ notes })
   });
   if (!res.ok) throw new Error(`Could not save the note (${res.status})`);
+  return res.json();
+}
+
+/**
+ * Flags an order with an issue (US-CT-25). The API saves the flag and emails the issue.
+ *
+ * @param partner - The partner that has to solve the issue.
+ * @returns The flagged order.
+ * @throws {ConflictError} With the API's message when the order is already flagged.
+ * @throws When the API refuses the flag for another reason, e.g. the order is not known.
+ */
+export async function flagOrder(orderId: string, issue: string, partner: Partner): Promise<TrackedOrder> {
+  const res = await fetch(`${API_URL}/orders/${orderId}/flag`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ issue, responsible_partner: partner })
+  });
+  if (res.status === 409) throw new ConflictError((await res.json()).error.message);
+  if (!res.ok) throw new Error(`Could not flag the order (${res.status})`);
+  return res.json();
+}
+
+/**
+ * Removes the flag of an order (US-CT-25 AC5). No email is sent.
+ *
+ * @returns The order without its flag.
+ * @throws When the API refuses it, e.g. the order is not known.
+ */
+export async function unflagOrder(orderId: string): Promise<TrackedOrder> {
+  const res = await fetch(`${API_URL}/orders/${orderId}/flag`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(`Could not remove the flag (${res.status})`);
   return res.json();
 }
 
