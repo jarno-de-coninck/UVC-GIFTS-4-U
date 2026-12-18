@@ -13,26 +13,18 @@ import type {
   ReprintRequestedEvent,
   RestockExtraRequestedEvent,
 } from '../messaging/commandSchemas.js';
+import type { OrderReceivedEvent } from '../messaging/incomingSchemas.js';
 import type { WarehouseEvent } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
+import { checkAndOrderRestockInTx } from './restockService.js';
+import { parcelForItems, PRINTZ_ADDRESS, WAREHOUSE_ADDRESS } from './skuDimensions.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_LEAD_TIME_DAYS = 14;
 const DEFAULT_PRINT_READY_DAYS = 2;
 
-const WAREHOUSE_ADDRESS = {
-  street: 'Industrieweg 1',
-  postal_code: '4301 AA',
-  city: 'Zierikzee',
-  country: 'NL',
-} as const;
-
-const PRINTZ_ADDRESS = {
-  street: 'Drukkerijweg 8',
-  postal_code: '4332 AA',
-  city: 'Middelburg',
-  country: 'NL',
-} as const;
+type StoredAddress = OrderReceivedEvent['data']['delivery_address'];
+type StoredOrderLine = OrderReceivedEvent['data']['items'][number];
 
 function hasCausationId(payload: string, eventId: string): boolean {
   try {
@@ -53,6 +45,7 @@ export type ExtraRestockResult =
 
 export type ReprintResult =
   | { status: 'DUPLICATE' }
+  | { status: 'ORDER_NOT_FOUND' }
   | {
       status: 'INSUFFICIENT_STOCK';
       event: Extract<WarehouseEvent, { event_type: 'stock.out_of_stock' }>;
@@ -132,7 +125,6 @@ export async function handleReprintRequested(
     order_item_id: orderItemId,
     sku,
     quantity,
-    reason,
   } = event.data;
 
   return db.$transaction(async (tx): Promise<ReprintResult> => {
@@ -145,6 +137,11 @@ export async function handleReprintRequested(
     });
     if (existingOutbox.some((row) => hasCausationId(row.payload, event.event_id))) {
       return { status: 'DUPLICATE' };
+    }
+
+    const storedOrder = await tx.warehouseOrder.findUnique({ where: { orderId } });
+    if (!storedOrder) {
+      return { status: 'ORDER_NOT_FOUND' };
     }
 
     const item = await tx.inventoryItem.findUnique({
@@ -198,13 +195,14 @@ export async function handleReprintRequested(
       return { status: 'INSUFFICIENT_STOCK', event: outOfStockEvent };
     }
 
-    const previousReservation = await tx.stockReservation.findFirst({
-      where: { orderId },
-      orderBy: { createdAt: 'desc' },
-      select: { priorityTier: true },
-    });
-    const priorityTier = previousReservation?.priorityTier ?? PriorityTier.B2C;
-    const isPriority = priorityTier === PriorityTier.B2B;
+    const shipTo = JSON.parse(storedOrder.shipToJson) as StoredAddress;
+    const storedItems = JSON.parse(storedOrder.itemsJson) as StoredOrderLine[];
+    const matchedItem =
+      storedItems.find((line) => line.order_item_id === orderItemId) ??
+      storedItems.find((line) => line.sku === sku);
+
+    const isPriority = storedOrder.isPriority;
+    const priorityTier = isPriority ? PriorityTier.B2B : PriorityTier.B2C;
 
     const created = await tx.stockReservation.create({
       data: {
@@ -242,7 +240,7 @@ export async function handleReprintRequested(
       data: {
         print_job_id: randomUUID(),
         order_id: orderId,
-        order_number: `REPRINT-${orderId.slice(0, 8)}`,
+        order_number: storedOrder.orderNumber,
         is_priority: isPriority,
         is_reprint: true,
         action_id: actionId,
@@ -251,10 +249,12 @@ export async function handleReprintRequested(
             order_item_id: orderItemId,
             sku,
             quantity,
-            personalisation: { type: 'TEXT', text: reason },
+            ...(matchedItem?.personalisation
+              ? { personalisation: matchedItem.personalisation }
+              : {}),
           },
         ],
-        ship_to: { ...WAREHOUSE_ADDRESS },
+        ship_to: shipTo,
         required_ready_date: new Date(
           now.getTime() + DEFAULT_PRINT_READY_DAYS * DAY_MS,
         ).toISOString(),
@@ -276,16 +276,14 @@ export async function handleReprintRequested(
         reference_id: orderId,
         origin: { ...WAREHOUSE_ADDRESS },
         destination: { ...PRINTZ_ADDRESS },
-        parcel: {
-          weight_kg: Math.round(0.3 * quantity * 1000) / 1000,
-          volume_cm3: 1500 * quantity,
-        },
+        parcel: parcelForItems([{ sku, quantity }]),
         is_priority: isPriority,
         requested_pickup_date: nowIso,
       },
     };
 
     await enqueueOutboxEvent(tx, reservedEvent);
+    await checkAndOrderRestockInTx(tx, sku, { now });
     await enqueueOutboxEvent(tx, printCommand);
     await enqueueOutboxEvent(tx, transportCommand);
 
@@ -298,9 +296,15 @@ export async function handleOrderPriorityChanged(
   db: PrismaClient = prisma,
 ): Promise<number> {
   const { order_id: orderId, is_priority: isPriority } = event.data;
-  const updated = await db.stockReservation.updateMany({
-    where: { orderId, status: ReservationStatus.ACTIVE },
-    data: { priorityTier: isPriority ? PriorityTier.B2B : PriorityTier.B2C },
+  return db.$transaction(async (tx) => {
+    await tx.warehouseOrder.updateMany({
+      where: { orderId },
+      data: { isPriority },
+    });
+    const updated = await tx.stockReservation.updateMany({
+      where: { orderId, status: ReservationStatus.ACTIVE },
+      data: { priorityTier: isPriority ? PriorityTier.B2B : PriorityTier.B2C },
+    });
+    return updated.count;
   });
-  return updated.count;
 }
