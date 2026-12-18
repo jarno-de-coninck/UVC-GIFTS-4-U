@@ -318,3 +318,15 @@ describe('OrdersTable', () => {
     expect(html(screen.getByText('Out of stock: MUG-WHT-330ML-001'))).toContain('MUG-<wbr>WHT-<wbr>330ML-<wbr>001');
   });
 });
+
+/** Tests for US-CT-25 AC1: a flagged order is marked in the overview. */
+describe('OrdersTable with a flagged order', () => {
+  it('AC1: marks only the flagged order', () => {
+    render(OrdersTable, {
+      props: { orders: [order({ order_id: '1', order_number: 'G4U-1', is_flagged: true }), order({ order_id: '2', order_number: 'G4U-2' })] }
+    });
+
+    expect(screen.getAllByText('Flagged')).toHaveLength(1);
+    expect(screen.getByRole('row', { name: /G4U-1/ })).toHaveTextContent('Flagged');
+  });
+});
