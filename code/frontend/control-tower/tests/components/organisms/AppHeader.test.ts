@@ -22,6 +22,19 @@ describe('AppHeader', () => {
     expect(screen.getByRole('link', { name: 'Notifications' })).toHaveAttribute('href', '/notifications');
   });
 
+  it('US-CT-27 AC5: shows the number of unread notifications next to Notifications only', () => {
+    render(AppHeader, { props: { path: '/', unread: 3 } });
+
+    expect(screen.getByRole('link', { name: 'Notifications 3 unread' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Orders' })).toBeInTheDocument();
+  });
+
+  it('US-CT-27 AC5: shows no number when every notification is read', () => {
+    render(AppHeader, { props: { path: '/', unread: 0 } });
+
+    expect(screen.getByRole('link', { name: 'Notifications' })).toBeInTheDocument();
+  });
+
   it.each([
     ['/', 'Orders'],
     ['/orders/abc', 'Orders'],

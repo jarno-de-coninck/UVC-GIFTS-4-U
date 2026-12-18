@@ -1,8 +1,15 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
 
-  /** The path of the current page, so its link is underlined. */
-  let { path }: { path: string } = $props();
+  let {
+    path,
+    unread = 0
+  }: {
+    /** The path of the current page, so its link is underlined */
+    path: string;
+    /** How many notifications are unread, shown next to Notifications (US-CT-27 AC5) */
+    unread?: number;
+  } = $props();
 
   /** The pages in the nav, as in the prototype's header. An order's detail page belongs to Orders. */
   const LINKS = [
@@ -20,8 +27,14 @@
       <a
         class="border-b-4 px-2 py-1 font-semibold {link.isCurrent(path) ? 'border-ink' : 'border-transparent'}"
         href={resolve(link.href)}
-        aria-current={link.isCurrent(path) ? 'page' : undefined}>{link.label}</a
+        aria-current={link.isCurrent(path) ? 'page' : undefined}
       >
+        {link.label}
+        {#if link.href === '/notifications' && unread > 0}
+          <!-- The yellow of the "New" badge on the page. sr-only: a screen reader also hears what the number means -->
+          <span class="ml-1 border-2 border-ink bg-yellow px-1.5 text-sm">{unread} <span class="sr-only">unread</span></span>
+        {/if}
+      </a>
     {/each}
   </nav>
 </header>

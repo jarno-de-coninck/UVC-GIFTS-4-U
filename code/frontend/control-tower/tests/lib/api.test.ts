@@ -17,7 +17,7 @@ import { setPriority } from '../../src/lib/api.js';
 import { fetchKpis } from '../../src/lib/api.js';
 import { fetchStock } from '../../src/lib/api.js';
 import { saveNotes } from '../../src/lib/api.js';
-import { fetchNotifications, markNotificationRead } from '../../src/lib/api.js';
+import { fetchNotifications, fetchUnreadCount, markNotificationRead } from '../../src/lib/api.js';
 import { notification } from '../helpers/testData.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
@@ -61,10 +61,42 @@ afterEach(() => {
 
 /** Tests for the live updates of the orders (US-CT-02). */
 describe('subscribeToOrders', () => {
+  /** Stops the listeners of the last test: they share one stream, so the next test must open its own. */
+  let stopListening: (() => void)[] = [];
+  const listen = (onChange: () => void) => stopListening.push(subscribeToOrders(onChange));
+
+  afterEach(() => {
+    stopListening.forEach((stop) => stop());
+    stopListening = [];
+  });
+
+  it('US-CT-27 AC5: shares one connection between the menu and the page, until both stop listening', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const menu = vi.fn();
+    const page = vi.fn();
+    const closeMenu = subscribeToOrders(menu);
+    const closePage = subscribeToOrders(page);
+
+    FakeEventSource.last.onmessage?.(new MessageEvent('message'));
+    expect(FakeEventSource.opened).toHaveLength(1);
+    expect(menu).toHaveBeenCalledTimes(1);
+    expect(page).toHaveBeenCalledTimes(1);
+
+    // Another page opens: the menu keeps listening over the same connection
+    closePage();
+    FakeEventSource.last.onmessage?.(new MessageEvent('message'));
+    expect(FakeEventSource.last.close).not.toHaveBeenCalled();
+    expect(menu).toHaveBeenCalledTimes(2);
+    expect(page).toHaveBeenCalledTimes(1);
+
+    closeMenu();
+    expect(FakeEventSource.last.close).toHaveBeenCalled();
+  });
+
   it('calls back for every change the API sends', () => {
     vi.stubGlobal('EventSource', FakeEventSource);
     const onChange = vi.fn();
-    subscribeToOrders(onChange);
+    listen(onChange);
 
     FakeEventSource.last.onmessage?.(new MessageEvent('message'));
     FakeEventSource.last.onmessage?.(new MessageEvent('message'));
@@ -76,7 +108,7 @@ describe('subscribeToOrders', () => {
   it('calls back without the message, so it is never taken as an argument, e.g. as a page number', () => {
     vi.stubGlobal('EventSource', FakeEventSource);
     const onChange = vi.fn();
-    subscribeToOrders(onChange);
+    listen(onChange);
 
     FakeEventSource.last.onmessage?.(new MessageEvent('message', { data: '{"order_id":"abc"}' }));
 
@@ -86,7 +118,7 @@ describe('subscribeToOrders', () => {
   it('does not call back when the connection opens the first time, because the page loads by itself', () => {
     vi.stubGlobal('EventSource', FakeEventSource);
     const onChange = vi.fn();
-    subscribeToOrders(onChange);
+    listen(onChange);
 
     FakeEventSource.last.onopen?.();
 
@@ -96,7 +128,7 @@ describe('subscribeToOrders', () => {
   it('calls back once after a reconnect, so changes made while the connection was down still show up', () => {
     vi.stubGlobal('EventSource', FakeEventSource);
     const onChange = vi.fn();
-    subscribeToOrders(onChange);
+    listen(onChange);
     FakeEventSource.last.onopen?.();
 
     // The connection dropped: EventSource opens the same connection again by itself
@@ -111,7 +143,7 @@ describe('subscribeToOrders', () => {
     vi.useFakeTimers();
     vi.stubGlobal('EventSource', FakeEventSource);
     const onChange = vi.fn();
-    subscribeToOrders(onChange);
+    listen(onChange);
     FakeEventSource.last.onopen?.();
 
     // The gateway answers 502 while the Control Tower restarts: EventSource closes for good
@@ -423,6 +455,23 @@ describe('fetchNotifications', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
 
     await expect(fetchNotifications()).rejects.toThrow('Could not load the notifications (500)');
+  });
+});
+
+/** Tests for the number of unread notifications in the menu (US-CT-27 AC5). */
+describe('fetchUnreadCount', () => {
+  it('AC5: returns the total of the unread notifications, not how many are on the page', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([notification()], 12));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await fetchUnreadCount()).toBe(12);
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/notifications\?is_read=false&page_size=1$/));
+  });
+
+  it('throws when the API answers with an error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchUnreadCount()).rejects.toThrow('Could not load the number of unread notifications (500)');
   });
 });
 
