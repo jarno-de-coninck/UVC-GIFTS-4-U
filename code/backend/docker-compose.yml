@@ -115,6 +115,7 @@ services:
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
       SMTP_URL: smtp://mailpit:1025
       B2B_EMAIL_TO: supply-chain@gifts4u.local
+      FLAG_EMAIL_TO: supply-chain@gifts4u.local
     volumes:
       - control-tower-data:/data
     depends_on:

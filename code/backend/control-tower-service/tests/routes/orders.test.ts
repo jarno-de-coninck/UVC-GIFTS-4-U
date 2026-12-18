@@ -6,15 +6,21 @@
  * @module tests/routes/orders
  */
 import { randomUUID } from 'node:crypto';
-import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
 import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
 import { envelope, exceptionInfo, OCCURRED_AT, ORDER_ID } from '../helpers/events.js';
-import type { OrderReceived } from '../../src/events.js';
+import { fakeConnection } from '../helpers/connection.js';
+import { subscribe } from '../../src/lib/live.js';
+import type { EventEnvelope, OrderReceived } from '../../src/events.js';
+
+/** Fake mailer: records every email instead of sending it. */
+const sendEmail = jest.fn<(to: string, subject: string, text: string) => Promise<void>>();
+jest.unstable_mockModule('../../src/lib/mailer.js', () => ({ sendEmail }));
 
 createTestDatabase('test-orders-api');
 
-// Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
+// Imported after the fake mailer and the test database, because they are used when these modules load
 const { prisma } = await import('../../src/lib/prisma.js');
 const { handleOrderReceived } = await import('../../src/handleOrderReceived.js');
 const { handleEvent } = await import('../../src/handleEvent.js');
@@ -318,6 +324,46 @@ describe('GET /orders', () => {
     ]);
   });
 
+  it('US-CT-10 AC4: returns the responsible partner of every open issue', async () => {
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data[0].open_exceptions).toEqual([expect.objectContaining({ exception_type: 'LOST_PACKAGE', responsible_partner: 'DHL' })]);
+  });
+
+  it('US-CT-10 AC4: returns the partner of each issue, also when another partner has the order now', async () => {
+    const outOfStock = { order_id: ORDER_ID, sku: 'TSH-WHT-M-001', quantity_requested: 2, quantity_available: 0 };
+    const printJob = { print_job_id: '4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09', order_id: ORDER_ID, is_reprint: false };
+    // One after the other, so the issues are listed in this order
+    const at = (event: EventEnvelope, occurredAt: string) => handleEvent({ ...event, occurred_at: occurredAt });
+    await at(envelope('stock.out_of_stock', { ...outOfStock, ...exceptionInfo('OUT_OF_STOCK', 'QUANTITY') }, 'WAREHOUSE'), '2026-11-27T09:00:00Z');
+    // The order moves on to PRINTZ, but the shortage stays the Warehouse's
+    await at(envelope('print.requested', { order_id: ORDER_ID }, 'WAREHOUSE'), '2026-11-28T09:00:00Z');
+    await at(envelope('print.delayed', { ...printJob, ...exceptionInfo('MACHINE_BREAKDOWN', 'TIME') }, 'PRINTZ'), '2026-11-29T09:00:00Z');
+
+    const res = await request(app).get('/orders');
+
+    expect(res.body.data[0]).toMatchObject({ responsible_partner: 'PRINTZ' });
+    expect(res.body.data[0].open_exceptions.map((issue: { responsible_partner: string }) => issue.responsible_partner)).toEqual([
+      'WAREHOUSE',
+      'PRINTZ',
+    ]);
+  });
+
+  it('US-CT-10 AC5: returns null as the partner of an issue from a sender that is not a supply chain partner', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('WRONG_ADDRESS', 'QUALITY') }, 'WEBSHOP'));
+
+      const res = await request(app).get('/orders');
+
+      expect(res.body.data[0].open_exceptions).toEqual([expect.objectContaining({ exception_type: 'WRONG_ADDRESS', responsible_partner: null })]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('returns the first page of 25 orders when no page is asked for', async () => {
     const res = await request(app).get('/orders');
 
@@ -546,6 +592,14 @@ describe('GET /orders/:orderId', () => {
     ]);
   });
 
+  it('US-CT-10 AC4: returns the responsible partner of every open issue of one order too', async () => {
+    await handleEvent(envelope('shipment.failed', { order_id: ORDER_ID, ...exceptionInfo('LOST_PACKAGE', 'QUANTITY') }, 'DHL'));
+
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.body.open_exceptions).toEqual([expect.objectContaining({ responsible_partner: 'DHL' })]);
+  });
+
   it('US-CT-09 AC3: always lists two issues reported at the same moment in the same order', async () => {
     // The higher id is saved first, so the order of saving can't pass the test
     const issue = { orderId: ORDER_ID, exceptionType: 'PRINT_FAILED', reason: 'Test', createdAt: new Date(OCCURRED_AT) } as const;
@@ -558,6 +612,20 @@ describe('GET /orders/:orderId', () => {
       'a0000000-0000-4000-8000-000000000001',
       'b0000000-0000-4000-8000-000000000002',
     ]);
+  });
+
+  it('US-CT-21 AC8: returns the note of the order', async () => {
+    await prisma.trackedOrder.update({ where: { orderId: ORDER_ID }, data: { notes: 'Customer called about the colour' } });
+
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.body.notes).toBe('Customer called about the colour');
+  });
+
+  it('US-CT-21 AC8: returns null as note until one is saved', async () => {
+    const res = await request(app).get(`/orders/${ORDER_ID}`);
+
+    expect(res.body.notes).toBeNull();
   });
 
   it('answers 404 NOT_FOUND for an unknown order', async () => {
@@ -574,6 +642,78 @@ describe('GET /orders/:orderId', () => {
     const res = await request(app).head('/orders/stream');
 
     expect(res.headers['content-type']).toBe('text/event-stream');
+  });
+});
+
+/** Tests for US-CT-21 AC8: the employee saves a note on an order with PUT /orders/:orderId/notes. */
+describe('PUT /orders/:orderId/notes', () => {
+  /** Saves `body` as the note of the order from beforeEach. */
+  const saveNotes = (body: unknown) => request(app).put(`/orders/${ORDER_ID}/notes`).send(body as object);
+
+  it('AC8: saves the note, so the order shows it the next time it is opened', async () => {
+    const res = await saveNotes({ notes: 'Customer called about the colour' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ order_number: 'G4U-2026-000123', notes: 'Customer called about the colour' });
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.notes).toBe('Customer called about the colour');
+  });
+
+  it('AC8: replaces the previous note', async () => {
+    await saveNotes({ notes: 'First note' });
+
+    await saveNotes({ notes: 'Second note' });
+
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.notes).toBe('Second note');
+  });
+
+  it.each(['', '   '])('AC8: clears the note with %j', async (empty) => {
+    await saveNotes({ notes: 'First note' });
+
+    const res = await saveNotes({ notes: empty });
+
+    expect(res.body.notes).toBeNull();
+  });
+
+  it('AC8: also saves a note on a delivered order', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    const res = await saveNotes({ notes: 'Complaint about the print' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ current_status: 'DELIVERED', notes: 'Complaint about the print' });
+  });
+
+  it('keeps the note to the Control Tower: sends nothing to the partners', async () => {
+    await saveNotes({ notes: 'Customer called about the colour' });
+
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('accepts a note of 2000 characters', async () => {
+    const res = await saveNotes({ notes: 'a'.repeat(2000) });
+
+    expect(res.status).toBe(200);
+  });
+
+  it.each([
+    [{ notes: 'a'.repeat(2001) }, 'notes: Too big: expected string to have <=2000 characters'],
+    [{}, 'notes: Invalid input: expected string, received undefined'],
+    [{ notes: 42 }, 'notes: Invalid input: expected string, received number'],
+  ])('answers 400 VALIDATION_FAILED for %j and saves nothing', async (body, message) => {
+    const res = await saveNotes(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: { code: 'VALIDATION_FAILED', message } });
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.notes).toBeNull();
+  });
+
+  it('answers 404 NOT_FOUND for an unknown order', async () => {
+    const unknownOrderId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+    const res = await request(app).put(`/orders/${unknownOrderId}/notes`).send({ notes: 'A note' });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Order ${unknownOrderId} not found.` } });
   });
 });
 
@@ -639,6 +779,58 @@ describe('PATCH /orders/:orderId', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ order_id: ORDER_ID, is_priority: false });
     expect(await prisma.outboxEvent.count()).toBe(0);
+    // Nothing changed, so nothing is added to the event history either
+    expect(await prisma.orderEvent.count({ where: { eventType: 'order.priority_changed' } })).toBe(0);
+  });
+
+  it('US-CT-16 AC4: adds the change to the event history of the order, with its time, reported by the Control Tower', async () => {
+    const before = new Date();
+
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    const event = await prisma.orderEvent.findFirst({ where: { orderId: ORDER_ID, eventType: 'order.priority_changed' }, include: { partner: true } });
+    expect(event).toMatchObject({ category: 'ORDER', payload: { order_id: ORDER_ID, is_priority: true }, partner: { name: 'CONTROL_TOWER' } });
+    expect(event?.occurredAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
+    expect(event?.occurredAt.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('US-CT-16 AC4: the event in the history is the message to the partners: the same id and time', async () => {
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    const [message] = await prisma.outboxEvent.findMany();
+    const event = await prisma.orderEvent.findUnique({ where: { eventId: message.eventId } });
+    expect(event?.occurredAt).toEqual(message.createdAt);
+  });
+
+  it('US-CT-16 AC4: shows the change in the timeline of the order, with which way it went', async () => {
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    const res = await request(app).get(`/orders/${ORDER_ID}/events`);
+
+    expect(res.body.data).toContainEqual(
+      expect.objectContaining({ event_type: 'order.priority_changed', producer: 'CONTROL_TOWER', payload: { order_id: ORDER_ID, is_priority: true } }),
+    );
+  });
+
+  it('US-CT-16 AC5: tells every open overview, so another browser updates without a reload', async () => {
+    const otherBrowser = fakeConnection();
+    subscribe(otherBrowser.res);
+
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: true });
+
+    expect(otherBrowser.write).toHaveBeenCalledWith('data: orders-changed\n\n');
+    otherBrowser.close();
+  });
+
+  it('tells no open overview when the priority stays the same', async () => {
+    const otherBrowser = fakeConnection();
+    subscribe(otherBrowser.res);
+
+    // The order from beforeEach is already a normal order
+    await request(app).patch(`/orders/${ORDER_ID}`).send({ is_priority: false });
+
+    expect(otherBrowser.write).not.toHaveBeenCalledWith('data: orders-changed\n\n');
+    otherBrowser.close();
   });
 
   it('US-CT-16 AC1: answers 409 CONFLICT and sends nothing for a delivered order, because only an open order can change', async () => {
@@ -668,6 +860,192 @@ describe('PATCH /orders/:orderId', () => {
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Order ${unknownOrderId} not found.` } });
     expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+});
+
+/** Tests for US-CT-25: the employee flags an order with POST and removes the flag with DELETE /orders/:orderId/flag. */
+describe('/orders/:orderId/flag', () => {
+  const FLAG = { issue: 'Wrong logo on the mugs', responsible_partner: 'PRINTZ' };
+  const UNKNOWN_ID = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+  beforeEach(() => {
+    sendEmail.mockReset().mockResolvedValue();
+  });
+
+  /** Flags the order from beforeEach with `body`. */
+  const flag = (body: object = FLAG) => request(app).post(`/orders/${ORDER_ID}/flag`).send(body);
+  /** Removes the flag of the order from beforeEach. */
+  const unflag = () => request(app).delete(`/orders/${ORDER_ID}/flag`);
+  /** The flag events in the history of the order. */
+  const flagEvents = () => prisma.orderEvent.findMany({ where: { orderId: ORDER_ID, eventType: { in: ['order.flagged', 'order.unflagged'] } }, include: { partner: true } });
+
+  it('US-CT-25 AC1: flags the order, so the overview shows it as flagged', async () => {
+    expect((await request(app).get('/orders')).body.data[0].is_flagged).toBe(false);
+
+    const res = await flag();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ order_id: ORDER_ID, is_flagged: true });
+    expect((await request(app).get('/orders')).body.data[0].is_flagged).toBe(true);
+  });
+
+  it('US-CT-25 AC1: keeps the issue and the responsible partner in the event history of the order', async () => {
+    await flag();
+
+    expect(await flagEvents()).toEqual([
+      expect.objectContaining({ eventType: 'order.flagged', category: 'ORDER', payload: { order_id: ORDER_ID, ...FLAG }, partner: expect.objectContaining({ name: 'CONTROL_TOWER' }) }),
+    ]);
+  });
+
+  it('US-CT-25 AC1: also flags a delivered order', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    const res = await flag();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ current_status: 'DELIVERED', is_flagged: true });
+  });
+
+  it('US-CT-25 AC1: keeps a flagged order in the overview after its delivery, until the flag is removed', async () => {
+    await flag();
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    expect(await listedOrderNumbers()).toEqual(['G4U-2026-000123']);
+    await unflag();
+    expect(await listedOrderNumbers()).toEqual([]);
+  });
+
+  it('answers 409 CONFLICT for an order that is already flagged, and keeps only the first issue', async () => {
+    await flag();
+
+    const res = await flag({ ...FLAG, issue: 'Another issue' });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: { code: 'CONFLICT', message: 'Order G4U-2026-000123 is already flagged.' } });
+    expect(await flagEvents()).toHaveLength(1);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['issue', { ...FLAG, issue: '' }],
+    ['issue', { ...FLAG, issue: '   ' }],
+    ['issue', { ...FLAG, issue: 'a'.repeat(2001) }],
+    ['issue', { responsible_partner: 'PRINTZ' }],
+    ['responsible_partner', { ...FLAG, responsible_partner: 'AMAZON' }],
+    ['responsible_partner', { issue: FLAG.issue }],
+  ])('answers 400 VALIDATION_FAILED about %s and flags nothing (case %#)', async (field, body) => {
+    const res = await flag(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringMatching(new RegExp(`^${field}: `)) });
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.is_flagged).toBe(false);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('US-CT-25 AC2, AC3, AC4: emails the order number, the issue and the responsible partner', async () => {
+    await flag();
+
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledWith(
+      'supply-chain@gifts4u.local',
+      'Flagged order G4U-2026-000123',
+      'Order: G4U-2026-000123\nResponsible partner: PRINTZ\n\nIssue:\nWrong logo on the mugs',
+    );
+  });
+
+  it('US-CT-25 AC2: sends to FLAG_EMAIL_TO when it is set', async () => {
+    process.env.FLAG_EMAIL_TO = 'planning@gifts4u.local';
+    try {
+      await flag();
+    } finally {
+      delete process.env.FLAG_EMAIL_TO;
+    }
+
+    expect(sendEmail).toHaveBeenCalledWith('planning@gifts4u.local', expect.any(String), expect.any(String));
+  });
+
+  it('keeps the flag and logs it when the email can not be sent', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    sendEmail.mockRejectedValueOnce(new Error('connect ECONNREFUSED 127.0.0.1:1025'));
+
+    const res = await flag();
+
+    expect(res.status).toBe(200);
+    expect(res.body.is_flagged).toBe(true);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('G4U-2026-000123'), expect.any(Error));
+    error.mockRestore();
+  });
+
+  it('answers without waiting for a slow mail server', async () => {
+    let finishSending = () => {};
+    sendEmail.mockReturnValueOnce(new Promise((resolve) => (finishSending = resolve)));
+
+    try {
+      // With a timeout, so the test fails instead of hanging when the answer does wait for the email
+      expect((await flag().timeout(2000)).status).toBe(200);
+    } finally {
+      finishSending();
+    }
+  });
+
+  it('US-CT-25 AC5: sends no email when the flag is removed', async () => {
+    await flag();
+    sendEmail.mockClear();
+
+    await unflag();
+
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('US-CT-25 AC5: removes the flag, and the history shows it', async () => {
+    await flag();
+
+    const res = await unflag();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ order_id: ORDER_ID, is_flagged: false });
+    expect((await flagEvents()).map((event) => event.eventType).sort()).toEqual(['order.flagged', 'order.unflagged']);
+  });
+
+  it('changes nothing when the flag of an order without one is removed', async () => {
+    const res = await unflag();
+
+    expect(res.status).toBe(200);
+    expect(res.body.is_flagged).toBe(false);
+    expect(await flagEvents()).toEqual([]);
+  });
+
+  it('can flag an order again after its flag was removed', async () => {
+    await flag();
+    await unflag();
+
+    expect((await flag()).body.is_flagged).toBe(true);
+  });
+
+  it('keeps the flag to the Control Tower: sends nothing to the partners', async () => {
+    await flag();
+    await unflag();
+
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('tells every open page about a new and a removed flag, so another browser updates without a reload', async () => {
+    const otherBrowser = fakeConnection();
+    subscribe(otherBrowser.res);
+    const updates = () => otherBrowser.write.mock.calls.filter(([text]) => text === 'data: orders-changed\n\n').length;
+
+    await flag();
+    expect(updates()).toBe(1);
+    await unflag();
+    expect(updates()).toBe(2);
+    otherBrowser.close();
+  });
+
+  it('answers 404 NOT_FOUND for an unknown order', async () => {
+    const error = { code: 'NOT_FOUND', message: `Order ${UNKNOWN_ID} not found.` };
+
+    expect((await request(app).post(`/orders/${UNKNOWN_ID}/flag`).send(FLAG)).body).toEqual({ error });
+    expect((await request(app).delete(`/orders/${UNKNOWN_ID}/flag`)).body).toEqual({ error });
   });
 });
 

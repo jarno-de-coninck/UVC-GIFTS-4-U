@@ -11,12 +11,14 @@ datasource db {
 
 // Status values from the API specification (PrintJob resource). A job waits for blanks until DHL
 // has delivered them to PRINTZ (shipment.delivered, leg WAREHOUSE_TO_PRINTZ), then it is queued.
+// A failed print (PRINT_FAILED exception) is FAILED until it is printed again as a new attempt.
 enum PrintJobStatus {
   WAITING_FOR_BLANKS
   QUEUED
   PRINTING
   PRINTED
   READY_TO_SHIP
+  FAILED
 }
 
 // Shared PersonalisationType enum in the API Message Design
@@ -65,6 +67,7 @@ model PrintJob {
   dailyCapacity   DailyCapacity?   @relation(fields: [scheduledDate], references: [capacityDate])
   items           PrintJobItem[]
   printExceptions PrintException[]
+  blanksDelivery  BlanksDelivery?
 
   @@index([orderId])
   @@map("print_job")
@@ -100,6 +103,24 @@ model PrintException {
   printJob PrintJob @relation(fields: [printJobId], references: [printJobId])
 
   @@map("print_exception")
+}
+
+// A delivery of blanks at PRINTZ (shipment.delivered, leg WAREHOUSE_TO_PRINTZ). The warehouse sends one
+// shipment per print job (a reprint gets its own), so a delivery queues one job. It is saved, because it can
+// arrive before its print.requested: then printJobId stays null until that print order arrives.
+model BlanksDelivery {
+  // From DHL; the same delivery twice is only saved once
+  trackingNumber String   @id @map("tracking_number")
+  orderId        String   @map("order_id")
+  deliveredAt    DateTime @map("delivered_at")
+  // The job these blanks were used for; null while the delivery waits for its print order
+  printJobId     String?  @unique @map("print_job_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  printJob PrintJob? @relation(fields: [printJobId], references: [printJobId])
+
+  @@index([orderId])
+  @@map("blanks_delivery")
 }
 
 model DailyCapacity {

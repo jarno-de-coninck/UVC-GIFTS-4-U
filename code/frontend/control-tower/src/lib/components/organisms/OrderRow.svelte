@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import Badge from '../atoms/Badge.svelte';
+  import BreakAtHyphens from '../atoms/BreakAtHyphens.svelte';
   import StatusBadge from '../molecules/StatusBadge.svelte';
   import SupplyChain from '../molecules/SupplyChain.svelte';
   import CustomerTypeBadge from '../molecules/CustomerTypeBadge.svelte';
@@ -28,18 +29,21 @@
 
 <tr>
   <td class="border-b border-gray-300 px-2 py-3">
-    <a class="underline" href={resolve('/orders/[orderId]', { orderId: order.order_id })}>{order.order_number}</a>
+    <!-- Codes wrap after a hyphen in every browser, so the overview fits a 1366px screen (US-CT-45 AC5) -->
+    <a class="underline" href={resolve('/orders/[orderId]', { orderId: order.order_id })}><BreakAtHyphens text={order.order_number} /></a>
   </td>
   <!-- A priority order gets a yellow customer type with a star, so it doesn't rely on colour (US-CT-14) -->
   <td class="border-b border-gray-300 px-2 py-3"><CustomerTypeBadge {order} /></td>
   <!-- An order can have several products -->
-  <td class="border-b border-gray-300 px-2 py-3">{order.skus.join(', ')}</td>
+  <td class="border-b border-gray-300 px-2 py-3"><BreakAtHyphens text={order.skus.join(', ')} /></td>
   <!-- The exceptions under the status, as in the prototype: the status stays visible too. The return last (US-CT-12) -->
   <td class="border-b border-gray-300 px-2 py-3">
     <div class="flex flex-col items-start gap-1">
       <StatusBadge status={order.current_status} />
       <!-- Where the order is in the whole chain, at a glance (US-CT-07 AC6) -->
       <SupplyChain {order} />
+      <!-- Above the issues the partners reported: the employee marked this order themselves (US-CT-25 AC1) -->
+      {#if order.is_flagged}<Badge label="Flagged" icon="flag" tone="exception" />{/if}
       {#each order.open_exceptions as exception (exception.exception_id)}
         <ExceptionBadge {exception} />
       {/each}
@@ -59,7 +63,9 @@
     {#if shortages.length > 0}
       <div class="mt-1"><Badge label="Not within 5 days" icon="schedule" tone="warning" /></div>
       <!-- The reason under the badge; without a known SKU it still says why -->
-      <div class="text-sm whitespace-normal">Out of stock{shortSkus.length > 0 ? `: ${shortSkus.join(', ')}` : ''}</div>
+      <div class="text-sm whitespace-normal">
+        Out of stock{#if shortSkus.length > 0}: <BreakAtHyphens text={shortSkus.join(', ')} />{/if}
+      </div>
     {/if}
   </td>
   <td class="border-b border-gray-300 px-2 py-3 whitespace-nowrap">{formatDateTime(order.last_updated_at)}</td>

@@ -3,21 +3,30 @@
  *
  * @module services/OrderService
  */
+import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { ConflictError, NotFoundError } from '../lib/errors.js';
+import { categoryOf } from '../handleEvent.js';
+import { notifyOrdersChanged } from '../lib/live.js';
+import { sendFlagEmail } from '../lib/flagEmail.js';
+import type { FlagRequest } from '../lib/flagRequest.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { OrderFilters, OrderReturn, Page, Pagination, TrackedOrder } from '../types/index.js';
 
 /**
  * What is loaded with every order: the id, SKU and quantity of each of its items, the name of its responsible partner,
- * its exceptions that are not resolved, oldest first, and its newest return.
+ * its exceptions that are not resolved, oldest first, each with the name of its responsible partner, and its newest return.
  */
 const include = {
   items: { select: { id: true, sku: true, quantity: true } },
   responsiblePartner: { select: { name: true } },
   // The follow-up status, not resolved_at: PATCH /exceptions changes the follow-up status (api-specification.md)
   // The id decides between two issues reported at the same moment, so their order never changes between loads
-  exceptions: { where: { followUpStatus: { not: 'RESOLVED' } }, orderBy: [{ createdAt: 'asc' }, { exceptionId: 'asc' }] },
+  exceptions: {
+    where: { followUpStatus: { not: 'RESOLVED' } },
+    orderBy: [{ createdAt: 'asc' }, { exceptionId: 'asc' }],
+    include: { responsiblePartner: { select: { name: true } } },
+  },
   // Only the newest: the overview shows one return label per order (US-CT-12).
   // The id decides between two returns requested at the same moment, so the label never switches between loads
   returns: { orderBy: [{ requestedAt: 'desc' }, { returnId: 'asc' }], take: 1 },
@@ -70,16 +79,31 @@ const toTrackedOrder = (order: TrackedOrderRow, restockDates: RestockDates): Tra
         ? (restockDates.get(exception.sku)?.toISOString() ?? null)
         : null,
     created_at: exception.createdAt.toISOString(),
+    responsible_partner: exception.responsiblePartner?.name ?? null,
   })),
   latest_return: toOrderReturn(order.returns[0]),
+  notes: order.notes,
+  is_flagged: order.isFlagged,
 });
 
+/** The row of an event the Control Tower itself adds to the event history of an order, such as a priority change or a flag. */
+const ownEvent = (orderId: string, eventType: string, payload: Prisma.InputJsonObject, eventId: string = randomUUID(), occurredAt = new Date()) =>
+  ({
+    eventId,
+    eventType,
+    category: categoryOf(eventType),
+    payload,
+    occurredAt,
+    partner: { connect: { name: 'CONTROL_TOWER' } },
+    order: { connect: { orderId } },
+  }) satisfies Prisma.OrderEventCreateInput;
+
 /**
- * The overview only lists open orders: an order is open until it is delivered,
- * and again while a return of it has no agreed outcome yet (US-CT-11 AC8).
+ * The overview only lists open orders: an order is open until it is delivered, and again while
+ * a return of it has no agreed outcome yet (US-CT-11 AC8) or while it is flagged (US-CT-25 AC1).
  */
 export const openOrders = {
-  OR: [{ currentStatus: { not: 'DELIVERED' } }, { returns: { some: { outcome: null } } }],
+  OR: [{ currentStatus: { not: 'DELIVERED' } }, { returns: { some: { outcome: null } } }, { isFlagged: true }],
 } satisfies Prisma.TrackedOrderWhereInput;
 
 /**
@@ -108,7 +132,7 @@ export class OrderService {
    * @param filters - Only the open orders that match, e.g. one status or one SKU.
    */
   async listOrders({ page, pageSize }: Pagination, { status, sku }: OrderFilters = {}): Promise<Page<TrackedOrder>> {
-    // AND, so a filter on DELIVERED only finds delivered orders with an open return. An undefined filter filters nothing:
+    // AND, so a filter on DELIVERED only finds delivered orders with an open return or a flag. An undefined filter filters nothing:
     // items must stay undefined without a SKU, because `some: {}` would leave out orders without items
     const where = {
       AND: [openOrders, { currentStatus: status, items: sku ? { some: { sku } } : undefined }],
@@ -135,9 +159,25 @@ export class OrderService {
   }
 
   /**
+   * Saves the employee's note on an order, replacing the previous one (US-CT-21 AC8).
+   * Also on a delivered order: a note about a complaint matters most then. Only for the Control Tower: no message to the partners.
+   *
+   * @param orderId - The id of the order.
+   * @param notes - The new note; null clears it.
+   * @throws {NotFoundError} When the Control Tower doesn't know the order.
+   */
+  async saveNotes(orderId: string, notes: string | null): Promise<TrackedOrder> {
+    if (!(await prisma.trackedOrder.findUnique({ where: { orderId } }))) throw new NotFoundError(`Order ${orderId} not found.`);
+    const order = await prisma.trackedOrder.update({ where: { orderId }, data: { notes }, include });
+    return toTrackedOrder(order, await findRestockDates());
+  }
+
+  /**
    * Changes the priority of an order and tells the Warehouse and PRINTZ with `order.priority_changed` (US-CT-16).
    * The change and the message are saved in one transaction (outbox pattern, products/api-message-design.md):
    * the background job sends the message, also when RabbitMQ is down right now.
+   * The message also goes in the event history of the order, with its time, reported by the Control Tower (US-CT-16 AC4),
+   * and every open page is told, so it updates without a reload (US-CT-16 AC5).
    *
    * Nothing is saved or sent when the priority stays the same, so the partners only hear about real changes.
    *
@@ -151,12 +191,60 @@ export class OrderService {
     if (!current) throw new NotFoundError(`Order ${orderId} not found.`);
     if (current.currentStatus === 'DELIVERED') throw new ConflictError(`Order ${current.orderNumber} is already delivered.`);
     if (current.isPriority === isPriority) return this.getOrder(orderId);
+    // One id and one time for the message and its event in the history, so they are the same event, as for a partner action
+    const eventId = randomUUID();
+    const changedAt = new Date();
+    const eventType = 'order.priority_changed';
+    const payload = { order_id: orderId, is_priority: isPriority };
     const [order] = await prisma.$transaction([
       prisma.trackedOrder.update({ where: { orderId }, data: { isPriority }, include }),
-      prisma.outboxEvent.create({
-        data: { eventType: 'order.priority_changed', correlationId: orderId, payload: { order_id: orderId, is_priority: isPriority } },
-      }),
+      prisma.outboxEvent.create({ data: { eventId, eventType, correlationId: orderId, payload, createdAt: changedAt } }),
+      prisma.orderEvent.create({ data: ownEvent(orderId, eventType, payload, eventId, changedAt) }),
     ]);
+    // Every open page hears that something changed, so another browser shows the new priority without a reload (US-CT-16 AC5)
+    notifyOrdersChanged();
+    return toTrackedOrder(order, await findRestockDates());
+  }
+
+  /**
+   * Flags an order with the issue the employee described (US-CT-25 AC1) and emails it, see {@link sendFlagEmail}.
+   * Also a delivered order: a complaint comes after the delivery.
+   * The issue goes in the event history of the order. Only for the Control Tower: no message to the partners.
+   *
+   * @param orderId - The id of the order.
+   * @param flag - The issue the employee described, and the partner that has to solve it.
+   * @throws {NotFoundError} When the Control Tower doesn't know the order.
+   * @throws {ConflictError} When the order is already flagged, so a second issue is never dropped without telling the employee.
+   */
+  async flagOrder(orderId: string, flag: FlagRequest): Promise<TrackedOrder> {
+    const current = await prisma.trackedOrder.findUnique({ where: { orderId } });
+    if (!current) throw new NotFoundError(`Order ${orderId} not found.`);
+    if (current.isFlagged) throw new ConflictError(`Order ${current.orderNumber} is already flagged.`);
+    const order = await this.saveFlag(orderId, true, ownEvent(orderId, 'order.flagged', { order_id: orderId, ...flag }));
+    // After saving, so no email goes out for a flag that wasn't saved. Not awaited: a slow mail server must not keep the employee waiting
+    void sendFlagEmail(order.order_number, flag);
+    return order;
+  }
+
+  /**
+   * Removes the flag of an order, without an email (US-CT-25 AC5). Nothing changes when the order is not flagged.
+   *
+   * @param orderId - The id of the order.
+   * @throws {NotFoundError} When the Control Tower doesn't know the order.
+   */
+  async unflagOrder(orderId: string): Promise<TrackedOrder> {
+    const current = await this.getOrder(orderId);
+    if (!current.is_flagged) return current;
+    return this.saveFlag(orderId, false, ownEvent(orderId, 'order.unflagged', { order_id: orderId }));
+  }
+
+  /** Saves the flag and its event in one transaction, and tells every open page. */
+  private async saveFlag(orderId: string, isFlagged: boolean, event: Prisma.OrderEventCreateInput): Promise<TrackedOrder> {
+    const [order] = await prisma.$transaction([
+      prisma.trackedOrder.update({ where: { orderId }, data: { isFlagged }, include }),
+      prisma.orderEvent.create({ data: event }),
+    ]);
+    notifyOrdersChanged();
     return toTrackedOrder(order, await findRestockDates());
   }
 }

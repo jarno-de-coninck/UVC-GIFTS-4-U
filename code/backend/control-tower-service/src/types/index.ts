@@ -4,6 +4,7 @@
  * @module types
  */
 import type { ActionStatus, ActionType, ExceptionType, OrderStatus, RestockStatus, ReturnReason, ReturnResolution, ReturnStep } from '../generated/prisma/enums.js';
+import type { Prisma } from '../generated/prisma/client.js';
 
 /** The OrderException resource: a problem a partner reported on an order. More fields are added per acceptance criterion. */
 export interface OrderException {
@@ -21,6 +22,8 @@ export interface OrderException {
   expected_restock_date: string | null;
   /** ISO 8601 timestamp of when the partner reported it: occurred_at of its event (US-CT-09 AC3) */
   created_at: string;
+  /** The partner that reported it and has to solve it, for example `DHL` (US-CT-10); null when the sender is not a supply chain partner */
+  responsible_partner: string | null;
 }
 
 /** One item of a TrackedOrder, from TRACKED_ORDER_ITEM. */
@@ -56,6 +59,10 @@ export interface TrackedOrder {
   open_exceptions: OrderException[];
   /** The newest return of the order (US-CT-12); null for an order without a return */
   latest_return: OrderReturn | null;
+  /** The employee's own note on the order (US-CT-21 AC8); null until one is saved */
+  notes: string | null;
+  /** True while the order is flagged by the employee (US-CT-25) */
+  is_flagged: boolean;
 }
 
 /** The newest return of an order, as part of a TrackedOrder. More fields are added per acceptance criterion. */
@@ -113,6 +120,8 @@ export interface OrderEvent {
   occurred_at: string;
   /** The Partner that reported it, for example `WAREHOUSE` */
   producer: string;
+  /** The data of the event, for example `{ "order_id": "…", "is_priority": true }` for a priority change */
+  payload: Prisma.JsonValue;
 }
 
 /** The PartnerAction resource: an action the employee started at a partner. */

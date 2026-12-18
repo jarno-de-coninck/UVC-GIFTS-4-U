@@ -51,24 +51,32 @@ On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server s
 
 ```text
 src/
-├── app.ts                  # Express app with /health and the print job routes, kept separate so tests can import it
+├── app.ts                  # Express app with /health, the print job routes and the scenario routes, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, connects to RabbitMQ and starts the outbox relay
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
 ├── consumers/
-│   ├── PrintRequestConsumer.ts # Validates print.requested messages and saves them as print jobs with their order lines
+│   ├── PrintRequestConsumer.ts # Validates print.requested messages and saves them as print jobs with their order lines, queued when their blanks are already there
+│   ├── ShipmentConsumer.ts     # Saves every delivery of blanks (shipment.delivered) and queues the print job it is for
 │   └── index.ts                # The consumer instances, wired to the PRINTZ database
 ├── routes/
-│   └── printJobs.ts        # The /print-jobs endpoints; they only write to the database
+│   ├── printJobs.ts        # The /print-jobs endpoints; they only write to the database
+│   └── scenarios.ts        # The scenario endpoints; they only write to the database
 ├── printJobs/
 │   ├── advancePrintJob.ts  # Moves a print job to its next status and writes the event to the outbox in one transaction
+│   ├── printAgain.ts       # Puts a FAILED print job back in the queue
 │   ├── printJobStatus.ts   # The order of the statuses: nextStatus()
 │   ├── printJobResource.ts # Turns a print job row into the PrintJob of the API specification
+│   ├── printQueue.ts       # The print queue order (B2B first, then by arrival) and finding one print job
 │   ├── skuDimensions.ts    # Weight and volume per SKU, for the parcel of a job that is ready to ship
 │   └── transportRequest.ts # The transport.requested to DHL, which jobs are shipped together, and PRINTZ's address
+├── scenarios/
+│   ├── machineBreakdown.ts # Delays every job on the machine and writes a print.delayed per job to the outbox
+│   └── printFailed.ts      # Makes a printing job FAILED and writes a print.failed to the outbox
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
 │   ├── rabbitmq.ts             # The shared connection and sender; on connect declares the topology, opens the sender and starts consuming
-│   └── prisma.ts               # The shared Prisma client for the PRINTZ database
+│   ├── prisma.ts               # The shared Prisma client for the PRINTZ database
+│   └── pagination.ts           # Reads page and page_size of a list request; the Page format of every list
 └── messaging/
     ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
     ├── consume.ts          # Reads a queue, acks each message only after it is handled and requeues a failed one once after 2 seconds
@@ -85,17 +93,24 @@ tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── noHttpClients.test.ts   # Fails when an HTTP client is added to package.json (PZ-TR004)
 ├── consumers/
-│   └── PrintRequestConsumer.test.ts # Saving and rejecting print orders, duplicates and acks, on a real test database
+│   ├── PrintRequestConsumer.test.ts # Saving and rejecting print orders, duplicates, blanks that arrived first and acks, on a real test database
+│   └── ShipmentConsumer.test.ts     # Queueing a print job when its blanks arrive, before or after its print order, other legs, duplicates and acks
 ├── helpers/
 │   ├── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file, and can make outbox writes fail
 │   └── fakeChannel.ts      # A fake RabbitMQ channel, so tests can deliver messages without RabbitMQ
 ├── routes/
-│   └── printJobs.test.ts   # Supertest tests for the /print-jobs endpoints on a real test database
+│   ├── printJobs.test.ts   # Supertest tests for the /print-jobs endpoints on a real test database
+│   └── scenarios.test.ts   # Supertest tests for the scenario endpoints on a real test database
 ├── printJobs/
 │   ├── advancePrintJob.test.ts # Status changes, their events in the outbox, two requests at once, and the rollback when the outbox write fails
+│   ├── printAgain.test.ts  # A failed job back in the queue, every other status refused, two requests at once
 │   ├── printJobStatus.test.ts  # The order of the statuses
+│   ├── printQueue.test.ts  # The queue order: B2B before B2C, each by arrival, the next job to print, and pages
 │   ├── skuDimensions.test.ts   # The parcel of a print job
 │   └── transportRequest.test.ts # The transport request: contract, addresses and priority
+├── scenarios/
+│   ├── machineBreakdown.test.ts # Which jobs are delayed, the print.delayed events and the rollback
+│   └── printFailed.test.ts # Which jobs can fail, the print.failed event, two requests at once and the rollback
 ├── lib/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 │   ├── prisma.test.ts      # Tests that the migrations create the tables from the PRINTZ ERD
@@ -191,7 +206,7 @@ PRINTZ consumes `print.requested` from its queue `printz.print-requests` (US-PZ-
 - a `print_job` with status `WAITING_FOR_BLANKS`, `is_priority` (B2B first), `is_reprint`, `action_id`, the delivery address `ship_to` (for the transport to the customer later) and `required_ready_date` as `expected_ready_date`
 - a `print_job_item` for every order line, with its SKU, quantity and personalisation
 
-The job is not `QUEUED` yet: PRINTZ can only print it once DHL has delivered the blanks (`shipment.delivered`, leg `WAREHOUSE_TO_PRINTZ`), as the API Message Design describes.
+The job is not `QUEUED` yet: PRINTZ can only print it once DHL has delivered the blanks (`shipment.delivered`, leg `WAREHOUSE_TO_PRINTZ`), as the API Message Design describes, see [Receiving the blanks](#receiving-the-blanks).
 
 #### Rejected print orders
 
@@ -202,6 +217,7 @@ PRINTZ rejects a print order as a whole when one of these is true (US-PZ-01 AC2)
 | An item has no `personalisation` | PRINTZ can not print an item without an image or a text. The API Message Design allows it (a blank product), but such an item never needs PRINTZ. |
 | `type` `TEXT` without a `text`, or `PHOTO` / `LOGO` without an `asset_url` | There is nothing to print (API Message Design > Personalisation) |
 | `items` is empty, or an item has a `quantity` below 1 | There is nothing to print |
+| An item has a `sku` that is not in the fixed list (API Message Design > SKUs) | PRINTZ knows no weight and volume for it, so the job would get stuck after printing, when its parcel is made |
 | `is_reprint` is true without an `action_id` | A reprint always comes from a Control Tower action |
 | The envelope is wrong: a missing field, another `event_type`, a `producer` other than `WAREHOUSE`, or a `correlation_id` that is not the `order_id` | The message does not follow the shared event contract |
 
@@ -234,6 +250,30 @@ docker compose logs printz-service
 
 The log shows `Print job 3c9a1f2e-... saved as WAITING_FOR_BLANKS (order G4U-2026-000123, 1 item(s))`. Publish it again to see the duplicate being ignored. Remove the `"text"` from the personalisation (and change the `print_job_id`, or it is ignored as a duplicate) to see a print order being rejected. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `print.requested`.
 
+### Receiving the blanks
+
+A new print job waits for its blanks (`WAITING_FOR_BLANKS`). The warehouse sends them with DHL, and PRINTZ may only print the job once DHL sends `shipment.delivered` with leg `WAREHOUSE_TO_PRINTZ` (API Message Design, Happy flow step 3). `ShipmentConsumer` consumes these from `printz.shipments` and checks them against `ShipmentDeliveredEvent` in [src/messaging/incomingSchemas.ts](src/messaging/incomingSchemas.ts). The warehouse sends one blanks shipment per print job, and a reprint gets its own, so one delivery queues one job: the oldest job of the order (`reference_id`) that waits for its blanks becomes `QUEUED`, so it can be [advanced](#endpoints). Every delivery is saved in `blanks_delivery`, linked to the job it queued, in the same transaction. No event is published: the event contract has none for `QUEUED`.
+
+The delivery can arrive before its `print.requested`, for example after a restart, when both queues are handled at the same time, or for the blanks of a reprint. Then the delivery is saved without a job, and `PrintRequestConsumer` saves the print job as `QUEUED` straight away when it arrives. So the order in which the two messages arrive does not matter.
+
+| What arrives | What PRINTZ does |
+| --- | --- |
+| The blanks of an order with a waiting print job | The oldest waiting job becomes `QUEUED`; jobs of the order that are further along keep their status |
+| The blanks before their print order | The delivery is saved without a job; the print order queues its job as soon as it arrives |
+| The same delivery again (same `tracking_number`) | Nothing |
+| A delivery on another leg, e.g. a parcel to a customer | Nothing: it is not about PRINTZ's blanks |
+| Invalid (breaks the contract) | Logged and acknowledged |
+
+**Try it yourself.** After publishing the `print.requested` above, publish the delivery of its blanks:
+
+```bash
+docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routing_key=shipment.delivered \
+  payload='{"event_id":"6e5d4c3b-2a19-4f8e-9d7c-6b5a4f3e2d1c","event_type":"shipment.delivered","event_version":1,"occurred_at":"2026-12-12T14:00:00Z","producer":"DHL","correlation_id":"8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e","data":{"shipment_id":"2f3e4d5c-6b7a-4891-8a0b-1c2d3e4f5a6b","tracking_number":"JVGL0612345678901234","request_id":"9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d","leg":"WAREHOUSE_TO_PRINTZ","reference_type":"ORDER","reference_id":"8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e","is_redelivery":false,"delivered_at":"2026-12-12T14:00:00Z"}}'
+docker compose logs printz-service
+```
+
+The log shows `Blanks JVGL0612345678901234 of order 8e7d6c5b-... delivered: print job ... queued`.
+
 ---
 
 ## Startup and RabbitMQ
@@ -242,7 +282,7 @@ PRINTZ starts without any other service running (US-PZ-14). The HTTP server star
 
 - When RabbitMQ is not reachable yet, PRINTZ does not crash but retries with a growing wait: 1s, 2s, 4s, ... up to 30s between attempts.
 - When an open connection is lost, PRINTZ starts reconnecting the same way.
-- After connecting, PRINTZ declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)), opens the channel it publishes on and starts consuming `printz.print-requests`. If that fails, the attempt counts as failed and PRINTZ retries.
+- After connecting, PRINTZ declares its exchange and queues (see [RabbitMQ topology](#rabbitmq-topology)), opens the channel it publishes on and starts consuming `printz.print-requests` and `printz.shipments`. If that fails, the attempt counts as failed and PRINTZ retries.
 - The [outbox relay](#outbox) starts right away. While RabbitMQ is down its rounds leave the events pending.
 - `/health` keeps responding the whole time and shows the connection in `broker`.
 
@@ -259,10 +299,11 @@ PRINTZ has its own SQLite database (US-PZ-15), managed with Prisma. No other ser
 | `print_job` | Print jobs received from the warehouse, with the order number and the delivery address (`ship_to_*`) that PRINTZ needs to request DHL transport to the customer. `print_job_id` comes from the `print.requested` command, so the same job can't be stored twice. A reprint is a print job with `is_reprint` true and the `action_id` of the Control Tower action, so there is no separate reprint table |
 | `print_job_item` | The order lines of a print job: SKU, quantity and personalisation, one row per item in `print.requested`. The key is `print_job_id` + `order_item_id`, because a reprint is a new print job for the same order item |
 | `print_exception` | Simulated machine breakdowns and failed prints per print job, with the reason, problem dimension and, for a delay, the revised ready date |
+| `blanks_delivery` | Every delivery of blanks at PRINTZ (`shipment.delivered`, leg `WAREHOUSE_TO_PRINTZ`), by `tracking_number`, with the print job it queued. `print_job_id` is empty while the delivery waits for its print order |
 | `daily_capacity` | How many jobs PRINTZ can print on a day. A print job's `scheduled_date` points to one of these days |
 | `outbox_event` | Events waiting to be published to RabbitMQ (outbox pattern), so none are lost when the broker is down. `published_at` is empty while an event is pending |
 
-A print job starts as `WAITING_FOR_BLANKS` until DHL has delivered the blanks, then moves through `QUEUED`, `PRINTING`, `PRINTED` and `READY_TO_SHIP` (API specification). An exception is not a status but a `print_exception` row.
+A print job starts as `WAITING_FOR_BLANKS` until DHL has delivered the blanks, then moves through `QUEUED`, `PRINTING`, `PRINTED` and `READY_TO_SHIP` (API specification). A failed print makes a `PRINTING` job `FAILED` until it is printed again. An exception is not a status but a `print_exception` row.
 
 After changing `prisma/schema.prisma`, create a new migration with `npm run prisma:migrate -- --name <short-description>`. With Prisma 7 the client is not regenerated by a migration, so run `npm run prisma:generate` afterwards. After pulling a new migration, run `npm run prisma:migrate` and `npm run prisma:generate`.
 
@@ -279,7 +320,12 @@ The seed only creates days that don't have a capacity yet. A capacity that was a
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "printz-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while PRINTZ is (re)connecting to RabbitMQ |
+| `GET` | `/print-jobs` | One page of the print queue: the print jobs as `PrintJob`s, B2B (`is_priority`) first, then in order of arrival. The first `QUEUED` job is the next one to print (US-PZ-04). `?page=1&page_size=25` (the defaults) returns `{ "data": [...], "page": 1, "page_size": 25, "total": 140 }`, `400` `VALIDATION_FAILED` when `page` or `page_size` is not a positive whole number |
+| `GET` | `/print-jobs/:printJobId` | One print job as a `PrintJob`. `404` `NOT_FOUND` for an unknown id |
 | `POST` | `/print-jobs/:printJobId/advance` | Moves the job one step to its next status, writes the event of that step to the outbox in the same transaction and returns the job, see [Status flow](#status-flow). `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` when the job cannot be advanced |
+| `POST` | `/print-jobs/:printJobId/print-again` | Puts a `FAILED` job back in the queue, see [Failed print](#failed-print). `200` with the job as a `PrintJob` in status `QUEUED`, `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that did not fail |
+| `POST` | `/scenarios/machine-breakdown` | Simulates a machine breakdown, see [Machine breakdown](#machine-breakdown). Body `{ "reason": string, "delay_hours": int >= 1 }`. `202` with `{ "affected_order_ids": [...] }`, `400` `VALIDATION_FAILED` for an invalid body |
+| `POST` | `/print-jobs/{print_job_id}/scenarios/print-failed` | Simulates a failed print, see [Failed print](#failed-print). Body `{ "reason": string }`. `202` with `{ "affected_order_ids": [order_id] }`, `404` `NOT_FOUND` for an unknown job, `409` `CONFLICT` when the job is not printing, `400` `VALIDATION_FAILED` for an invalid body |
 
 The endpoints follow the PRINTZ section of [products/api-specification.md](../../../products/api-specification.md#printz). A print job is returned as a `PrintJob`: the `print_job` columns in `snake_case`, the `ship_to_*` columns as one `ship_to` address and `items` with each order line's `personalisation_*` columns as one `personalisation` object, the same shapes as in `print.requested`. Dates are ISO 8601 in UTC; `scheduled_date` and `completed_at` are `null` until they are set:
 
@@ -316,7 +362,13 @@ Every `advance` moves a print job exactly one step (US-PZ-02). The order is in `
 
 ```text
 WAITING_FOR_BLANKS ──(blanks arrive)──▶ QUEUED ──advance──▶ PRINTING ──advance──▶ PRINTED ──advance──▶ READY_TO_SHIP
+                                           ▲                    │
+                                      print-again         print-failed
+                                           │                    ▼
+                                           └─────────────────FAILED
 ```
+
+A `FAILED` job is not advanced: it goes back to `QUEUED` with print-again, see [Failed print](#failed-print).
 
 | Step | Event in the outbox | Also |
 | --- | --- | --- |
@@ -331,6 +383,7 @@ The errors of `advance`, all `{ "error": { "code", "message" } }`. Nothing is sa
 | `404` | `NOT_FOUND` | Unknown print job | `Print job <id> does not exist` |
 | `409` | `CONFLICT` | The job is `WAITING_FOR_BLANKS` | `Print job <id> is still waiting for its blanks, so it cannot be printed yet` |
 | `409` | `CONFLICT` | The job is `READY_TO_SHIP` | `Print job <id> is already ready to ship, so it has no next status` |
+| `409` | `CONFLICT` | The job is `FAILED` | `Print job <id> failed, so it has to be put back in the queue with print-again first` |
 | `409` | `CONFLICT` | Another request moved the job at the same moment, e.g. a double click | `Print job <id> was just moved to <status> by another request` |
 
 The last one is why the update only saves when the job still has the status it was read with: two requests at the same moment move the job one step and write one event, not two.
@@ -356,6 +409,48 @@ Its `data`:
 | `parcel` | The weight and volume of all jobs that are shipped together |
 | `is_priority` | The job's `is_priority`: `true` for a B2B priority order (AC3) |
 | `requested_pickup_date` | The moment the job was packed: DHL may pick it up right away |
+
+### Machine breakdown
+
+`POST /scenarios/machine-breakdown` simulates that the printer breaks down (US-PZ-09). Every job the machine still has to print, `QUEUED` or `PRINTING`, is ready `delay_hours` later. A job that waits for its blanks is not on the machine yet, and a printed job is already done, so they keep their date. For every affected job, in one transaction (`src/scenarios/machineBreakdown.ts`):
+
+- a `print_exception` with the reason, `MACHINE_BREAKDOWN`, dimension `TIME` and the new ready date (AC1);
+- that date as the job's `expected_ready_date`;
+- a `print.delayed` in the outbox, with that date as `revised_date`, so the Control Tower knows the order is late (AC2).
+
+When one write fails, nothing is saved and no event is sent. The response lists every affected order once:
+
+```bash
+curl -X POST localhost:4004/scenarios/machine-breakdown -H 'Content-Type: application/json' \
+  -d '{ "reason": "Print head of printer 2 broke down", "delay_hours": 24 }'
+# 202 { "affected_order_ids": ["8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e"] }
+```
+
+The button on the queue page follows with the frontend (#171); confirming the repair is AC3.
+
+### Failed print
+
+`POST /print-jobs/{print_job_id}/scenarios/print-failed` simulates that one print comes off the machine wrong (US-PZ-10). Only a `PRINTING` job can fail: a job that has not started cannot be printed wrong, and a printed job is already done, so any other status gives `409`. In one transaction (`src/scenarios/printFailed.ts`) the job:
+
+- becomes `FAILED` and gets a `print_exception` with the reason, `PRINT_FAILED` and dimension `QUALITY` (AC1); it has no new date, because the job is printed again instead;
+- writes a `print.failed` to the outbox, so the Control Tower shows the quality problem on the order with PRINTZ as the responsible partner (AC2).
+
+When one write fails, the job keeps printing and no event is sent. When two requests fail the same job at once, only the first one counts: SQLite runs one transaction at a time, so the second one finds the job `FAILED` and gets `409`.
+
+```bash
+curl -X POST localhost:4004/print-jobs/3f2a8c1e-9b4d-4e7f-a6c5-2d1b0e9f8a7c/scenarios/print-failed \
+  -H 'Content-Type: application/json' -d '{ "reason": "The photo is printed blurry" }'
+# 202 { "affected_order_ids": ["8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e"] }
+```
+
+`POST /print-jobs/{print_job_id}/print-again` puts the failed job back in the queue as a new attempt (AC3, `src/printJobs/printAgain.ts`). The job becomes `QUEUED` again, so the next advance prints it again with a new `print.started`. It keeps its `created_at` and so its place in the queue, because the customer has waited since then. Its `print_exception` stays as the history of the failed attempt. No event is written: the message design has none for this step. Only a `FAILED` job can be printed again; any other status gives `409`.
+
+```bash
+curl -X POST localhost:4004/print-jobs/3f2a8c1e-9b4d-4e7f-a6c5-2d1b0e9f8a7c/print-again
+# 200 { "print_job_id": "3f2a8c1e-9b4d-4e7f-a6c5-2d1b0e9f8a7c", "status": "QUEUED", ... }
+```
+
+The "Print failed" and "Print again" buttons on the queue page follow with the frontend (#171).
 
 ---
 
