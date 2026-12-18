@@ -11,6 +11,7 @@ import { parsePagination } from '../lib/pagination.js';
 import { parseOrderFilters } from '../lib/orderFilters.js';
 import { parsePriorityRequest } from '../lib/priorityRequest.js';
 import { parseNotesRequest } from '../lib/notesRequest.js';
+import { parseFlagRequest } from '../lib/flagRequest.js';
 import { subscribe } from '../lib/live.js';
 
 /** Router mounted at `/orders`. */
@@ -18,7 +19,7 @@ export const ordersRouter = Router();
 
 /**
  * `GET /orders` - one page of the open orders for the overview: every order that is not delivered,
- * and delivered orders with a return that has no outcome yet (US-CT-11 AC8).
+ * and delivered orders with a return that has no outcome yet (US-CT-11 AC8) or a flag (US-CT-25 AC1).
  * Priority orders come first, then the earliest promised delivery date.
  * `?status=` shows only the open orders with that status.
  *
@@ -91,6 +92,41 @@ ordersRouter.patch('/:orderId', async (req, res) => {
 ordersRouter.put('/:orderId/notes', async (req, res) => {
   const { notes } = parseNotesRequest(req.body);
   res.json(await orderService.saveNotes(req.params.orderId, notes));
+});
+
+/**
+ * `POST /orders/:orderId/flag` - flags an order with the issue the employee described, also a delivered one, and emails it (US-CT-25).
+ *
+ * @example
+ * // Request
+ * POST /orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/flag
+ * { "issue": "Wrong logo on the mugs", "responsible_partner": "PRINTZ" }
+ * // Response 200
+ * { "order_id": "a3b1e6d0-…", "order_number": "G4U-2026-000123", "is_flagged": true }
+ * // Response 400
+ * { "error": { "code": "VALIDATION_FAILED", "message": "issue: Too small: expected string to have >=1 characters" } }
+ * // Response 404
+ * { "error": { "code": "NOT_FOUND", "message": "Order … not found." } }
+ * // Response 409
+ * { "error": { "code": "CONFLICT", "message": "Order G4U-2026-000123 is already flagged." } }
+ */
+ordersRouter.post('/:orderId/flag', async (req, res) => {
+  res.json(await orderService.flagOrder(req.params.orderId, parseFlagRequest(req.body)));
+});
+
+/**
+ * `DELETE /orders/:orderId/flag` - removes the flag of an order, without an email (US-CT-25 AC5).
+ *
+ * @example
+ * // Request
+ * DELETE /orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/flag
+ * // Response 200
+ * { "order_id": "a3b1e6d0-…", "order_number": "G4U-2026-000123", "is_flagged": false }
+ * // Response 404
+ * { "error": { "code": "NOT_FOUND", "message": "Order … not found." } }
+ */
+ordersRouter.delete('/:orderId/flag', async (req, res) => {
+  res.json(await orderService.unflagOrder(req.params.orderId));
 });
 
 /**

@@ -1,5 +1,5 @@
 /**
- * Supertest tests for the print job endpoints (US-PZ-02 AC1 + AC2).
+ * Supertest tests for the print job endpoints (US-PZ-02 AC1-AC4).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API returns from the PRINTZ database.
@@ -119,16 +119,36 @@ describe('POST /print-jobs/:printJobId/advance', () => {
     expect(rows.map((row) => [row.eventType, JSON.parse(row.payload).data.quantity_printed])).toEqual([['print.completed', 3]]);
   });
 
-  it('starts and then finishes a job with two advances', async () => {
-    await addPrintJob();
+  it('returns 200 with the job in status READY_TO_SHIP for a printed job (AC3)', async () => {
+    await addPrintJob('PRINTED');
 
-    await advance().expect(200);
     const res = await advance().expect(200);
 
-    expect(res.body.status).toBe('PRINTED');
+    expect(res.body).toMatchObject({ print_job_id: PRINT_JOB_ID, status: 'READY_TO_SHIP' });
+  });
+
+  it('puts exactly one print.ready_to_ship with the parcel of the job in the outbox (AC3)', async () => {
+    await addPrintJob('PRINTED');
+
+    await advance().expect(200);
+
+    const rows = await prisma.outboxEvent.findMany();
+    expect(rows.map((row) => [row.eventType, JSON.parse(row.payload).data.parcel])).toEqual([
+      ['print.ready_to_ship', { weight_kg: 0.87, volume_cm3: 4100 }],
+    ]);
+  });
+
+  it('takes a queued job through every step with three advances, and then refuses a fourth', async () => {
+    await addPrintJob();
+
+    const statuses = [];
+    for (let step = 0; step < 3; step++) statuses.push((await advance().expect(200)).body.status);
+    await advance().expect(409);
+
+    expect(statuses).toEqual(['PRINTING', 'PRINTED', 'READY_TO_SHIP']);
     // Sorted by name, not by time: two quick requests can get the same millisecond
     const types = (await prisma.outboxEvent.findMany()).map((row) => row.eventType).sort();
-    expect(types).toEqual(['print.completed', 'print.started']);
+    expect(types).toEqual(['print.completed', 'print.ready_to_ship', 'print.started']);
   });
 
   it('returns 404 for an unknown print job', async () => {
@@ -137,13 +157,38 @@ describe('POST /print-jobs/:printJobId/advance', () => {
     expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Print job ${UNKNOWN_ID} does not exist` } });
   });
 
-  it('returns 409 for a job that is still waiting for blanks and changes nothing', async () => {
-    await addPrintJob('WAITING_FOR_BLANKS');
+  it.each<[PrintJobStatus, string]>([
+    ['WAITING_FOR_BLANKS', 'is still waiting for its blanks, so it cannot be printed yet'],
+    ['READY_TO_SHIP', 'is already ready to ship, so it has no next status'],
+    ['FAILED', 'failed, so it has to be put back in the queue with print-again first'],
+  ])('returns 409 for a job that is %s, without a change or an outbox row (AC4)', async (status, reason) => {
+    await addPrintJob(status);
 
     const res = await advance().expect(409);
 
-    expect(res.body.error).toMatchObject({ code: 'CONFLICT' });
-    expect(res.body.error.message).toContain('WAITING_FOR_BLANKS');
+    expect(res.body).toEqual({ error: { code: 'CONFLICT', message: `Print job ${PRINT_JOB_ID} ${reason}` } });
+    expect((await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } })).status).toBe(status);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('never lets a queued job skip to READY_TO_SHIP: one advance is one step (AC4)', async () => {
+    await addPrintJob();
+
+    const res = await advance().expect(200);
+
+    expect(res.body.status).toBe('PRINTING');
+  });
+
+  it('returns 409 when another request moved the job after it was read, e.g. a double click (AC4)', async () => {
+    // This request reads the job as QUEUED, but another request already moved it to PRINTING
+    await addPrintJob('PRINTING');
+    const job = await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID }, include: { items: true } });
+    jest.spyOn(prisma.printJob, 'findUnique').mockResolvedValueOnce({ ...job, status: 'QUEUED' } as never);
+
+    const res = await advance().expect(409);
+
+    expect(res.body.error).toEqual({ code: 'CONFLICT', message: `Print job ${PRINT_JOB_ID} was just moved to PRINTING by another request` });
+    expect((await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } })).status).toBe('PRINTING');
     expect(await prisma.outboxEvent.count()).toBe(0);
   });
 
@@ -223,5 +268,55 @@ describe('GET /print-jobs/:printJobId', () => {
     const res = await request(app).get(`/print-jobs/${UNKNOWN_ID}`).expect(404);
 
     expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Print job ${UNKNOWN_ID} does not exist` } });
+  });
+});
+
+describe('POST /print-jobs/:printJobId/print-again (US-PZ-10 AC3)', () => {
+  const printAgain = (printJobId = PRINT_JOB_ID) => request(app).post(`/print-jobs/${printJobId}/print-again`);
+
+  it('returns 200 with the failed job back in status QUEUED, as a PrintJob', async () => {
+    await addPrintJob('FAILED');
+
+    const res = await printAgain().expect(200);
+
+    expect(res.body).toMatchObject({ print_job_id: PRINT_JOB_ID, order_id: ORDER_ID, status: 'QUEUED' });
+    expect(res.body.items).toHaveLength(2);
+  });
+
+  it('lets the next advance start printing the job again', async () => {
+    await addPrintJob('FAILED');
+    await printAgain().expect(200);
+
+    const res = await advance().expect(200);
+
+    expect(res.body.status).toBe('PRINTING');
+  });
+
+  it('returns 404 for an unknown print job', async () => {
+    const res = await printAgain(UNKNOWN_ID).expect(404);
+
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Print job ${UNKNOWN_ID} does not exist` } });
+  });
+
+  it('returns 409 for a job that did not fail and changes nothing', async () => {
+    await addPrintJob('PRINTING');
+
+    const res = await printAgain().expect(409);
+
+    expect(res.body).toEqual({
+      error: {
+        code: 'CONFLICT',
+        message: `Print job ${PRINT_JOB_ID} is PRINTING, so it did not fail and cannot be printed again`,
+      },
+    });
+    expect((await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } })).status).toBe('PRINTING');
+  });
+
+  it('returns 500 and does not crash when the database fails', async () => {
+    jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(new Error('database is locked'));
+    // Express logs the error of the default error handler
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    await printAgain().expect(500);
   });
 });
