@@ -74,6 +74,7 @@ model TrackedOrder {
   responsiblePartner   Partner?           @relation(fields: [responsiblePartnerId], references: [partnerId])
   events               OrderEvent[]
   exceptions           OrderException[]
+  notifications        Notification[]
   returns              OrderReturn[]
   actions              PartnerAction[]
 
@@ -174,18 +175,22 @@ model OrderException {
   @@map("order_exception")
 }
 
-/// NOTIFICATION from the Control Tower ERD: tells the employee about a problem on an order (US-CT-27).
-/// The order and the responsible partner are those of the exception.
+/// NOTIFICATION from the Control Tower ERD: tells the employee about a problem on an order (US-CT-27),
+/// or that it takes more than 20% longer than promised (US-CT-29).
 model Notification {
-  notificationId String         @id @default(uuid()) @map("notification_id")
-  /// Unique: one notification per exception (products/activity-diagrams/notify-exception.md)
-  exceptionId    String         @unique @map("exception_id")
-  /// What is wrong: the reason text from the partner
+  notificationId String          @id @default(uuid()) @map("notification_id")
+  orderId        String          @map("order_id")
+  /// Unique: one notification per exception (products/activity-diagrams/notify-exception.md).
+  /// Empty for a lead time alert: the order is late without a partner reporting a problem (US-CT-29)
+  exceptionId    String?         @unique @map("exception_id")
+  /// What is wrong: the reason text from the partner, or the promised and the current lead time
   message        String
-  isRead         Boolean        @default(false) @map("is_read")
+  isRead         Boolean         @default(false) @map("is_read")
   /// When the Control Tower made it, not when the problem happened: an event can arrive late
-  sentAt         DateTime       @default(now()) @map("sent_at")
-  exception      OrderException @relation(fields: [exceptionId], references: [exceptionId])
+  sentAt         DateTime        @default(now()) @map("sent_at")
+  order          TrackedOrder    @relation(fields: [orderId], references: [orderId])
+  /// Restrict: emptying exception_id, the default, would turn the notification into a lead time alert
+  exception      OrderException? @relation(fields: [exceptionId], references: [exceptionId], onDelete: Restrict)
 
   @@map("notification")
 }
