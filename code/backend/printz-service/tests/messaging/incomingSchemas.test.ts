@@ -74,6 +74,15 @@ describe('print.requested data', () => {
     expect(isValid(withData({ items: [{ ...first, quantity: 0 }, ...rest] }))).toBe(false);
   });
 
+  it.each(['MUG-WHT-330ML-002', 'MUG-001', 'mug-wht-330ml-001'])(
+    'rejects an item with a SKU that is not in the fixed list: %s',
+    (sku) => {
+      const event = printRequested();
+      const [first, ...rest] = event.data.items;
+      expect(isValid(withData({ items: [{ ...first, sku }, ...rest] }))).toBe(false);
+    },
+  );
+
   it('rejects a delivery address without a 2-letter country code', () => {
     expect(isValid(withData({ ship_to: { ...printRequested().data.ship_to, country: 'Netherlands' } }))).toBe(false);
   });
