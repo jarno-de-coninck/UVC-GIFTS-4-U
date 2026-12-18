@@ -1,6 +1,6 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
   // Explicit so the output is identical on every platform (no .ts import extensions / CJS surprises)
   moduleFormat        = "esm"
   importFileExtension = "js"
@@ -51,20 +51,24 @@ enum EventCategory {
 
 /// TRACKED_ORDER from the Control Tower ERD. More columns are added per acceptance criterion.
 model TrackedOrder {
-  orderId       String       @id @map("order_id")
-  orderNumber   String       @unique @map("order_number")
-  customerType         CustomerType @map("customer_type")
+  orderId              String             @id @map("order_id")
+  orderNumber          String             @unique @map("order_number")
+  customerType         CustomerType       @map("customer_type")
   /// is_priority of order.received (true for B2B). Its own column, so US-CT-16 can change it without the customer type.
   /// The default only fills orders that already exist; the migration sets it for their B2B orders
-  isPriority           Boolean      @default(false) @map("is_priority")
-  currentStatus       OrderStatus  @map("current_status")
-  promisedDeliveryDate DateTime     @map("promised_delivery_date")
+  isPriority           Boolean            @default(false) @map("is_priority")
+  currentStatus        OrderStatus        @map("current_status")
+  promisedDeliveryDate DateTime           @map("promised_delivery_date")
   /// occurred_at of the latest event about this order. The default only fills orders that already exist
-  lastUpdatedAt        DateTime     @default(now()) @map("last_updated_at")
+  lastUpdatedAt        DateTime           @default(now()) @map("last_updated_at")
+  /// The employee's own note on the order (US-CT-21 AC8); empty until one is saved
+  notes                String?
+  /// True from the moment the employee flags the order until the flag is removed (US-CT-25)
+  isFlagged            Boolean            @default(false) @map("is_flagged")
   items                TrackedOrderItem[]
   /// The partner that has to act next. Optional, so the migration also works on a database that already has orders
-  responsiblePartnerId String?  @map("responsible_partner_id")
-  responsiblePartner   Partner? @relation(fields: [responsiblePartnerId], references: [partnerId])
+  responsiblePartnerId String?            @map("responsible_partner_id")
+  responsiblePartner   Partner?           @relation(fields: [responsiblePartnerId], references: [partnerId])
   events               OrderEvent[]
   exceptions           OrderException[]
   returns              OrderReturn[]
@@ -88,12 +92,13 @@ model TrackedOrderItem {
 
 /// PARTNER from the Control Tower ERD: one row per company in the supply chain.
 model Partner {
-  partnerId String @id @map("partner_id")
+  partnerId  String           @id @map("partner_id")
   /// A value of the Partner enum in products/api-message-design.md, e.g. WAREHOUSE
-  name      String @unique
-  orders    TrackedOrder[]
-  events    OrderEvent[]
-  actions   PartnerAction[]
+  name       String           @unique
+  orders     TrackedOrder[]
+  events     OrderEvent[]
+  actions    PartnerAction[]
+  exceptions OrderException[]
 
   @@map("partner")
 }
@@ -139,24 +144,27 @@ enum FollowUpStatus {
 
 /// ORDER_EXCEPTION from the Control Tower ERD: a problem a partner reported on an order.
 model OrderException {
-  exceptionId         String         @id @default(uuid()) @map("exception_id")
-  orderId             String         @map("order_id")
+  exceptionId          String         @id @default(uuid()) @map("exception_id")
+  orderId              String         @map("order_id")
   /// The event that reported it. Unique, so one event never makes two exceptions.
   /// No relation: the handler saves the exception before the event is logged
-  eventId             String?        @unique @map("event_id")
-  exceptionType       ExceptionType  @map("exception_type")
+  eventId              String?        @unique @map("event_id")
+  exceptionType        ExceptionType  @map("exception_type")
   /// A new exception is open (products/activity-diagrams/notify-exception.md)
-  followUpStatus      FollowUpStatus @default(OPEN) @map("follow_up_status")
+  followUpStatus       FollowUpStatus @default(OPEN) @map("follow_up_status")
   /// The reason text from the partner
-  reason              String
+  reason               String
   /// For a delay: the new expected delivery date
-  revisedDeliveryDate DateTime?      @map("revised_delivery_date")
+  revisedDeliveryDate  DateTime?      @map("revised_delivery_date")
   /// For OUT_OF_STOCK: the SKU that is short (US-CT-19 AC2)
-  sku                 String?
-  createdAt           DateTime       @map("created_at")
+  sku                  String?
+  createdAt            DateTime       @map("created_at")
   /// Empty while the exception is not resolved
-  resolvedAt          DateTime?      @map("resolved_at")
-  order               TrackedOrder   @relation(fields: [orderId], references: [orderId])
+  resolvedAt           DateTime?      @map("resolved_at")
+  /// The partner that reported it and has to solve it (US-CT-10); empty when the sender is not a supply chain partner
+  responsiblePartnerId String?        @map("responsible_partner_id")
+  order                TrackedOrder   @relation(fields: [orderId], references: [orderId])
+  responsiblePartner   Partner?       @relation(fields: [responsiblePartnerId], references: [partnerId])
 
   @@map("order_exception")
 }
@@ -187,15 +195,15 @@ enum ReturnResolution {
 /// ORDER_RETURN from the Control Tower ERD: a return of an order, from request to agreed outcome.
 model OrderReturn {
   /// Same id as return_id in the return events
-  returnId    String       @id @map("return_id")
-  orderId     String       @map("order_id")
+  returnId    String            @id @map("return_id")
+  orderId     String            @map("order_id")
   step        ReturnStep
   reason      ReturnReason
   /// The resolution of the return.resolved event; null until the webshop has agreed an outcome
   outcome     ReturnResolution?
   /// occurred_at of the return.requested event
-  requestedAt DateTime     @map("requested_at")
-  order       TrackedOrder @relation(fields: [orderId], references: [orderId])
+  requestedAt DateTime          @map("requested_at")
+  order       TrackedOrder      @relation(fields: [orderId], references: [orderId])
 
   @@map("order_return")
 }

@@ -30,16 +30,16 @@ describe('inventory routes', () => {
     await prisma.$disconnect();
   });
 
-  it('GET /inventory returns the 6 seeded SKUs with pagination and API spec fields', async () => {
+  it('GET /inventory returns the 24 seeded SKUs with pagination and API spec fields', async () => {
     const res = await request(app).get('/inventory');
 
     expect(res.status).toBe(200);
     expect(res.body.page).toBe(1);
     expect(res.body.page_size).toBe(25);
-    expect(res.body.total).toBe(6);
-    expect(res.body.data).toHaveLength(6);
+    expect(res.body.total).toBe(24);
+    expect(res.body.data).toHaveLength(24);
     expect(res.body.data[0]).toMatchObject({
-      sku: 'CSH-001',
+      sku: 'CSH-GRY-40X40-001',
       quantity_reserved: 0,
       is_below_reorder_point: false,
     });
@@ -55,7 +55,7 @@ describe('inventory routes', () => {
       data: {
         reservationId: '11111111-1111-4111-8111-111111111111',
         orderId: '22222222-2222-4222-8222-222222222222',
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         quantity: 20,
         priorityTier: 'B2B',
         status: 'ACTIVE',
@@ -65,7 +65,7 @@ describe('inventory routes', () => {
     await prisma.seasonalThreshold.create({
       data: {
         thresholdId: '33333333-3333-4333-8333-333333333333',
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         label: 'Christmas peak',
         minStockLevel: 200,
         batchSize: 100,
@@ -74,10 +74,10 @@ describe('inventory routes', () => {
       },
     });
 
-    const res = await request(app).get('/inventory/MUG-001');
+    const res = await request(app).get('/inventory/MUG-WHT-330ML-001');
 
     expect(res.status).toBe(200);
-    expect(res.body.sku).toBe('MUG-001');
+    expect(res.body.sku).toBe('MUG-WHT-330ML-001');
     expect(res.body.quantity_reserved).toBe(20);
     expect(res.body.quantity_available).toBe(res.body.quantity_on_hand - 20);
     expect(res.body.reorder_point).toBe(200);
@@ -89,7 +89,7 @@ describe('inventory routes', () => {
     expect(paged.status).toBe(200);
     expect(paged.body.data).toHaveLength(2);
     expect(paged.body.page).toBe(2);
-    expect(paged.body.total).toBe(6);
+    expect(paged.body.total).toBe(24);
 
     const invalid = await request(app).get('/inventory?page=0');
     expect(invalid.status).toBe(400);
@@ -108,22 +108,22 @@ describe('inventory routes', () => {
       '../../src/services/stockMovementService.js'
     );
     await recordRestockDelivery(
-      { sku: 'MUG-001', quantity: 30, restockOrderId: 'rst-1', idempotencyKey: 'route-k1' },
+      { sku: 'MUG-WHT-330ML-001', quantity: 30, restockOrderId: 'rst-1', idempotencyKey: 'route-k1' },
       prisma,
     );
     await recordBlanksShipped(
-      { sku: 'MUG-001', quantity: 12, orderId: 'ord-1', idempotencyKey: 'route-k2' },
+      { sku: 'MUG-WHT-330ML-001', quantity: 12, orderId: 'ord-1', idempotencyKey: 'route-k2' },
       prisma,
     );
 
-    const res = await request(app).get('/inventory/MUG-001/movements');
+    const res = await request(app).get('/inventory/MUG-WHT-330ML-001/movements');
 
     expect(res.status).toBe(200);
     expect(res.body.total).toBe(2);
     expect(res.body.data).toHaveLength(2);
     expect(res.body.data[0]).toEqual(
       expect.objectContaining({
-        sku: 'MUG-001',
+        sku: 'MUG-WHT-330ML-001',
         movement_type: expect.any(String),
         quantity_delta: expect.any(Number),
         reason: expect.any(String),

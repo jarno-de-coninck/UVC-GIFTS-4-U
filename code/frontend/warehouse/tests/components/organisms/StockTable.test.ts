@@ -13,7 +13,7 @@ describe('StockTable', () => {
     render(StockTable, {
       items: [
         {
-          sku: 'TSH-001',
+          sku: 'TSH-WHT-M-001',
           product_name: 'White T-Shirt',
           quantity_on_hand: 100,
           quantity_reserved: 10,
@@ -22,7 +22,7 @@ describe('StockTable', () => {
           is_below_reorder_point: false
         },
         {
-          sku: 'MUG-001',
+          sku: 'MUG-WHT-330ML-001',
           product_name: 'Ceramic Mug',
           quantity_on_hand: 25,
           quantity_reserved: 10,
@@ -31,7 +31,7 @@ describe('StockTable', () => {
           is_below_reorder_point: true
         },
         {
-          sku: 'DUV-001',
+          sku: 'DUV-WHT-140X200-001',
           product_name: 'Duvet Cover',
           quantity_on_hand: 5,
           quantity_reserved: 5,
@@ -42,7 +42,7 @@ describe('StockTable', () => {
       ]
     });
 
-    expect(screen.getByText('TSH-001')).toBeInTheDocument();
+    expect(screen.getByText('TSH-WHT-M-001')).toBeInTheDocument();
     expect(screen.getByText('90')).toBeInTheDocument();
     expect(screen.getByText('In stock', { selector: '.badge' })).toBeInTheDocument();
     expect(screen.getByText('Low stock', { selector: '.badge' })).toBeInTheDocument();

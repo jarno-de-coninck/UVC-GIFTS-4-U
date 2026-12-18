@@ -11,6 +11,7 @@ import { stockRouter } from './routes/stock.js';
 import { actionsRouter } from './routes/actions.js';
 import { trendsRouter } from './routes/trends.js';
 import { restockOrdersRouter } from './routes/restockOrders.js';
+import { kpisRouter } from './routes/kpis.js';
 import { errorHandler } from './middleware/errorHandling.js';
 
 /** The configured Express app with all routes mounted. */
@@ -28,6 +29,7 @@ app.use('/stock', stockRouter);
 app.use('/actions', actionsRouter);
 app.use('/trends', trendsRouter);
 app.use('/restock-orders', restockOrdersRouter);
+app.use('/kpis', kpisRouter);
 
 // Last, so it catches the errors of every route above
 app.use(errorHandler);

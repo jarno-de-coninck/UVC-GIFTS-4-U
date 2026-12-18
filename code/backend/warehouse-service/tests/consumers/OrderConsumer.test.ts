@@ -46,7 +46,7 @@ describe('OrderConsumer', () => {
         customer_id: randomUUID(),
         customer_type: 'B2C',
         is_priority: false,
-        items: [{ order_item_id: randomUUID(), sku: 'MUG-001', quantity: 2 }],
+        items: [{ order_item_id: randomUUID(), sku: 'MUG-WHT-330ML-001', quantity: 2 }],
         delivery_address: {
           street: 'Kerkstraat 1',
           postal_code: '4331 AA',

@@ -1,6 +1,10 @@
 /** Calls to the Control Tower API, through the API gateway. */
 import { ConflictError } from './errors';
+import type { Partner } from './partners';
 import type { ActionRequest, OrderEvent, Page, RestockOverview, StockItem, StockTrend, TrackedOrder } from './types';
+// Its own line, so it doesn't touch the import above that other branches also change
+import type { Kpi } from './types';
+import type { Period } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
 
@@ -119,14 +123,69 @@ export async function setPriority(orderId: string, isPriority: boolean): Promise
 }
 
 /**
- * The numbers per week of the last 12 weeks, oldest first, for the Insights page.
+ * Saves the employee's note on an order, replacing the previous one (US-CT-21 AC8). An empty note clears it.
  *
+ * @returns The order with its saved note.
+ * @throws When the API refuses the note, e.g. the order is not known.
+ */
+export async function saveNotes(orderId: string, notes: string): Promise<TrackedOrder> {
+  const res = await fetch(`${API_URL}/orders/${orderId}/notes`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ notes })
+  });
+  if (!res.ok) throw new Error(`Could not save the note (${res.status})`);
+  return res.json();
+}
+
+/**
+ * Flags an order with an issue (US-CT-25). The API saves the flag and emails the issue.
+ *
+ * @param partner - The partner that has to solve the issue.
+ * @returns The flagged order.
+ * @throws {ConflictError} With the API's message when the order is already flagged.
+ * @throws When the API refuses the flag for another reason, e.g. the order is not known.
+ */
+export async function flagOrder(orderId: string, issue: string, partner: Partner): Promise<TrackedOrder> {
+  const res = await fetch(`${API_URL}/orders/${orderId}/flag`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ issue, responsible_partner: partner })
+  });
+  if (res.status === 409) throw new ConflictError((await res.json()).error.message);
+  if (!res.ok) throw new Error(`Could not flag the order (${res.status})`);
+  return res.json();
+}
+
+/**
+ * Removes the flag of an order (US-CT-25 AC5). No email is sent.
+ *
+ * @returns The order without its flag.
+ * @throws When the API refuses it, e.g. the order is not known.
+ */
+export async function unflagOrder(orderId: string): Promise<TrackedOrder> {
+  const res = await fetch(`${API_URL}/orders/${orderId}/flag`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(`Could not remove the flag (${res.status})`);
+  return res.json();
+}
+
+/**
+ * The numbers per week of a period, oldest first, for the Insights page.
+ *
+ * @param period - The weeks to show (US-CT-34 AC3).
  * @param sku - Also the stock level of this SKU per week (US-CT-34 AC2); '' for only the orders.
  */
-export async function fetchTrends(sku = ''): Promise<StockTrend[]> {
-  const query = sku ? `?${new URLSearchParams({ sku })}` : '';
-  const res = await fetch(`${API_URL}/trends${query}`);
+export async function fetchTrends(period: Period, sku = ''): Promise<StockTrend[]> {
+  const query = new URLSearchParams({ ...period, ...(sku && { sku }) });
+  const res = await fetch(`${API_URL}/trends?${query}`);
   if (!res.ok) throw new Error(`Could not load the trends (${res.status})`);
+  return (await res.json()).data;
+}
+
+/** The KPIs of a period, for the KPI overview of the Insights page (US-CT-35, US-CT-34 AC3). */
+export async function fetchKpis(period: Period): Promise<Kpi[]> {
+  const res = await fetch(`${API_URL}/kpis?${new URLSearchParams(period)}`);
+  if (!res.ok) throw new Error(`Could not load the KPIs (${res.status})`);
   return (await res.json()).data;
 }
 
