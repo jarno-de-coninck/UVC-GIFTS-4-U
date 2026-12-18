@@ -72,7 +72,7 @@ export async function handleException(event: EventEnvelope): Promise<void> {
       createdAt: new Date(event.occurred_at),
       order: { connect: { orderId: event.correlation_id } },
       // Saved together with the issue, so there is never an issue without its notification
-      notification: { create: { message: exception.reason } },
+      notification: { create: { message: exception.reason, order: { connect: { orderId: event.correlation_id } } } },
     },
   });
   // After saving, so no email goes out for an issue that wasn't saved. One problem (type and reason) is one email

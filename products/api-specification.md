@@ -387,7 +387,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | TrackedOrder | `TRACKED_ORDER`, `TRACKED_ORDER_ITEM`, `ORDER_EXCEPTION`, `ORDER_RETURN` | See below |
 | OrderEvent | `ORDER_EVENT` | `partner_id` is returned as the partner name in `producer` |
 | OrderException | `ORDER_EXCEPTION` | Adds `expected_restock_date` (timestamp or null): for an out-of-stock exception, the earliest `expected_delivery_date` of a `RESTOCK_OVERVIEW` row for its SKU that is not delivered yet; null otherwise |
-| Notification | `NOTIFICATION` | Adds from its exception: `order_id`, `order_number`, `exception_type` and `responsible_partner` (the partner name, or null when the sender is not a supply chain partner) |
+| Notification | `NOTIFICATION` | Adds `order_number`, and from its exception `exception_type` and `responsible_partner` (the partner name, or null when the sender is not a supply chain partner). A lead time alert (CT-FR028) has no exception: `exception_type` is null and `responsible_partner` is that of the order |
 | StockItem | `STOCK_SNAPSHOT` | Adds `is_stock_risk` (true when `current_stock` is below `reorder_point`) |
 | RestockOverview | `RESTOCK_OVERVIEW` | |
 | PartnerAction | `PARTNER_ACTION` | |
