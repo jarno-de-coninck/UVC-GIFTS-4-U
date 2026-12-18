@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { dispatchRestockOrder, fetchRestockOrders, getHkApiBase, subscribeToRestockOrders } from '../../src/lib/api/hkApi.js';
+import { delayRestockOrder, dispatchRestockOrder, fetchRestockOrders, getHkApiBase, subscribeToRestockOrders } from '../../src/lib/api/hkApi.js';
 import { RefusedError } from '../../src/lib/errors.js';
 import { restockOrder } from '../helpers/testData.js';
 
@@ -60,6 +60,44 @@ describe('dispatchRestockOrder', () => {
 
     expect(error).not.toBeInstanceOf(RefusedError);
     expect(error).toEqual(new Error('Could not dispatch the restock order (502)'));
+  });
+});
+
+describe('delayRestockOrder', () => {
+  const ID = 'aaaaaaaa-1111-4111-8111-111111111111';
+  const DELAY = { reason: 'Production running late', problem_dimension: 'TIME', delay_days: 3 } as const;
+
+  it('sends POST /restock-orders/{id}/scenarios/delay with the delay and returns the updated order', async () => {
+    const delayed = restockOrder({ expected_delivery_date: '2026-12-19T10:00:00.000Z' });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(delayed), { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(delayRestockOrder(ID, DELAY, 'http://localhost:3000/api/hk-export')).resolves.toEqual(delayed);
+    expect(fetchMock).toHaveBeenCalledWith(`http://localhost:3000/api/hk-export/restock-orders/${ID}/scenarios/delay`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'Production running late', problem_dimension: 'TIME', delay_days: 3 })
+    });
+  });
+
+  it.each([
+    [404, 'NOT_FOUND', `Restock order ${ID} does not exist`],
+    [409, 'CONFLICT', `Restock order ${ID} is already fully dispatched and cannot be delayed`]
+  ])("throws a RefusedError with the API's message when HK refuses with %i", async (status, code, message) => {
+    const refusal = { error: { code, message } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(refusal), { status })));
+
+    await expect(delayRestockOrder(ID, DELAY)).rejects.toEqual(new RefusedError(message));
+  });
+
+  it("throws a plain error, not the gateway's technical message, when HK is down", async () => {
+    const unavailable = { error: { code: 'UNAVAILABLE', message: 'hk-export-service is unavailable' } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(unavailable), { status: 502 })));
+
+    const error = await delayRestockOrder(ID, DELAY).catch((caught: unknown) => caught);
+
+    expect(error).not.toBeInstanceOf(RefusedError);
+    expect(error).toEqual(new Error('Could not delay the restock order (502)'));
   });
 });
 

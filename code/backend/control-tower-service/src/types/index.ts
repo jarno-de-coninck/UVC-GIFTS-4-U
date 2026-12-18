@@ -4,6 +4,7 @@
  * @module types
  */
 import type { ActionStatus, ActionType, ExceptionType, OrderStatus, RestockStatus, ReturnReason, ReturnResolution, ReturnStep } from '../generated/prisma/enums.js';
+import type { Prisma } from '../generated/prisma/client.js';
 
 /** The OrderException resource: a problem a partner reported on an order. More fields are added per acceptance criterion. */
 export interface OrderException {
@@ -14,8 +15,15 @@ export interface OrderException {
   revised_delivery_date: string | null;
   /** The SKU that is short, for example `TSH-WHT-M-001`, for an OUT_OF_STOCK issue (US-CT-19 AC2); null for other exceptions */
   sku: string | null;
+  /**
+   * ISO 8601 timestamp of the earliest expected delivery of an open restock order for that SKU (US-CT-19 AC3);
+   * null for other exceptions and when no restock order with an expected date is open for it
+   */
+  expected_restock_date: string | null;
   /** ISO 8601 timestamp of when the partner reported it: occurred_at of its event (US-CT-09 AC3) */
   created_at: string;
+  /** The partner that reported it and has to solve it, for example `DHL` (US-CT-10); null when the sender is not a supply chain partner */
+  responsible_partner: string | null;
 }
 
 /** One item of a TrackedOrder, from TRACKED_ORDER_ITEM. */
@@ -51,6 +59,10 @@ export interface TrackedOrder {
   open_exceptions: OrderException[];
   /** The newest return of the order (US-CT-12); null for an order without a return */
   latest_return: OrderReturn | null;
+  /** The employee's own note on the order (US-CT-21 AC8); null until one is saved */
+  notes: string | null;
+  /** True while the order is flagged by the employee (US-CT-25) */
+  is_flagged: boolean;
 }
 
 /** The newest return of an order, as part of a TrackedOrder. More fields are added per acceptance criterion. */
@@ -108,6 +120,8 @@ export interface OrderEvent {
   occurred_at: string;
   /** The Partner that reported it, for example `WAREHOUSE` */
   producer: string;
+  /** The data of the event, for example `{ "order_id": "…", "is_priority": true }` for a priority change */
+  payload: Prisma.JsonValue;
 }
 
 /** The PartnerAction resource: an action the employee started at a partner. */
@@ -132,6 +146,20 @@ export interface StockTrend {
   week_start_date: string;
   /** Number of orders the webshop received that week */
   order_count: number;
+  /** Only when an SKU is asked for: its stock level at the end of the week, or null before its first known level */
+  stock_level?: number | null;
+}
+
+/** How a KPI is doing: OK is green, WARNING orange and CRITICAL red (products/api-specification.md, Kpi). */
+export type KpiStatus = 'OK' | 'WARNING' | 'CRITICAL';
+
+/** The Kpi resource: one number of the KPI overview. More KPIs are added per acceptance criterion. */
+export interface Kpi {
+  name: 'ON_TIME_PERCENTAGE' | 'OPEN_EXCEPTIONS' | 'AVERAGE_LEAD_TIME_DAYS';
+  /** Null when there is no data for it in the period */
+  value: number | null;
+  /** Null together with the value: no data, so no colour */
+  status: KpiStatus | null;
 }
 
 /** The days the insights are about, as dates in Amsterdam; both days are included. */

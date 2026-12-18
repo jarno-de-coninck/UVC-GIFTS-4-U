@@ -129,7 +129,7 @@ describe('overview page', () => {
 
     live.sendUpdate();
 
-    expect(await screen.findByText('Lost package')).toBeInTheDocument();
+    expect(await screen.findByText('Lost package · DHL')).toBeInTheDocument();
   });
 
   it('US-CT-02 AC2: shows a new order after a live update, without a reload', async () => {

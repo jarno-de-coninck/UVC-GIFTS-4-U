@@ -42,14 +42,20 @@ const stockLevel = (sku: string, productName: string, available: number, reorder
     ),
   );
 
-/** Saves a received B2C order with one product per given SKU. */
-const receiveOrder = (orderId: string, orderNumber: string, skus: string[]) =>
+/** Saves a received order with one product per given SKU: a normal B2C order unless given. */
+const receiveOrder = (
+  orderId: string,
+  orderNumber: string,
+  skus: string[],
+  customerType: 'B2B' | 'B2C' = 'B2C',
+  isPriority = false,
+) =>
   handleOrderReceived(
     {
       order_id: orderId,
       order_number: orderNumber,
-      customer_type: 'B2C',
-      is_priority: false,
+      customer_type: customerType,
+      is_priority: isPriority,
       items: skus.map((sku) => ({ order_item_id: randomUUID(), sku, quantity: 1 })),
       promised_delivery_date: '2026-12-02T17:00:00Z',
     },
@@ -192,6 +198,21 @@ describe('GET /stock/:sku/affected-orders', () => {
       customer_type: 'B2C',
       promised_delivery_date: '2026-12-02T17:00:00.000Z',
     });
+  });
+
+  it('AC3: lists B2B orders above B2C orders, also above a B2C priority order', async () => {
+    await receiveOrder(MUG_ORDER_ID, 'G4U-2026-000123', ['MUG-WHT-330ML-001']);
+    await receiveOrder('7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12', 'G4U-2026-000124', ['MUG-WHT-330ML-001'], 'B2C', true);
+    await receiveOrder('9e4f1b22-6c3d-4a7e-9b2c-3e5d7f9a1b23', 'G4U-2026-000125', ['MUG-WHT-330ML-001'], 'B2B');
+
+    const res = await request(app).get('/stock/MUG-WHT-330ML-001/affected-orders');
+
+    // Within B2C the overview's order still holds: the priority order first, although its number is higher
+    expect(res.body.data.map((order: { order_number: string }) => order.order_number)).toEqual([
+      'G4U-2026-000125',
+      'G4U-2026-000124',
+      'G4U-2026-000123',
+    ]);
   });
 
   it('returns the asked page, sorted by order number, with the total of all affected orders', async () => {

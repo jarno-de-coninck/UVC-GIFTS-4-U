@@ -49,6 +49,7 @@ export const restockDispatched = () => ({
     quantity_dispatched: 30,
     is_partial: true,
     dispatched_at: '2026-12-05T08:30:00Z',
+    problem_dimension: 'QUANTITY',
   },
 });
 
