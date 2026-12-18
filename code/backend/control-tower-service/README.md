@@ -4,7 +4,7 @@ The Control Tower follows every order through the supply chain. For now it recei
 
 ## Quick Start
 
-Needs Node.js 24 and a running RabbitMQ (`docker compose up -d rabbitmq` in `code/backend`).
+Needs Node.js 24, and RabbitMQ to receive events (`docker compose up -d rabbitmq` in `code/backend`).
 
 ```bash
 cp .env.example .env
@@ -26,7 +26,19 @@ npm run prisma:migrate  # Apply migrations locally; after a schema change it cre
 
 ## After a restart
 
-No event is lost while the Control Tower is down (US-CT-40): RabbitMQ keeps the events in its durable queues, and after a restart the Control Tower handles them one at a time, in the order they were sent (`prefetch(1)` in `src/server.ts`). A message that arrives again, because the Control Tower went down before it acked it, is skipped: its `event_id` is already in the event log (US-CT-41). The log shows it as info, `Skipped duplicate event <event_id> (<event_type>): already handled`, not as an error (US-CT-39).
+No event is lost while the Control Tower is down (US-CT-40): RabbitMQ keeps the events in its durable queues, and after a restart the Control Tower handles them one at a time, in the order they were sent (`prefetch` in `src/server.ts`, shared by both queues). A message that arrives again, because the Control Tower went down before it acked it, is skipped: its `event_id` is already in the event log (US-CT-41). The log shows it as info, `Skipped duplicate event <event_id> (<event_type>): already handled`, not as an error (US-CT-39).
+
+## Without RabbitMQ
+
+The Control Tower also starts while RabbitMQ is not available (US-CT-40 AC5): the overview shows the saved orders, and the log shows `RabbitMQ is not available, trying again in 5 seconds` until it is connected. Actions of the employee, such as sending a message to a partner, are saved and sent after that.
+
+When RabbitMQ stops while the Control Tower is running, the service stops too. Docker starts it again, and it then waits for RabbitMQ in the same way.
+
+## Events that keep failing
+
+When an event can't be processed, the Control Tower tries 3 more times, 1 second apart; the events after it wait, so the order is kept. If it still fails, it moves to the queue `control-tower.dead-letter` and the next events continue (US-CT-40 AC4). The log shows `Could not process event, message moved to "control-tower.dead-letter"` with the error.
+
+To look at these events, open the queue in RabbitMQ (http://localhost:15672, "Get messages"): the header `reason` says what went wrong. To process one again, publish its payload to the queue `control-tower.events`.
 
 ## Emails
 

@@ -106,3 +106,36 @@ describe('an event that arrives again', () => {
     expect(info).not.toHaveBeenCalled();
   });
 });
+
+/** Tests for US-CT-40 AC4: the handler saved its data, but the event log failed, so the event is tried again. */
+describe('an event that was saved halfway', () => {
+  /** Handles the event and removes it from the event log again, as if writing the log had failed. */
+  async function handleHalfway(event: ReturnType<typeof envelope>): Promise<void> {
+    await handleEvent(event);
+    await prisma.orderEvent.delete({ where: { eventId: event.event_id } });
+  }
+
+  it('AC4: a retry of order.received keeps the one order with its items, and adds the event to its history', async () => {
+    // Without the order of beforeEach
+    await clearOrders(prisma);
+    const received = envelope('order.received', orderReceived);
+    await handleHalfway(received);
+
+    await handleEvent(received);
+
+    const orders = await prisma.trackedOrder.findMany({ include: { items: true, events: true } });
+    expect(orders).toHaveLength(1);
+    expect(orders[0].items).toHaveLength(orderReceived.items.length);
+    expect(orders[0].events.map((event) => event.eventId)).toEqual([received.event_id]);
+  });
+
+  it('AC4: a retry of an issue event keeps the one issue, and adds the event to the history of the order', async () => {
+    const delayed = breakdown();
+    await handleHalfway(delayed);
+
+    await handleEvent(delayed);
+
+    expect(await prisma.orderException.count({ where: { orderId: ORDER_ID } })).toBe(1);
+    expect(await prisma.orderEvent.count({ where: { eventId: delayed.event_id, orderId: ORDER_ID } })).toBe(1);
+  });
+});
