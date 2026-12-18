@@ -34,6 +34,7 @@ const orderReceived = (orderId: string, orderNumber: string): OrderReceived => (
   is_priority: false,
   items: [],
   promised_delivery_date: '2026-12-02T17:00:00Z',
+  placed_at: OCCURRED_AT,
 });
 
 /** Saves an order as if its order.received event happened at the time of every test event. */
