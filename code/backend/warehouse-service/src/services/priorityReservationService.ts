@@ -30,12 +30,13 @@ export function sortOrdersByPriority(
 export async function reserveOrdersByPriority(
   events: readonly OrderReceivedEvent[],
   db: PrismaClient = prisma,
+  options?: { isRetry?: boolean },
 ): Promise<PriorityReservationOutcome[]> {
   const ordered = sortOrdersByPriority(events);
   const outcomes: PriorityReservationOutcome[] = [];
 
   for (const event of ordered) {
-    const result = await reserveOrder(event, db);
+    const result = await reserveOrder(event, db, options);
     outcomes.push({
       orderId: event.data.order_id,
       isPriority: event.data.is_priority,
@@ -44,4 +45,16 @@ export async function reserveOrdersByPriority(
   }
 
   return outcomes;
+}
+
+export async function reserveWaitingOrders(
+  db: PrismaClient = prisma,
+): Promise<PriorityReservationOutcome[]> {
+  const waitingRows = await db.waitingOrder.findMany();
+  if (waitingRows.length === 0) {
+    return [];
+  }
+
+  const events = waitingRows.map((row) => JSON.parse(row.payload) as OrderReceivedEvent);
+  return reserveOrdersByPriority(events, db, { isRetry: true });
 }
