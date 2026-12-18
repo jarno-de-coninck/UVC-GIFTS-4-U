@@ -355,6 +355,15 @@ describe('advancePrintJob with several print jobs of one order (US-PZ-03 AC2)', 
     expect(await transportRequests()).toEqual([]);
   });
 
+  it('also waits for a job of the order that failed, until it is printed again (US-PZ-10)', async () => {
+    await addPrintJob('PRINTED');
+    await addJob(SECOND_JOB_ID, 'FAILED');
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    expect(await transportRequests()).toEqual([]);
+  });
+
   it('asks for one transport with the parcel of all jobs of the order when the last one is ready', async () => {
     await addPrintJob('READY_TO_SHIP');
     await addJob(SECOND_JOB_ID, 'PRINTED');

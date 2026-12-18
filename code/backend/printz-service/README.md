@@ -394,7 +394,7 @@ When the last print job of an order becomes `READY_TO_SHIP`, PRINTZ asks DHL to 
 
 Which jobs are shipped together (AC2, `parcelToShip()` in `src/printJobs/transportRequest.ts`):
 
-- The jobs of an order go in one parcel, once all of them are `READY_TO_SHIP`. Until then each job still sends its own `print.ready_to_ship`, but no transport is requested.
+- The jobs of an order go in one parcel, once all of them are `READY_TO_SHIP`. Until then each job still sends its own `print.ready_to_ship`, but no transport is requested. A job that `FAILED` holds the order back until it is printed again.
 - A reprint is shipped on its own, with only its own parcel: it is made after the order was shipped, so it neither waits for nor counts the original jobs.
 - The check runs inside the transaction that saves the new status, so two jobs of one order that become ready at the same moment give exactly one transport request.
 
