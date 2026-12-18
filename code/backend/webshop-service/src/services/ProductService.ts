@@ -14,15 +14,21 @@ interface ProductRow {
   name: string;
   description: string;
   unitPrice: { toNumber(): number };
+  cachedStockLevel: number;
 }
 
 /** Translates a database row into the Product resource of the API (snake_case). */
 function toProduct(row: ProductRow): Product {
+  const inStock = row.cachedStockLevel > 0;
+
   return {
     sku: row.sku,
     name: row.name,
     description: row.description,
     unit_price: row.unitPrice.toNumber(),
+    stock_level: row.cachedStockLevel,
+    in_stock: inStock,
+    expected_delivery_days: inStock ? 6 : 14,
   };
 }
 
