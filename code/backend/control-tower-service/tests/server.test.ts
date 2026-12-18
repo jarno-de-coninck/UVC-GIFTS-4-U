@@ -41,6 +41,10 @@ jest.unstable_mockModule('../src/handleEvent.js', () => ({ handleEvent }));
 /** Fake outbox, so importing server.ts doesn't start a timer that reads the database. */
 jest.unstable_mockModule('../src/lib/outbox.js', () => ({ startOutbox: jest.fn() }));
 
+/** Fake lead time checks, for the same reason. */
+const startLeadTimeChecks = jest.fn();
+jest.unstable_mockModule('../src/leadTime.js', () => ({ startLeadTimeChecks }));
+
 /** Fake B2B emails, so a test can see they are sent on a shutdown. */
 const sendAllB2bAlerts = jest.fn(async () => {});
 jest.unstable_mockModule('../src/lib/b2bAlerts.js', () => ({ sendAllB2bAlerts }));
@@ -72,6 +76,10 @@ describe('startup', () => {
     expect(channel.assertExchange).toHaveBeenCalledWith('orders', 'fanout', { durable: true });
     expect(channel.assertQueue).toHaveBeenCalledWith('control-tower.orders', { durable: true });
     expect(channel.bindQueue).toHaveBeenCalledWith('control-tower.orders', 'orders', '');
+  });
+
+  it('US-CT-29 AC2: starts the hourly lead time checks', () => {
+    expect(startLeadTimeChecks).toHaveBeenCalledTimes(1);
   });
 
   it('starts consuming from its queue', () => {

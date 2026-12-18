@@ -6,6 +6,8 @@
 import { prisma } from './lib/prisma.js';
 import { notifyOrdersChanged } from './lib/live.js';
 
+/** How often the lead times are checked: every hour (US-CT-29 AC2). */
+const LEAD_TIME_INTERVAL_MS = 60 * 60 * 1000;
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
 /** An order is late enough for an alert above this part of its promised lead time: 20% longer (FR028). */
@@ -36,4 +38,17 @@ export async function checkLeadTimes(now = new Date()): Promise<void> {
   await prisma.notification.createMany({ data: alerts });
   // So every open page shows the new number of unread notifications
   notifyOrdersChanged();
+}
+
+/**
+ * Runs {@link checkLeadTimes} now and then every {@link LEAD_TIME_INTERVAL_MS}. Now too, so a restart doesn't delay an alert.
+ * A check that fails is logged, and tried again on the next one.
+ *
+ * @returns A function that stops the checks.
+ */
+export function startLeadTimeChecks(): () => void {
+  const check = () => void checkLeadTimes().catch((error) => console.error('Could not check the lead times, trying again in an hour:', error));
+  check();
+  const timer = setInterval(check, LEAD_TIME_INTERVAL_MS);
+  return () => clearInterval(timer);
 }
