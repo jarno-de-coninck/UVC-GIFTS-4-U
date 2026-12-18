@@ -6,6 +6,9 @@ import type { OrderEvent } from './types.js';
  */
 const EVENT_LABELS: Partial<Record<string, string>> = {
   'order.received': 'Order received',
+  // Added by the Control Tower itself when the employee flags an order or removes the flag (US-CT-25)
+  'order.flagged': 'Order flagged',
+  'order.unflagged': 'Flag removed',
   'stock.reserved': 'Stock reserved',
   'stock.out_of_stock': 'Out of stock',
   'print.requested': 'Sent to print',

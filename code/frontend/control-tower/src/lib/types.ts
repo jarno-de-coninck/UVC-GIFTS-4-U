@@ -63,6 +63,8 @@ export type TrackedOrder = {
   latest_return: OrderReturn | null;
   /** The employee's own note on the order (US-CT-21 AC8); null until one is saved */
   notes: string | null;
+  /** True while the order is flagged by the employee (US-CT-25) */
+  is_flagged: boolean;
 };
 
 /** The OrderEvent resource of the Control Tower API: one event in the timeline of an order. */
