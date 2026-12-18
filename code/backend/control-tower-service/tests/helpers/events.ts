@@ -24,6 +24,8 @@ export const orderReceived: OrderReceived = {
     { order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'TSH-BLK-L-001', quantity: 1 },
   ],
   promised_delivery_date: '2026-12-02T17:00:00Z',
+  // A few minutes before OCCURRED_AT: the webshop sends the event after the payment
+  placed_at: '2026-11-26T14:00:00Z',
 };
 
 type ExceptionInfo = ExceptionEvent['exception'];

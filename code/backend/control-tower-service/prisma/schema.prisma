@@ -59,6 +59,9 @@ model TrackedOrder {
   isPriority           Boolean            @default(false) @map("is_priority")
   currentStatus        OrderStatus        @map("current_status")
   promisedDeliveryDate DateTime           @map("promised_delivery_date")
+  /// placed_at of order.received: when the customer ordered, the start of the lead time (US-CT-29).
+  /// The default only fills orders that already exist; the migration sets it from their order.received
+  placedAt             DateTime           @default(now()) @map("created_at")
   /// occurred_at of the latest event about this order. The default only fills orders that already exist
   lastUpdatedAt        DateTime           @default(now()) @map("last_updated_at")
   /// The employee's own note on the order (US-CT-21 AC8); empty until one is saved

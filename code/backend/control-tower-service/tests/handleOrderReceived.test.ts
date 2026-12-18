@@ -87,6 +87,17 @@ describe('handleOrderReceived', () => {
   });
 });
 
+/** Tests for US-CT-29: the lead time of an order starts when the customer placed it. */
+describe('handleOrderReceived order date', () => {
+  it('US-CT-29 AC1: saves placed_at as the order date, not the time of the event', async () => {
+    await handleOrderReceived(orderReceived, new Date(OCCURRED_AT));
+
+    expect(await prisma.trackedOrder.findUnique({ where: { orderId: orderReceived.order_id } })).toMatchObject({
+      placedAt: new Date('2026-11-26T14:00:00Z'),
+    });
+  });
+});
+
 /** Tests for US-CT-14: the overview needs the priority of every order. */
 describe('handleOrderReceived priority', () => {
   it.each<[OrderReceived['customer_type'], boolean]>([
