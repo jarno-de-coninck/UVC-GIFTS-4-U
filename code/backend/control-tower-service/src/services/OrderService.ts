@@ -9,6 +9,7 @@ import { ConflictError, NotFoundError } from '../lib/errors.js';
 import { categoryOf } from '../handleEvent.js';
 import { notifyOrdersChanged } from '../lib/live.js';
 import { sendFlagEmail } from '../lib/flagEmail.js';
+import { findRestockDates, toOrderException, type RestockDates } from './ExceptionService.js';
 import type { FlagRequest } from '../lib/flagRequest.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { OrderFilters, OrderReturn, Page, Pagination, TrackedOrder } from '../types/index.js';
@@ -41,20 +42,6 @@ const toOrderReturn = (orderReturn: TrackedOrderRow['returns'][number] | undefin
     ? { return_id: orderReturn.returnId, step: orderReturn.step, reason: orderReturn.reason, outcome: orderReturn.outcome }
     : null;
 
-/** The expected delivery date per SKU of the open restock orders (US-CT-19 AC3). Only the earliest per SKU. */
-type RestockDates = Map<string, Date>;
-
-/** Loads the {@link RestockDates}: the restock orders that are not delivered yet and have an expected date. */
-async function findRestockDates(): Promise<RestockDates> {
-  const restocks = await prisma.restockOrder.findMany({
-    where: { status: { not: 'DELIVERED' }, expectedDeliveryDate: { not: null } },
-    // Latest first: a Map keeps the last value per key, so the earliest date wins
-    orderBy: { expectedDeliveryDate: 'desc' },
-    select: { sku: true, expectedDeliveryDate: true },
-  });
-  return new Map(restocks.flatMap(({ sku, expectedDeliveryDate }) => (expectedDeliveryDate ? [[sku, expectedDeliveryDate]] : [])));
-}
-
 /** Maps a database row to the TrackedOrder resource of the API spec, in snake_case. */
 const toTrackedOrder = (order: TrackedOrderRow, restockDates: RestockDates): TrackedOrder => ({
   order_id: order.orderId,
@@ -67,20 +54,7 @@ const toTrackedOrder = (order: TrackedOrderRow, restockDates: RestockDates): Tra
   promised_delivery_date: order.promisedDeliveryDate.toISOString(),
   last_updated_at: order.lastUpdatedAt.toISOString(),
   responsible_partner: order.responsiblePartner?.name ?? null,
-  open_exceptions: order.exceptions.map((exception) => ({
-    exception_id: exception.exceptionId,
-    exception_type: exception.exceptionType,
-    revised_delivery_date: exception.revisedDeliveryDate?.toISOString() ?? null,
-    sku: exception.sku,
-    // Only an out-of-stock issue has a SKU, so only a shortage waits for a restock. And only while the order waits
-    // for stock: once it is reserved the restock no longer matters, even while the issue is still open, as in the overview
-    expected_restock_date:
-      order.currentStatus === 'ORDER_RECEIVED' && exception.sku
-        ? (restockDates.get(exception.sku)?.toISOString() ?? null)
-        : null,
-    created_at: exception.createdAt.toISOString(),
-    responsible_partner: exception.responsiblePartner?.name ?? null,
-  })),
+  open_exceptions: order.exceptions.map((exception) => toOrderException(exception, order.currentStatus, restockDates)),
   latest_return: toOrderReturn(order.returns[0]),
   notes: order.notes,
   is_flagged: order.isFlagged,
