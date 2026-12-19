@@ -22,7 +22,10 @@ npm start               # Run compiled build
 npm test                # Run the Jest tests (each test file uses its own SQLite file in data/)
 npm run lint            # Run ESLint
 npm run prisma:migrate  # Apply migrations locally; after a schema change it creates a new one
+npm run prisma:seed     # Add 1,000 open test orders; for another number: npm run prisma:seed -- 50
 ```
+
+`prisma:seed` (US-CT-15) adds its orders to the database in `DATABASE_URL`, on top of what is there. To keep your own data apart, give `DATABASE_URL` in `.env` another file first and run `npm run prisma:migrate`. It sends no messages to the partners and no emails.
 
 ## After a restart
 
