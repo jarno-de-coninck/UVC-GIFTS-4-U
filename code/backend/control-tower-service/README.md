@@ -43,6 +43,21 @@ When an event can't be processed, the Control Tower tries 3 more times, 1 second
 
 To look at these events, open the queue in RabbitMQ (http://localhost:15672, "Get messages"): the header `reason` says what went wrong. To process one again, publish its payload to the queue `control-tower.events`.
 
+## Adding an event type
+
+The partner services don't change (US-CT-42): the Control Tower already receives every event on the exchange `gifts4u.events`. As long as a new event has no handler, it is only saved in the event log and the log shows `No handler for event type <event_type>: saved in the event log only`.
+
+1. **Contract:** add the message to [products/api-message-design.md](../../../products/api-message-design.md), with its sender, receivers and fields.
+2. **Schema:** add a Zod schema for the fields the Control Tower uses to `src/events.ts`.
+3. **Handler:** add one line to `handlers` in `src/handlers.ts`. Reuse `setStatus`, `handleException` or `saveOnly` when one fits; otherwise write a new handler that checks the data with the Zod schema.
+4. **Test:** send the event through `handleEvent` in a test and check the database, like `tests/printEvents.test.ts`.
+5. **Label:** add a readable name to `EVENT_LABELS` in `code/frontend/control-tower/src/lib/events.ts`. Without it, the timeline shows the event type itself.
+
+Only when the event needs one:
+
+- **New order status:** add it to `OrderStatus` in `prisma/schema.prisma`, in its place in the happy flow, and run `npm run prisma:generate`. Also add it to `STATUS` in `code/frontend/control-tower/src/lib/status.ts` and to `tests/happyFlow.test.ts`.
+- **New first word**, such as `invoice` in `invoice.sent`: add it to `EventCategory` in `prisma/schema.prisma` and run `npm run prisma:generate`. Without it, the event gets the category `OTHER`.
+
 ## Lead time alerts
 
 A minute after the start and then every hour, the Control Tower checks the open orders (US-CT-29). The minute gives it time to handle the events that waited in RabbitMQ, so an order that was delivered in the meantime gets no alert. An order that takes more than 20% longer than promised gets one alert on the Notifications page. The time starts when the customer placed the order (`placed_at`).
