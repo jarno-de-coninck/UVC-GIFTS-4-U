@@ -9,6 +9,8 @@ import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
 import { createTestDatabase, clearOrders } from '../helpers/testDatabase.js';
 import { envelope, exceptionInfo, orderReceived, ORDER_ID } from '../helpers/events.js';
+import { fakeConnection } from '../helpers/connection.js';
+import { subscribe } from '../../src/lib/live.js';
 
 createTestDatabase('test-exceptions-api');
 
@@ -58,6 +60,7 @@ describe('GET /exceptions', () => {
           exception_type: 'LOST_PACKAGE',
           reason: 'Test: LOST_PACKAGE',
           follow_up_status: 'OPEN',
+          assigned_to: null,
           responsible_partner: 'DHL',
           revised_delivery_date: null,
           sku: null,
@@ -114,5 +117,92 @@ describe('GET /exceptions', () => {
     expect(res.body).toEqual({
       error: { code: 'VALIDATION_FAILED', message: 'follow_up_status must be one of OPEN, IN_PROGRESS, RESOLVED.' },
     });
+  });
+});
+
+/** Tests for assigning an issue and changing its follow-up status. */
+describe('PATCH /exceptions/:exceptionId', () => {
+  /** The only issue, as saved in the database. */
+  const savedIssue = () => prisma.orderException.findFirstOrThrow();
+
+  /** Sends `body` for the only issue. */
+  const patchIssue = async (body: object) => request(app).patch(`/exceptions/${(await savedIssue()).exceptionId}`).send(body);
+
+  beforeEach(() => lostPackage());
+
+  it('US-CT-31 AC1: saves the assignee and returns it with the issue', async () => {
+    const res = await patchIssue({ assigned_to: ' Fiona ' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ order_number: 'G4U-2026-000123', assigned_to: 'Fiona', follow_up_status: 'OPEN' });
+    expect((await request(app).get('/exceptions')).body.data[0].assigned_to).toBe('Fiona');
+  });
+
+  it.each([null, '', '  '])('removes the assignee for %j', async (assigned_to) => {
+    await patchIssue({ assigned_to: 'Fiona' });
+
+    expect((await patchIssue({ assigned_to })).body.assigned_to).toBeNull();
+  });
+
+  it('US-CT-31 AC3: saves In progress and keeps the assignee; the issue stays open on the order', async () => {
+    await patchIssue({ assigned_to: 'Fiona' });
+
+    const res = await patchIssue({ follow_up_status: 'IN_PROGRESS' });
+
+    expect(res.body).toMatchObject({ assigned_to: 'Fiona', follow_up_status: 'IN_PROGRESS' });
+    expect((await request(app).get(`/orders/${ORDER_ID}`)).body.open_exceptions).toHaveLength(1);
+  });
+
+  it('US-CT-31 AC4: a resolved issue is no longer an open issue of the order in the overview', async () => {
+    await patchIssue({ follow_up_status: 'RESOLVED' });
+
+    expect((await request(app).get('/orders')).body.data[0].open_exceptions).toEqual([]);
+    expect((await savedIssue()).resolvedAt).toBeInstanceOf(Date);
+  });
+
+  it('opens a resolved issue again', async () => {
+    await patchIssue({ follow_up_status: 'RESOLVED' });
+
+    await patchIssue({ follow_up_status: 'OPEN' });
+
+    expect((await request(app).get('/orders')).body.data[0].open_exceptions).toHaveLength(1);
+    expect((await savedIssue()).resolvedAt).toBeNull();
+  });
+
+  it('keeps the time an issue was resolved when it is assigned later', async () => {
+    const resolvedAt = new Date('2026-12-18T12:00:00Z');
+    await prisma.orderException.updateMany({ data: { followUpStatus: 'RESOLVED', resolvedAt } });
+
+    await patchIssue({ assigned_to: 'Fiona' });
+
+    expect((await savedIssue()).resolvedAt).toEqual(resolvedAt);
+  });
+
+  it('tells every open page that something changed', async () => {
+    const overview = fakeConnection();
+    subscribe(overview.res);
+
+    await patchIssue({ assigned_to: 'Fiona' });
+
+    expect(overview.write).toHaveBeenCalledWith('data: orders-changed\n\n');
+    overview.close();
+  });
+
+  it.each([{ follow_up_status: 'DONE' }, { assigned_to: 'x'.repeat(101) }, { assigned_to: 5 }, { asigned_to: 'Fiona' }])(
+    'answers 400 VALIDATION_FAILED for %j and changes nothing',
+    async (body) => {
+      const res = await patchIssue(body);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_FAILED');
+      expect(await savedIssue()).toMatchObject({ assignedTo: null, followUpStatus: 'OPEN' });
+    },
+  );
+
+  it('answers 404 NOT_FOUND for an unknown issue', async () => {
+    const res = await request(app).patch('/exceptions/unknown').send({ assigned_to: 'Fiona' });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: 'Exception unknown not found.' } });
   });
 });

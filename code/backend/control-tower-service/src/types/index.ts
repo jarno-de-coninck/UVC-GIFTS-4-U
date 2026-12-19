@@ -35,6 +35,8 @@ export interface ListedException extends OrderException {
   reason: string;
   /** OPEN for a new issue (US-CT-31 AC2) */
   follow_up_status: FollowUpStatus;
+  /** Who solves it: a person or a partner, as the employee typed it (US-CT-31 AC1); null when nobody is assigned */
+  assigned_to: string | null;
 }
 
 /** The filters of `GET /exceptions`; a filter that is left out filters nothing. */

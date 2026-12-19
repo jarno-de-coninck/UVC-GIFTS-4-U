@@ -1,9 +1,12 @@
 /**
- * Reading the issues partners reported on orders for the REST API (US-CT-31).
+ * Reading and following up the issues partners reported on orders for the REST API (US-CT-31).
  *
  * @module services/ExceptionService
  */
 import { prisma } from '../lib/prisma.js';
+import { NotFoundError } from '../lib/errors.js';
+import { notifyOrdersChanged } from '../lib/live.js';
+import type { ExceptionRequest } from '../lib/exceptionRequest.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { OrderStatus } from '../generated/prisma/enums.js';
 import type { ExceptionFilters, ListedException, OrderException, Page, Pagination } from '../types/index.js';
@@ -54,7 +57,20 @@ export const toOrderException = (
   responsible_partner: exception.responsiblePartner?.name ?? null,
 });
 
-/** Reads the issues of every order. */
+/** Maps an issue loaded with {@link include} to the OrderException of `/exceptions`: with its order and its follow-up. */
+const toListedException = (
+  { order, ...exception }: Prisma.OrderExceptionGetPayload<{ include: typeof include }>,
+  restockDates: RestockDates,
+): ListedException => ({
+  ...toOrderException(exception, order.currentStatus, restockDates),
+  order_id: exception.orderId,
+  order_number: order.orderNumber,
+  reason: exception.reason,
+  follow_up_status: exception.followUpStatus,
+  assigned_to: exception.assignedTo,
+});
+
+/** Reads the issues of every order and follows them up. */
 export class ExceptionService {
   /**
    * One page of the issues of all orders, also the resolved ones and those of delivered orders, newest first (US-CT-31 AC5).
@@ -77,13 +93,32 @@ export class ExceptionService {
       prisma.orderException.count({ where }),
     ]);
     const restockDates = await findRestockDates();
-    const data = exceptions.map(({ order, ...exception }) => ({
-      ...toOrderException(exception, order.currentStatus, restockDates),
-      order_id: exception.orderId,
-      order_number: order.orderNumber,
-      reason: exception.reason,
-      follow_up_status: exception.followUpStatus,
-    }));
-    return { data, page, page_size: pageSize, total };
+    return { data: exceptions.map((exception) => toListedException(exception, restockDates)), page, page_size: pageSize, total };
+  }
+
+  /**
+   * Assigns an issue or changes its follow-up status (US-CT-31 AC1, AC3), and tells every open page.
+   * A resolved issue is no longer an open issue of its order (AC4); with another status it is open again.
+   *
+   * @param exceptionId - The id of the issue.
+   * @param change - The new assignee (null removes it) and follow-up status; a field that is left out stays the same.
+   * @throws {NotFoundError} When the issue does not exist.
+   */
+  async updateException(exceptionId: string, { assigned_to, follow_up_status }: ExceptionRequest): Promise<ListedException> {
+    const current = await prisma.orderException.findUnique({ where: { exceptionId } });
+    if (!current) throw new NotFoundError(`Exception ${exceptionId} not found.`);
+    const followUpStatus = follow_up_status ?? current.followUpStatus;
+    const exception = await prisma.orderException.update({
+      where: { exceptionId },
+      data: {
+        assignedTo: assigned_to,
+        followUpStatus,
+        // Assigning a resolved issue keeps the time it was resolved
+        resolvedAt: followUpStatus === 'RESOLVED' ? (current.resolvedAt ?? new Date()) : null,
+      },
+      include,
+    });
+    notifyOrdersChanged();
+    return toListedException(exception, await findRestockDates());
   }
 }

@@ -386,7 +386,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 |---|---|---|
 | TrackedOrder | `TRACKED_ORDER`, `TRACKED_ORDER_ITEM`, `ORDER_EXCEPTION`, `ORDER_RETURN` | See below |
 | OrderEvent | `ORDER_EVENT` | `partner_id` is returned as the partner name in `producer` |
-| OrderException | `ORDER_EXCEPTION` | Adds `expected_restock_date` (timestamp or null): for an out-of-stock exception, the earliest `expected_delivery_date` of a `RESTOCK_OVERVIEW` row for its SKU that is not delivered yet; null otherwise. In `/exceptions` it also has `order_id`, `order_number`, `reason` and `follow_up_status` (`OPEN`, `IN_PROGRESS` or `RESOLVED`) |
+| OrderException | `ORDER_EXCEPTION` | Adds `expected_restock_date` (timestamp or null): for an out-of-stock exception, the earliest `expected_delivery_date` of a `RESTOCK_OVERVIEW` row for its SKU that is not delivered yet; null otherwise. In `/exceptions` it also has `order_id`, `order_number`, `reason`, `follow_up_status` (`OPEN`, `IN_PROGRESS` or `RESOLVED`) and `assigned_to` (string or null) |
 | Notification | `NOTIFICATION` | Adds `order_number`, and from its exception `exception_type` and `responsible_partner` (the partner name, or null when the sender is not a supply chain partner). A lead time alert (CT-FR028) has no exception: `exception_type` is null and `responsible_partner` is that of the order |
 | StockItem | `STOCK_SNAPSHOT` | Adds `is_stock_risk` (true when `current_stock` is below `reorder_point`) |
 | RestockOverview | `RESTOCK_OVERVIEW` | |
@@ -455,8 +455,10 @@ Calculated from `ORDER_EVENT` and `ORDER_EXCEPTION` when requested. "Delivered" 
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `assigned_to_user_id` | uuid | no | |
+| `assigned_to` | string \| null | no | A person or partner, at most 100 characters. Text, because there are no user accounts (CT-FR031). `null` or an empty text removes the assignee |
 | `follow_up_status` | string | no | `OPEN`, `IN_PROGRESS` or `RESOLVED` |
+
+A field that is left out stays the same.
 
 **PATCH /notifications/{notification_id}**
 
