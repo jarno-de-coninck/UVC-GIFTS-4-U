@@ -28,6 +28,16 @@
   /** Names the fields of an issue for a screen reader, e.g. "Lost package of order G4U-2026-000123" */
   const nameOf = (issue: ListedException) => `${EXCEPTION_LABELS[issue.exception_type]} of order ${issue.order_number}`;
 
+  /** The assignee field the employee is in, with the name it had then; undefined when they are in none */
+  let editing: { id: string; name: string } | undefined = $state();
+
+  /**
+   * The saved assignee of an issue. For the field the employee is in, the name it had when they came in:
+   * a live update with the choice of another employee must not overwrite their typing.
+   */
+  const assigneeOf = ({ exception_id, assigned_to }: ListedException) =>
+    editing?.id === exception_id ? editing.name : (assigned_to ?? '');
+
   /** Saves the assignee once the employee leaves the field or presses Enter (AC1). Shows the saved name again when that fails. */
   async function assign(issue: ListedException, field: HTMLInputElement) {
     // Right away, so the field shows "PRINTZ" after typing "printz"
@@ -76,7 +86,9 @@
                 maxlength={MAX_ASSIGNEE_LENGTH}
                 placeholder="Not assigned"
                 aria-label="Assigned to: {nameOf(issue)}"
-                value={issue.assigned_to ?? ''}
+                value={assigneeOf(issue)}
+                onfocus={() => (editing = { id: issue.exception_id, name: issue.assigned_to ?? '' })}
+                onblur={() => (editing = undefined)}
                 onchange={(event) => assign(issue, event.currentTarget)}
               />
             </td>

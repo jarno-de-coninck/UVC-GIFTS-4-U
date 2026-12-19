@@ -18,6 +18,7 @@ createTestDatabase('test-exceptions-api');
 const { prisma } = await import('../../src/lib/prisma.js');
 const { handleEvent } = await import('../../src/handleEvent.js');
 const { app } = await import('../../src/app.js');
+const { exceptionService } = await import('../../src/services/index.js');
 
 /** DHL reports a lost package on the test order at `occurred_at`. */
 const lostPackage = (occurred_at = '2026-12-18T10:00:00Z') =>
@@ -103,6 +104,25 @@ describe('GET /exceptions', () => {
     expect(await listedTypes()).toEqual(['LOST_PACKAGE']);
   });
 
+  it('with open_orders=true it leaves out a delivered order, unless the order is flagged, like the overview', async () => {
+    await lostPackage();
+    expect(await listedTypes('?open_orders=true')).toEqual(['LOST_PACKAGE']);
+
+    await prisma.trackedOrder.updateMany({ data: { currentStatus: 'DELIVERED' } });
+    expect(await listedTypes('?open_orders=true')).toEqual([]);
+    expect(await listedTypes('?open_orders=false')).toEqual(['LOST_PACKAGE']);
+
+    await prisma.trackedOrder.updateMany({ data: { isFlagged: true } });
+    expect(await listedTypes('?open_orders=true')).toEqual(['LOST_PACKAGE']);
+  });
+
+  it('answers 400 VALIDATION_FAILED when open_orders is not true or false', async () => {
+    const res = await request(app).get('/exceptions?open_orders=yes');
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: { code: 'VALIDATION_FAILED', message: 'open_orders must be true or false.' } });
+  });
+
   it('lists the newest issue first, also when an older one arrives later', async () => {
     await lostPackage('2026-12-18T10:00:00Z');
     await breakdown('2026-12-18T09:00:00Z');
@@ -185,6 +205,18 @@ describe('PATCH /exceptions/:exceptionId', () => {
     await patchIssue({ assigned_to: 'Fiona' });
 
     expect((await savedIssue()).resolvedAt).toEqual(resolvedAt);
+  });
+
+  it('keeps both changes when one employee resolves an issue while another assigns it', async () => {
+    const { exceptionId } = await savedIssue();
+
+    // Straight to the service: two requests never overlap in a test
+    await Promise.all([
+      exceptionService.updateException(exceptionId, { follow_up_status: 'RESOLVED' }),
+      exceptionService.updateException(exceptionId, { assigned_to: 'Fiona' }),
+    ]);
+
+    expect(await savedIssue()).toMatchObject({ followUpStatus: 'RESOLVED', assignedTo: 'Fiona', resolvedAt: expect.any(Date) });
   });
 
   it('tells every open page that something changed', async () => {

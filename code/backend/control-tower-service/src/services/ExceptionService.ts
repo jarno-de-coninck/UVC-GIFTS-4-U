@@ -6,6 +6,7 @@
 import { prisma } from '../lib/prisma.js';
 import { NotFoundError } from '../lib/errors.js';
 import { notifyOrdersChanged } from '../lib/live.js';
+import { openOrders } from '../lib/orders.js';
 import type { ExceptionRequest } from '../lib/exceptionRequest.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { OrderStatus } from '../generated/prisma/enums.js';
@@ -77,10 +78,14 @@ export class ExceptionService {
    * The id keeps every page the same when two are reported at the same moment.
    *
    * @param pagination - Which page, and how many issues per page.
-   * @param filters - Only the issues with one of these follow-up statuses; `total` then counts only those.
+   * @param filters - Only the issues with one of these follow-up statuses, or only those of open orders; `total` then counts only those.
    */
-  async listExceptions({ page, pageSize }: Pagination, { followUpStatuses }: ExceptionFilters = {}): Promise<Page<ListedException>> {
-    const where = { followUpStatus: { in: followUpStatuses } };
+  async listExceptions(
+    { page, pageSize }: Pagination,
+    { followUpStatuses, openOrdersOnly }: ExceptionFilters = {},
+  ): Promise<Page<ListedException>> {
+    // An undefined filter filters nothing
+    const where = { followUpStatus: { in: followUpStatuses }, order: openOrdersOnly ? openOrders : undefined };
     // One transaction, so the page and the total come from the same moment
     const [exceptions, total] = await prisma.$transaction([
       prisma.orderException.findMany({
@@ -107,14 +112,13 @@ export class ExceptionService {
   async updateException(exceptionId: string, { assigned_to, follow_up_status }: ExceptionRequest): Promise<ListedException> {
     const current = await prisma.orderException.findUnique({ where: { exceptionId } });
     if (!current) throw new NotFoundError(`Exception ${exceptionId} not found.`);
-    const followUpStatus = follow_up_status ?? current.followUpStatus;
     const exception = await prisma.orderException.update({
       where: { exceptionId },
       data: {
         assignedTo: assigned_to,
-        followUpStatus,
-        // Assigning a resolved issue keeps the time it was resolved
-        resolvedAt: followUpStatus === 'RESOLVED' ? (current.resolvedAt ?? new Date()) : null,
+        // Only with a new status, so assigning an issue never undoes the status someone else saves at the same moment
+        followUpStatus: follow_up_status,
+        resolvedAt: follow_up_status && (follow_up_status === 'RESOLVED' ? (current.resolvedAt ?? new Date()) : null),
       },
       include,
     });

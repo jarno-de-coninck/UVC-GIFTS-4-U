@@ -43,6 +43,8 @@ export interface ListedException extends OrderException {
 export interface ExceptionFilters {
   /** Only the issues with one of these follow-up statuses */
   followUpStatuses?: FollowUpStatus[];
+  /** True: only the issues of the open orders of the overview, so not those of a delivered order that needs nothing anymore */
+  openOrdersOnly?: boolean;
 }
 
 /** One item of a TrackedOrder, from TRACKED_ORDER_ITEM. */

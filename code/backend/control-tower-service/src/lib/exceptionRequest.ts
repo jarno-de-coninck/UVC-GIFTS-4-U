@@ -43,14 +43,17 @@ export function parseExceptionRequest(body: unknown): ExceptionRequest {
 }
 
 /**
- * Reads the filter of `GET /exceptions`: one or more statuses with a comma between them. Without `follow_up_status` it filters nothing.
+ * Reads the filters of `GET /exceptions`. A filter that is not given filters nothing.
+ * `follow_up_status` is one or more statuses with a comma between them.
  *
- * @param query - The request's query string, e.g. `{ follow_up_status: 'OPEN,IN_PROGRESS' }`.
- * @throws {ValidationError} When one of the statuses is not a FollowUpStatus.
+ * @param query - The request's query string, e.g. `{ follow_up_status: 'OPEN,IN_PROGRESS', open_orders: 'true' }`.
+ * @throws {ValidationError} When one of the statuses is not a FollowUpStatus, or `open_orders` is not `true` or `false`.
  */
-export function parseExceptionFilters(query: Record<string, unknown>): ExceptionFilters {
-  if (query.follow_up_status === undefined) return {};
-  const result = z.array(followUpStatusSchema).safeParse(String(query.follow_up_status).split(','));
+export function parseExceptionFilters({ follow_up_status, open_orders }: Record<string, unknown>): ExceptionFilters {
+  if (open_orders !== undefined && open_orders !== 'true' && open_orders !== 'false') throw new ValidationError('open_orders must be true or false.');
+  const openOrdersOnly = open_orders === 'true';
+  if (follow_up_status === undefined) return { openOrdersOnly };
+  const result = z.array(followUpStatusSchema).safeParse(String(follow_up_status).split(','));
   if (!result.success) throw new ValidationError(`follow_up_status must be one or more of ${followUpStatusSchema.options.join(', ')}.`);
-  return { followUpStatuses: result.data };
+  return { followUpStatuses: result.data, openOrdersOnly };
 }

@@ -258,6 +258,8 @@ export async function fetchExceptions(followUp: FollowUpStatus | '' = '', page =
     page_size: String(pageSize),
     follow_up_status: followUp || 'OPEN,IN_PROGRESS'
   });
+  // The issues of a delivered order that needs nothing anymore are not active, as in the KPI of open issues
+  if (followUp !== 'RESOLVED') query.set('open_orders', 'true');
   const res = await fetch(`${API_URL}/exceptions?${query}`);
   if (!res.ok) throw new Error(`Could not load the issues (${res.status})`);
   return res.json();

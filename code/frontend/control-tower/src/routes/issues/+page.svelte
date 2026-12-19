@@ -47,6 +47,8 @@
   /** Shows the issues with another follow-up status: the API filters, so every page of issues is searched. */
   function selectFollowUp(value: FollowUpStatus | '') {
     followUp = value;
+    // It was about an issue in the old list
+    error = '';
     // The old issues don't match the new filter, so a failed load must not leave them on screen
     list = undefined;
     showPage(1);

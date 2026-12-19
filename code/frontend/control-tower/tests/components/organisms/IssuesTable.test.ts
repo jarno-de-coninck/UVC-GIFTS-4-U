@@ -95,13 +95,24 @@ describe('IssuesTable', () => {
     expect(followUp()).toHaveValue('OPEN');
   });
 
-  it('keeps what the employee is typing when a live update loads the list again', async () => {
+  it('keeps what the employee is typing when another employee assigns the same issue', async () => {
     const { rerender } = renderTable([listedException()]);
+    await fireEvent.focus(assignee());
     await fireEvent.input(assignee(), { target: { value: 'Fio' } });
 
-    await rerender({ issues: [listedException()] });
+    await rerender({ issues: [listedException({ assigned_to: 'Sam' })] });
 
     expect(assignee()).toHaveValue('Fio');
+  });
+
+  it('shows the choice of another employee once the field is left without typing', async () => {
+    const { rerender } = renderTable([listedException()]);
+    await fireEvent.focus(assignee());
+    await rerender({ issues: [listedException({ assigned_to: 'Sam' })] });
+
+    await fireEvent.blur(assignee());
+
+    expect(assignee()).toHaveValue('Sam');
   });
 
   it('says that there are no active issues', () => {

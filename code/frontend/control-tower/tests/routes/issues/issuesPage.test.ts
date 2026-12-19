@@ -180,6 +180,17 @@ describe('issues page', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('removes the message about a failed change when another list is chosen', async () => {
+    vi.mocked(updateException).mockRejectedValue(new Error('Could not change the issue (500)'));
+    render(IssuesPage);
+    await fireEvent.change(await screen.findByLabelText(/^Follow-up: Lost package/), { target: { value: 'RESOLVED' } });
+    await screen.findByRole('alert');
+
+    await filterOn('OPEN');
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('closes the live stream when the page is left', () => {
     const { unmount } = render(IssuesPage);
 

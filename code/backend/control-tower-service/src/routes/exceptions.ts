@@ -15,11 +15,12 @@ export const exceptionsRouter = Router();
 
 /**
  * `GET /exceptions` - one page of the issues of all orders, newest first (US-CT-31 AC5).
- * `?follow_up_status=OPEN,IN_PROGRESS` shows only the issues with one of those statuses.
+ * `?follow_up_status=OPEN,IN_PROGRESS` shows only the issues with one of those statuses,
+ * `?open_orders=true` only those of the open orders of the overview.
  *
  * @example
  * // Request
- * GET /exceptions?follow_up_status=OPEN,IN_PROGRESS&page=1&page_size=25
+ * GET /exceptions?follow_up_status=OPEN,IN_PROGRESS&open_orders=true&page=1&page_size=25
  * // Response 200
  * { "data": [{ "exception_id": "5d2f…", "order_id": "a3b1e6d0-…", "order_number": "G4U-2026-000123", "exception_type": "CUSTOMS_DELAY", "reason": "Stuck in customs", "follow_up_status": "OPEN", "assigned_to": null, "responsible_partner": "DHL", "revised_delivery_date": "2026-12-22T17:00:00.000Z", "sku": null, "expected_restock_date": null, "created_at": "2026-12-18T14:00:00.000Z" }], "page": 1, "page_size": 25, "total": 1 }
  * // Response 400

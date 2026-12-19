@@ -8,6 +8,7 @@ import { prisma } from '../lib/prisma.js';
 import { ConflictError, NotFoundError } from '../lib/errors.js';
 import { categoryOf } from '../handleEvent.js';
 import { notifyOrdersChanged } from '../lib/live.js';
+import { openOrders } from '../lib/orders.js';
 import { sendFlagEmail } from '../lib/flagEmail.js';
 import { findRestockDates, toOrderException, type RestockDates } from './ExceptionService.js';
 import type { FlagRequest } from '../lib/flagRequest.js';
@@ -71,14 +72,6 @@ const ownEvent = (orderId: string, eventType: string, payload: Prisma.InputJsonO
     partner: { connect: { name: 'CONTROL_TOWER' } },
     order: { connect: { orderId } },
   }) satisfies Prisma.OrderEventCreateInput;
-
-/**
- * The overview only lists open orders: an order is open until it is delivered, and again while
- * a return of it has no agreed outcome yet (US-CT-11 AC8) or while it is flagged (US-CT-25 AC1).
- */
-export const openOrders = {
-  OR: [{ currentStatus: { not: 'DELIVERED' } }, { returns: { some: { outcome: null } } }, { isFlagged: true }],
-} satisfies Prisma.TrackedOrderWhereInput;
 
 /**
  * The order of the overview: priority orders on top (US-CT-14 AC2, US-CT-16 AC2), the earliest promised
