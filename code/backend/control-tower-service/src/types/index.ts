@@ -188,6 +188,16 @@ export interface Kpi {
   status: KpiStatus | null;
 }
 
+/** The PartnerPerformance resource: how many problems one company reported in a period (US-CT-36). */
+export interface PartnerPerformance {
+  /** The Partner, for example `DHL` */
+  partner: string;
+  /** The delays it reported: in printing, in a shipment or in a restock */
+  delays: number;
+  /** The other problems it reported, for example a lost package */
+  errors: number;
+}
+
 /** The days the insights are about, as dates in Amsterdam; both days are included. */
 export interface Period {
   /** The first day, as 00:00 UTC of that date */
