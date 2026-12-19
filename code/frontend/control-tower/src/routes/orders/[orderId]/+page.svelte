@@ -10,6 +10,7 @@
   import ReturnCard from '#lib/components/organisms/ReturnCard.svelte';
   import PriorityDialog from '#lib/components/organisms/PriorityDialog.svelte';
   import FlagDialog from '#lib/components/organisms/FlagDialog.svelte';
+  import MessageCard from '#lib/components/organisms/MessageCard.svelte';
   import NotesCard from '#lib/components/organisms/NotesCard.svelte';
   import { fetchOrder, fetchOrderEvents, subscribeToOrders, unflagOrder } from '#lib/api.js';
   import { button } from '#lib/styles.js';
@@ -156,6 +157,8 @@
         <ReturnCard orderReturn={order.latest_return} />
       {/if}
       <ActionsCard {order} />
+      <!-- Below the actions: a question is for what no action solves. Also for a delivered order -->
+      <MessageCard {order} />
       <!-- Last: the employee's own notes, after what the partners reported and what can be done about it -->
       <NotesCard orderId={order.order_id} notes={order.notes} />
     </div>

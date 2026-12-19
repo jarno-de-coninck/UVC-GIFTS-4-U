@@ -16,7 +16,7 @@ import { fetchOrder } from '../../src/lib/api.js';
 import { setPriority } from '../../src/lib/api.js';
 import { fetchKpis } from '../../src/lib/api.js';
 import { fetchStock } from '../../src/lib/api.js';
-import { flagOrder, saveNotes, unflagOrder } from '../../src/lib/api.js';
+import { flagOrder, saveNotes, sendMessage, unflagOrder } from '../../src/lib/api.js';
 import { fetchNotifications, fetchUnreadCount, markNotificationRead } from '../../src/lib/api.js';
 import { notification } from '../helpers/testData.js';
 
@@ -531,6 +531,28 @@ describe('flagOrder and unflagOrder', () => {
 
     await expect(flagOrder('order-1', 'Wrong logo', 'PRINTZ')).rejects.toThrow('Could not flag the order (404)');
     await expect(unflagOrder('order-1')).rejects.toThrow('Could not remove the flag (404)');
+  });
+});
+
+/** Tests for sending a message about an order to a partner (US-CT-32). */
+describe('sendMessage', () => {
+  it('US-CT-32 AC1: posts the partner and the message', async () => {
+    // 202 without a body, as the API answers
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await sendMessage('order-1', 'DHL', 'Can you deliver before Friday?');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/orders\/order-1\/messages$/),
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ recipient: 'DHL', body: 'Can you deliver before Friday?' }) })
+    );
+  });
+
+  it('throws when the message is not sent', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(sendMessage('order-1', 'DHL', 'Hello')).rejects.toThrow('Could not send the message (500)');
   });
 });
 
