@@ -97,22 +97,36 @@ describe('IssuesTable', () => {
 
   it('keeps what the employee is typing when another employee assigns the same issue', async () => {
     const { rerender } = renderTable([listedException()]);
-    await fireEvent.focus(assignee());
     await fireEvent.input(assignee(), { target: { value: 'Fio' } });
 
     await rerender({ issues: [listedException({ assigned_to: 'Sam' })] });
-
     expect(assignee()).toHaveValue('Fio');
+    // Also when they type on after that
+    await fireEvent.input(assignee(), { target: { value: 'Fiona' } });
+
+    expect(assignee()).toHaveValue('Fiona');
   });
 
-  it('shows the choice of another employee once the field is left without typing', async () => {
+  it('shows the choice of another employee when the field is left with nothing to save', async () => {
     const { rerender } = renderTable([listedException()]);
-    await fireEvent.focus(assignee());
+    await fireEvent.input(assignee(), { target: { value: 'F' } });
+    await fireEvent.input(assignee(), { target: { value: '' } });
     await rerender({ issues: [listedException({ assigned_to: 'Sam' })] });
 
     await fireEvent.blur(assignee());
 
     expect(assignee()).toHaveValue('Sam');
+  });
+
+  it('follows the other employees again after Enter saved the name, also without leaving the field', async () => {
+    const { rerender } = renderTable([listedException()]);
+    await fireEvent.input(assignee(), { target: { value: 'Fiona' } });
+    await fireEvent.change(assignee());
+    await rerender({ issues: [listedException({ assigned_to: 'Fiona' })] });
+
+    await rerender({ issues: [listedException({ assigned_to: null })] });
+
+    expect(assignee()).toHaveValue('');
   });
 
   it('says that there are no active issues', () => {

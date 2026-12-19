@@ -28,11 +28,11 @@
   /** Names the fields of an issue for a screen reader, e.g. "Lost package of order G4U-2026-000123" */
   const nameOf = (issue: ListedException) => `${EXCEPTION_LABELS[issue.exception_type]} of order ${issue.order_number}`;
 
-  /** The assignee field the employee is in, with the name it had then; undefined when they are in none */
+  /** The issue whose assignee the employee is typing, with the name it had before; undefined when nothing is left to save */
   let editing: { id: string; name: string } | undefined = $state();
 
   /**
-   * The saved assignee of an issue. For the field the employee is in, the name it had when they came in:
+   * The saved assignee of an issue. For the field the employee is typing in, the name it had before:
    * a live update with the choice of another employee must not overwrite their typing.
    */
   const assigneeOf = ({ exception_id, assigned_to }: ListedException) =>
@@ -43,6 +43,8 @@
     // Right away, so the field shows "PRINTZ" after typing "printz"
     field.value = cleanAssignee(field.value);
     if (!(await save(issue, { assigned_to: field.value || null }))) field.value = issue.assigned_to ?? '';
+    // After Enter the employee is still in the field: from now on it follows the live updates again
+    if (editing?.id === issue.exception_id) editing = undefined;
   }
 
   /** Saves the chosen follow-up status (AC3, AC4). Shows the saved status again when that fails. */
@@ -87,7 +89,7 @@
                 placeholder="Not assigned"
                 aria-label="Assigned to: {nameOf(issue)}"
                 value={assigneeOf(issue)}
-                onfocus={() => (editing = { id: issue.exception_id, name: issue.assigned_to ?? '' })}
+                oninput={() => (editing = { id: issue.exception_id, name: assigneeOf(issue) })}
                 onblur={() => (editing = undefined)}
                 onchange={(event) => assign(issue, event.currentTarget)}
               />
