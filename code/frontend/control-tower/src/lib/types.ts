@@ -167,6 +167,15 @@ export type Kpi = {
   status: KpiStatus | null;
 };
 
+/** The PartnerPerformance resource of the Control Tower API: how many problems one company reported in a period (US-CT-36). */
+export type PartnerPerformance = {
+  partner: Partner;
+  /** The delays it reported: in printing, in a shipment or in a restock */
+  delays: number;
+  /** The other problems it reported, for example a lost package */
+  errors: number;
+};
+
 /** The StockItem resource of the Control Tower API: the last known stock of one SKU. */
 export type StockItem = {
   sku: string;
