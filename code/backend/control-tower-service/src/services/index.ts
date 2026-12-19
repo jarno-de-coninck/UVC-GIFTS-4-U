@@ -10,6 +10,7 @@ import { ActionService } from './ActionService.js';
 import { TrendService } from './TrendService.js';
 import { RestockService } from './RestockService.js';
 import { KpiService } from './KpiService.js';
+import { NotificationService } from './NotificationService.js';
 
 /** Shared order service. */
 export const orderService = new OrderService();
@@ -31,3 +32,6 @@ export const restockService = new RestockService();
 
 /** Shared KPI service. */
 export const kpiService = new KpiService();
+
+/** Shared notification service. */
+export const notificationService = new NotificationService();

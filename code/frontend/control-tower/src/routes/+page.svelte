@@ -174,11 +174,12 @@
 
 <h1>Orders</h1>
 <!-- Orders on the left, the stock in a sidebar on the right, as in the prototype.
-     From xl the sidebar has a fixed width, so a wider screen gives all extra room to the table.
-     On smaller laptops it stays a third, because a fixed sidebar would leave the table too little room.
+     The sidebar has a fixed width, so a wider screen gives all extra room to the table.
+     Below 1350px it goes under the table, because next to it the table wouldn't fit. A 1366px laptop has them side by side.
      items-start: without it the grid stretches the table to the height of the sidebar -->
-<div class="grid items-start gap-6 lg:grid-cols-[2fr_1fr] xl:grid-cols-[1fr_380px]">
-  <div>
+<div class="grid items-start gap-6 min-[1350px]:grid-cols-[1fr_380px]">
+  <!-- min-w-0: lets the column get narrower than the table, so the table scrolls instead of the page -->
+  <div class="min-w-0">
     <StatusFilter bind:value={() => status, selectStatus} />
     <!-- With a filter, the message says why the list is empty (US-CT-13 AC3) -->
     <OrdersTable {orders} emptyMessage={status ? 'No open orders with this status' : undefined} />

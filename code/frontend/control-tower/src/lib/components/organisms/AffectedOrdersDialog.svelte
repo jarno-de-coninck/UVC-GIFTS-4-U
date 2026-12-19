@@ -47,7 +47,7 @@
     {#await fetchAffectedOrders(sku)}
       <p class="mb-3">Loading orders…</p>
     {:then orders}
-      <div class="mb-3 overflow-x-auto">
+      <div class="mb-3">
         <OrdersTable {orders} />
       </div>
     {:catch}
