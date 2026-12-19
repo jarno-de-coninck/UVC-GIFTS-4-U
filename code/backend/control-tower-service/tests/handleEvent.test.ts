@@ -11,12 +11,14 @@ import { envelope, exceptionInfo, orderReceived, ORDER_ID } from './helpers/even
 import { fakeConnection } from './helpers/connection.js';
 import { subscribe } from '../src/lib/live.js';
 import type { EventEnvelope } from '../src/events.js';
+import type { Handler } from '../src/handlers.js';
 
 createTestDatabase('test-handle-event');
 
 // Imported after the test database is created, because the client reads DATABASE_URL when it is loaded
 const { prisma } = await import('../src/lib/prisma.js');
 const { handleEvent, categoryOf } = await import('../src/handleEvent.js');
+const { handlers } = await import('../src/handlers.js');
 
 beforeEach(async () => {
   await clearOrders(prisma);
@@ -69,6 +71,27 @@ describe('handleEvent', () => {
     warn.mockRestore();
 
     expect(await prisma.orderEvent.count({ where: { eventType } })).toBe(1);
+  });
+
+  it('US-CT-42 AC3: handles a new event type after adding only one line to the registry', async () => {
+    await handleEvent(envelope('order.received', orderReceived));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const dummy = envelope('test.dummy', { order_id: ORDER_ID }, 'PRINTZ');
+    const handler = jest.fn<Handler>().mockResolvedValue();
+
+    handlers['test.dummy'] = handler;
+    await handleEvent(dummy);
+    delete handlers['test.dummy'];
+    // Before the restore, which also forgets the calls
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+
+    expect(handler).toHaveBeenCalledWith(dummy);
+    // Saved in the event log of the order, like every other event
+    expect(await prisma.orderEvent.findUnique({ where: { eventId: dummy.event_id } })).toMatchObject({
+      orderId: ORDER_ID,
+      eventType: 'test.dummy',
+    });
   });
 
   it('skips a command the Control Tower sent itself, without an error', async () => {
