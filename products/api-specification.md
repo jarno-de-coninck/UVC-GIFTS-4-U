@@ -379,6 +379,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | GET | `/trends` | Orders and stock per SKU per week, from `from` to `to` (`YYYY-MM-DD`). By default the last 12 weeks, at most 104 weeks. Weeks start on Monday 00:00 Amsterdam time. With `sku`, every week also has the stock level of that SKU. Not paginated: returns `{ "data": [...] }` with every week of the period | 200 StockTrend[] | Should Have |
 | GET | `/kpis` | KPI overview of the period from `from` to `to` (`YYYY-MM-DD`), with the same default and limit as `/trends`. Days are counted in Amsterdam time. Not paginated: returns `{ "data": [...] }` | 200 Kpi[] | Could Have |
 | GET | `/partner-performance` | Delays and errors per company in the period from `from` to `to` (`YYYY-MM-DD`), with the same default and limit as `/trends`. Days are counted in Amsterdam time. Not paginated: returns `{ "data": [...] }`, always with `WAREHOUSE`, `PRINTZ`, `DHL` and `HK_EXPORT` | 200 PartnerPerformance[] | Could Have |
+| GET | `/partner-performance/{partner}/problems` | The delays and errors behind the numbers of one company, newest first, for the same period. Not paginated: returns `{ "data": [...] }` | 200 PartnerProblem[] | Could Have |
 | POST | `/customer-updates` | Send an update to the customers of several orders | 202 | Could Have |
 
 ### Resources
@@ -395,6 +396,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | StockTrend | `ORDER_EVENT` | Counted per week when requested, so it can't drift from the timeline: `week_start_date` (the Monday) and `order_count` (the `order.received` events of that week). Only with `sku`: `stock_level`, the `quantity_available` of the last `stock.level_changed` of that SKU up to the end of the week, or `null` before its first known level |
 | Kpi | | `name` (`ON_TIME_PERCENTAGE`, `OPEN_EXCEPTIONS` or `AVERAGE_LEAD_TIME_DAYS`), `value` (decimal) and `status` (`OK`, `WARNING` for orange or `CRITICAL` for red). Without data in the period, `value` and `status` are `null`. See below |
 | PartnerPerformance | `ORDER_EVENT` | Counted when requested: `partner`, `delays` (its `print.delayed`, `shipment.delayed` and `restock.delayed` events) and `errors` (its `stock.out_of_stock`, `print.failed` and `shipment.failed` events). An event counts for the company that sent it, so a delay of DHL on the way from Hong Kong counts for DHL |
+| PartnerProblem | `ORDER_EVENT` | One delay or error: `event_id`, `kind` (`DELAY` or `ERROR`), `exception_type`, `reason`, `occurred_at`, `order_id` and `order_number` (null for a restock and for an unknown order) and `sku` (the SKU that is short or restocked, otherwise null) |
 
 **TrackedOrder**
 
@@ -508,3 +510,5 @@ Calculated from `ORDER_EVENT` and `ORDER_EXCEPTION` when requested. "Delivered" 
 | `GET /trends` | 400 | The period is longer than 104 weeks |
 | `GET /kpis` | 400 | The same as `GET /trends` |
 | `GET /partner-performance` | 400 | The same as `GET /trends` |
+| `GET /partner-performance/{partner}/problems` | 400 | The same as `GET /trends` |
+| `GET /partner-performance/{partner}/problems` | 404 | `partner` is not `WAREHOUSE`, `PRINTZ`, `DHL` or `HK_EXPORT` |

@@ -3,7 +3,7 @@ import { ConflictError } from './errors';
 import type { Partner } from './partners';
 import type { ActionRequest, OrderEvent, Page, RestockOverview, StockItem, StockTrend, TrackedOrder } from './types';
 // Its own line, so it doesn't touch the import above that other branches also change
-import type { Kpi, PartnerPerformance } from './types';
+import type { Kpi, PartnerPerformance, PartnerProblem } from './types';
 import type { Notification } from './types';
 import type { Period } from './types';
 
@@ -214,6 +214,13 @@ export async function fetchKpis(period: Period): Promise<Kpi[]> {
 export async function fetchPartnerPerformance(period: Period): Promise<PartnerPerformance[]> {
   const res = await fetch(`${API_URL}/partner-performance?${new URLSearchParams(period)}`);
   if (!res.ok) throw new Error(`Could not load the delays and errors per company (${res.status})`);
+  return (await res.json()).data;
+}
+
+/** The delays and errors of one company in a period, newest first (US-CT-36 AC4). */
+export async function fetchPartnerProblems(partner: Partner, period: Period): Promise<PartnerProblem[]> {
+  const res = await fetch(`${API_URL}/partner-performance/${partner}/problems?${new URLSearchParams(period)}`);
+  if (!res.ok) throw new Error(`Could not load the delays and errors of ${partner} (${res.status})`);
   return (await res.json()).data;
 }
 

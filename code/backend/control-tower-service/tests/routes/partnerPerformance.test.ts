@@ -33,7 +33,9 @@ const report = (eventType: string, producer: EventEnvelope['producer'], at = IN_
 const reportOnRestock = async (eventType: string, producer: EventEnvelope['producer']) => {
   const restock = { restock_order_id: randomUUID(), sku: 'MUG-WHT-330ML-001', quantity_ordered: 100 };
   await handleEvent(envelope('restock.ordered', restock, 'WAREHOUSE', restock.restock_order_id));
-  const problem = { ...restock, leg: 'SUPPLIER_TO_WAREHOUSE', ...exceptionInfo('DISPATCH_DELAY', 'TIME', '2026-12-20T10:00:00Z') };
+  // Hong Kong names the SKU of the restock, DHL only has the id of what it transports (ShipmentBase)
+  const about = producer === 'DHL' ? { leg: 'SUPPLIER_TO_WAREHOUSE', reference_id: restock.restock_order_id } : restock;
+  const problem = { ...about, ...exceptionInfo('DISPATCH_DELAY', 'TIME', '2026-12-20T10:00:00Z') };
   await handleEvent({ ...envelope(eventType, problem, producer, restock.restock_order_id), occurred_at: IN_PERIOD });
 };
 
@@ -120,5 +122,58 @@ describe('GET /partner-performance', () => {
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: { code: 'VALIDATION_FAILED', message: 'to must be a date as YYYY-MM-DD.' } });
+  });
+});
+
+/** Tests for US-CT-36 AC4: the delays and errors behind the numbers of one company. */
+describe('GET /partner-performance/:partner/problems', () => {
+  /** The delays and errors of `partner` from 30 November to 13 December. */
+  const problemsOf = async (partner: string) =>
+    (await request(app).get(`/partner-performance/${partner}/problems?from=2026-11-30&to=2026-12-13`)).body.data;
+
+  it('AC4: lists the delays and errors of the company with their order, newest first', async () => {
+    await report('print.delayed', 'PRINTZ', '2026-12-01T10:00:00Z');
+    await report('print.failed', 'PRINTZ', '2026-12-02T10:00:00Z');
+    await report('shipment.failed', 'DHL');
+
+    const order = { order_id: orderReceived.order_id, order_number: 'G4U-2026-000123' };
+    const problem = { event_id: expect.any(String), exception_type: 'MACHINE_BREAKDOWN', reason: 'Test: MACHINE_BREAKDOWN', ...order, sku: null };
+    expect(await problemsOf('PRINTZ')).toEqual([
+      { ...problem, kind: 'ERROR', occurred_at: '2026-12-02T10:00:00.000Z' },
+      { ...problem, kind: 'DELAY', occurred_at: '2026-12-01T10:00:00.000Z' },
+    ]);
+  });
+
+  it('AC4: lists only the problems in the period', async () => {
+    await report('print.delayed', 'PRINTZ', '2026-12-14T10:00:00Z');
+
+    expect(await problemsOf('PRINTZ')).toEqual([]);
+  });
+
+  it.each<[string, EventEnvelope['producer']]>([
+    ['restock.delayed', 'HK_EXPORT'],
+    ['shipment.delayed', 'DHL'],
+  ])('AC4: shows the SKU of a restock for %s of %s, which has no order', async (eventType, producer) => {
+    await reportOnRestock(eventType, producer);
+
+    expect(await problemsOf(producer)).toEqual([expect.objectContaining({ kind: 'DELAY', order_id: null, order_number: null, sku: 'MUG-WHT-330ML-001' })]);
+  });
+
+  it('AC4: shows the SKU that is short for an out of stock', async () => {
+    const shortage = { sku: 'TSH-WHT-M-001', ...exceptionInfo('OUT_OF_STOCK', 'QUANTITY') };
+    await handleEvent({ ...envelope('stock.out_of_stock', shortage, 'WAREHOUSE'), occurred_at: IN_PERIOD });
+
+    expect(await problemsOf('WAREHOUSE')).toEqual([expect.objectContaining({ order_number: 'G4U-2026-000123', sku: 'TSH-WHT-M-001' })]);
+  });
+
+  it.each(['AMAZON', 'WEBSHOP'])('answers 404 NOT_FOUND for %s, which is not one of the four companies', async (partner) => {
+    const res = await request(app).get(`/partner-performance/${partner}/problems`);
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Company ${partner} not found.` } });
+  });
+
+  it('answers 400 VALIDATION_FAILED for an invalid date', async () => {
+    expect((await request(app).get('/partner-performance/DHL/problems?to=2026-02-31')).status).toBe(400);
   });
 });

@@ -1,9 +1,23 @@
 <script lang="ts">
-  import { PARTNER_NAMES } from '#lib/partners.js';
-  import type { PartnerPerformance } from '#lib/types.js';
+  import PartnerProblemsDialog from '#lib/components/organisms/PartnerProblemsDialog.svelte';
+  import { PARTNER_NAMES, type Partner } from '#lib/partners.js';
+  import type { PartnerPerformance, Period } from '#lib/types.js';
 
   /** The delays and errors per company in the chosen period, on the Insights page (US-CT-36). */
-  let { performance }: { performance: PartnerPerformance[] } = $props();
+  let {
+    performance,
+    period
+  }: {
+    performance: PartnerPerformance[];
+    /** The period the numbers are about */
+    period: Period;
+  } = $props();
+
+  /**
+   * The company whose delays and errors are open in a dialog, with the period of that click; undefined when none is.
+   * Not the live period: every update of the numbers would load the list again while the employee reads it
+   */
+  let opened: { partner: Partner; period: Period } | undefined = $state.raw();
 
   /** Unique per table, so the card and the table are named by the heading */
   const headingId = $props.id();
@@ -25,7 +39,12 @@
     <tbody>
       {#each performance as { partner, delays, errors } (partner)}
         <tr>
-          <th scope="row" class="border-b border-gray-300 py-2 pr-2 text-left font-normal">{PARTNER_NAMES[partner]}</th>
+          <th scope="row" class="border-b border-gray-300 py-2 pr-2 text-left font-normal">
+            <!-- aria-haspopup: a screen reader says the button opens a dialog -->
+            <button type="button" class="text-left underline" aria-haspopup="dialog" onclick={() => (opened = { partner, period })}>
+              {PARTNER_NAMES[partner]}
+            </button>
+          </th>
           <td class="border-b border-gray-300 p-2 text-right">{delays}</td>
           <td class="border-b border-gray-300 py-2 pl-2 text-right">{errors}</td>
         </tr>
@@ -33,3 +52,7 @@
     </tbody>
   </table>
 </section>
+
+{#if opened}
+  <PartnerProblemsDialog partner={opened.partner} period={opened.period} onclose={() => (opened = undefined)} />
+{/if}

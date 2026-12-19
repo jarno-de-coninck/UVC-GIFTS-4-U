@@ -5,7 +5,7 @@
  */
 import type { OrderEvent, OrderException, OrderReturn, Page, RestockOverview, StockItem, TrackedOrder } from '../../src/lib/types.js';
 // Its own line, so it doesn't touch the import above that other branches also change
-import type { Notification } from '../../src/lib/types.js';
+import type { Notification, PartnerProblem } from '../../src/lib/types.js';
 
 /** An open OrderException as the API returns it, for component tests: a lost package from DHL, so without a revised date. */
 export const orderException = (overrides: Partial<OrderException> = {}): OrderException => ({
@@ -79,7 +79,20 @@ export const orderEvent = (overrides: Partial<OrderEvent> = {}): OrderEvent => (
   ...overrides
 });
 
-/** An unread Notification as the API returns it, for component tests: a parcel that DHL lost. */
+/** A PartnerProblem as the API returns it, for component tests: a parcel that DHL lost. */
+export const partnerProblem = (overrides: Partial<PartnerProblem> = {}): PartnerProblem => ({
+  event_id: '2b1d7c9e-4f11-4c7e-9a0e-5f0c3a528a1e',
+  kind: 'ERROR',
+  exception_type: 'LOST_PACKAGE',
+  reason: 'Not scanned for three days',
+  occurred_at: '2026-11-27T08:00:00.000Z',
+  order_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
+  order_number: 'G4U-2026-000123',
+  sku: null,
+  ...overrides
+});
+
+/** An unread Notification as the API returns it,for component tests: a parcel that DHL lost. */
 export const notification = (overrides: Partial<Notification> = {}): Notification => ({
   notification_id: '0c9d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f',
   order_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',

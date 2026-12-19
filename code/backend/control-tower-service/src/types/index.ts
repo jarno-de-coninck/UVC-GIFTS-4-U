@@ -198,6 +198,24 @@ export interface PartnerPerformance {
   errors: number;
 }
 
+/** The PartnerProblem resource: one of the delays or errors a PartnerPerformance counts (US-CT-36 AC4). */
+export interface PartnerProblem {
+  /** The event that reported it */
+  event_id: string;
+  kind: 'DELAY' | 'ERROR';
+  /** ExceptionType from products/api-message-design.md, for example `LOST_PACKAGE` */
+  exception_type: ExceptionType;
+  /** The reason text from the partner */
+  reason: string;
+  /** ISO 8601 timestamp of when the partner reported it */
+  occurred_at: string;
+  /** The order it is about; null for a problem of a restock, and for an order the Control Tower doesn't know */
+  order_id: string | null;
+  order_number: string | null;
+  /** The SKU that is short or restocked; null when the problem is not about one SKU */
+  sku: string | null;
+}
+
 /** The days the insights are about, as dates in Amsterdam; both days are included. */
 export interface Period {
   /** The first day, as 00:00 UTC of that date */

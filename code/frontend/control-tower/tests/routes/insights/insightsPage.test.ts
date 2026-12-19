@@ -9,7 +9,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi, onTestFinished } from 'vitest';
 import { tick } from 'svelte';
 import Page from '../../../src/routes/insights/+page.svelte';
-import { fetchKpis, fetchPartnerPerformance, fetchStock, fetchTrends } from '../../../src/lib/api.js';
+import { fetchKpis, fetchPartnerPerformance, fetchPartnerProblems, fetchStock, fetchTrends } from '../../../src/lib/api.js';
 import { defaultPeriod, toDayMonthYear } from '../../../src/lib/period.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
@@ -20,6 +20,7 @@ vi.mock('../../../src/lib/api.js', () => ({
   fetchStock: vi.fn().mockResolvedValue([]),
   fetchKpis: vi.fn().mockResolvedValue([]),
   fetchPartnerPerformance: vi.fn().mockResolvedValue([]),
+  fetchPartnerProblems: vi.fn().mockResolvedValue([]),
   subscribeToOrders: vi.fn((onChange: () => void) => {
     live.sendUpdate = onChange;
     return live.close;
@@ -117,6 +118,17 @@ describe('insights page', () => {
     await chooseFrom('02-11-2026');
 
     expect(fetchPartnerPerformance).toHaveBeenLastCalledWith({ from: '2026-11-02', to: defaultPeriod().to });
+  });
+
+  it('US-CT-36 AC4: opens the list of a company for the period of the numbers, also while the chosen period is wrong', async () => {
+    vi.mocked(fetchPartnerPerformance).mockResolvedValueOnce([{ partner: 'DHL', delays: 4, errors: 7 }]);
+    render(Page);
+    const dhl = await screen.findByRole('button', { name: 'DHL' });
+    await chooseFrom('01-01-2099');
+
+    await fireEvent.click(dhl);
+
+    expect(fetchPartnerProblems).toHaveBeenLastCalledWith('DHL', defaultPeriod());
   });
 
   it('US-CT-35 AC1: says which period the KPIs are about', () => {

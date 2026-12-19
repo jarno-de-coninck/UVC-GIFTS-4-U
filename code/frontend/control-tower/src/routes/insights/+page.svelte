@@ -14,6 +14,8 @@
   let kpis: Kpi[] = $state([]);
   /** The delays and errors per company (US-CT-36); empty until they are loaded */
   let performance: PartnerPerformance[] = $state([]);
+  /** The period those numbers are about, so a company's list always matches them, also while the chosen period is wrong or still loading */
+  let performancePeriod = $state.raw(defaultPeriod());
   /** The SKUs to choose from */
   let stock: StockItem[] = $state([]);
   /** The SKU whose stock level is shown per week (US-CT-34 AC2); '' for none */
@@ -49,7 +51,10 @@
     }
     if (stockResult.status === 'fulfilled') stock = stockResult.value;
     if (kpisResult.status === 'fulfilled') kpis = kpisResult.value;
-    if (performanceResult.status === 'fulfilled') performance = performanceResult.value;
+    if (performanceResult.status === 'fulfilled') {
+      performance = performanceResult.value;
+      performancePeriod = asked;
+    }
   }
 
   onMount(() => {
@@ -100,6 +105,6 @@
   </div>
   <!-- Under the charts, as in the wireframe. Only once it is loaded: a table without companies says nothing -->
   {#if performance.length}
-    <PartnerPerformanceTable {performance} />
+    <PartnerPerformanceTable {performance} period={performancePeriod} />
   {/if}
 </div>

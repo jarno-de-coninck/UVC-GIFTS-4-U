@@ -176,6 +176,22 @@ export type PartnerPerformance = {
   errors: number;
 };
 
+/** The PartnerProblem resource of the Control Tower API: one of the delays or errors of a company (US-CT-36 AC4). */
+export type PartnerProblem = {
+  event_id: string;
+  kind: 'DELAY' | 'ERROR';
+  exception_type: ExceptionType;
+  /** The reason text from the partner */
+  reason: string;
+  /** ISO 8601 timestamp of when the partner reported it */
+  occurred_at: string;
+  /** Null for a problem of a restock, and for an order the Control Tower doesn't know */
+  order_id: string | null;
+  order_number: string | null;
+  /** The SKU that is short or restocked; null when the problem is not about one SKU */
+  sku: string | null;
+};
+
 /** The StockItem resource of the Control Tower API: the last known stock of one SKU. */
 export type StockItem = {
   sku: string;

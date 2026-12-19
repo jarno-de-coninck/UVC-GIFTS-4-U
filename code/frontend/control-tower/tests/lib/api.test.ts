@@ -14,7 +14,8 @@ import { order } from '../helpers/testData.js';
 import { subscribeToOrders } from '../../src/lib/api.js';
 import { fetchOrder } from '../../src/lib/api.js';
 import { setPriority } from '../../src/lib/api.js';
-import { fetchKpis, fetchPartnerPerformance } from '../../src/lib/api.js';
+import { fetchKpis, fetchPartnerPerformance, fetchPartnerProblems } from '../../src/lib/api.js';
+import { partnerProblem } from '../helpers/testData.js';
 import { fetchStock } from '../../src/lib/api.js';
 import { flagOrder, saveNotes, unflagOrder } from '../../src/lib/api.js';
 import { fetchNotifications, fetchUnreadCount, markNotificationRead } from '../../src/lib/api.js';
@@ -575,5 +576,23 @@ describe('fetchPartnerPerformance', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
 
     await expect(fetchPartnerPerformance(period)).rejects.toThrow('Could not load the delays and errors per company (500)');
+  });
+});
+
+/** Tests for loading the delays and errors of one company. */
+describe('fetchPartnerProblems', () => {
+  it('US-CT-36 AC4: returns the delays and errors of the company in the chosen period', async () => {
+    const problems = [partnerProblem()];
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: problems })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await fetchPartnerProblems('DHL', period)).toEqual(problems);
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/partner-performance\/DHL\/problems\?from=2026-09-07&to=2026-11-29$/));
+  });
+
+  it('throws when the API answers with an error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchPartnerProblems('DHL', period)).rejects.toThrow('Could not load the delays and errors of DHL (500)');
   });
 });
