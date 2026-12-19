@@ -19,9 +19,12 @@ const ERROR_EVENTS = ['stock.out_of_stock', 'print.failed', 'shipment.failed'];
 
 /**
  * The data of such an event, with the id of what a shipment is about: the restock order on the way from Hong Kong (ShipmentBase).
- * The handlers don't check that id, so anything else counts as no id.
+ * The handlers don't check that id, nor the SKU of a restock.delayed, so a wrong value counts as none: one bad event must not break the list.
  */
-const problemSchema = exceptionEventSchema.extend({ reference_id: z.string().optional().catch(undefined) });
+const problemSchema = exceptionEventSchema.extend({
+  sku: z.string().min(1).optional().catch(undefined),
+  reference_id: z.string().optional().catch(undefined),
+});
 
 /**
  * The delays and errors reported on a day of the period, newest first.

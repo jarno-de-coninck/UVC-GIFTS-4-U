@@ -57,15 +57,15 @@ describe('PartnerProblemsDialog', () => {
 
     expect(await screen.findByText('MUG-WHT-330ML-001')).toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
-    expect(screen.queryByText('Unknown order')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unknown')).not.toBeInTheDocument();
   });
 
-  it('says so when the Control Tower does not know the order', async () => {
+  it('says so when the Control Tower does not know the order or restock', async () => {
     vi.mocked(fetchPartnerProblems).mockResolvedValueOnce([partnerProblem({ order_id: null, order_number: null })]);
 
     renderDialog();
 
-    expect(await screen.findByText('Unknown order')).toBeInTheDocument();
+    expect(await screen.findByText('Unknown')).toBeInTheDocument();
   });
 
   it('says so when the company has no delays or errors', async () => {

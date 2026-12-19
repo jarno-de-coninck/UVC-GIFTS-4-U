@@ -159,6 +159,14 @@ describe('GET /partner-performance/:partner/problems', () => {
     expect(await problemsOf(producer)).toEqual([expect.objectContaining({ kind: 'DELAY', order_id: null, order_number: null, sku: 'MUG-WHT-330ML-001' })]);
   });
 
+  it.each([[''], [5], [null]])('still lists a delay of a restock whose SKU is %j, without that SKU', async (sku) => {
+    const restockId = randomUUID();
+    const delay = { restock_order_id: restockId, sku, ...exceptionInfo('DISPATCH_DELAY', 'TIME', '2026-12-20T10:00:00Z') };
+    await handleEvent({ ...envelope('restock.delayed', delay, 'HK_EXPORT', restockId), occurred_at: IN_PERIOD });
+
+    expect(await problemsOf('HK_EXPORT')).toEqual([expect.objectContaining({ exception_type: 'DISPATCH_DELAY', sku: null })]);
+  });
+
   it('AC4: shows the SKU that is short for an out of stock', async () => {
     const shortage = { sku: 'TSH-WHT-M-001', ...exceptionInfo('OUT_OF_STOCK', 'QUANTITY') };
     await handleEvent({ ...envelope('stock.out_of_stock', shortage, 'WAREHOUSE'), occurred_at: IN_PERIOD });

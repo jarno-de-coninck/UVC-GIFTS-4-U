@@ -91,7 +91,8 @@
                       </a>
                     {/if}
                     {#if problem.sku}<div class="text-sm opacity-70"><BreakAtHyphens text={problem.sku} /></div>{/if}
-                    {#if !problem.order_id && !problem.sku}Unknown order{/if}
+                    <!-- Not "Unknown order": it can also be a restock the Control Tower doesn't know -->
+                    {#if !problem.order_id && !problem.sku}Unknown{/if}
                   </td>
                 </tr>
               {/each}
@@ -104,6 +105,7 @@
     {:catch}
       <p role="alert" class="mb-3 font-semibold text-magenta">The delays and errors could not be loaded. Try again.</p>
     {/await}
-    <button type="button" class="{button} bg-page" onclick={onclose} use:focus>Close</button>
+    <!-- sticky: stays in sight under a long list. -bottom-3: in the padding of the dialog, so no row shows under it -->
+    <button type="button" class="{button} sticky -bottom-3 bg-page" onclick={onclose} use:focus>Close</button>
   </div>
 </div>
