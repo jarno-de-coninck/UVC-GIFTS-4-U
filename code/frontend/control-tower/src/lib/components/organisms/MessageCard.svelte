@@ -30,6 +30,8 @@
   /** Sends the message and empties the field. When that fails the text stays, so the employee can try again. */
   async function submit(event: SubmitEvent) {
     event.preventDefault();
+    // Instead of disabling the button: the browser would drop the focus, and a keyboard user would lose their place
+    if (sending) return;
     status = '';
     error = '';
     if (!message.trim()) {
@@ -79,7 +81,7 @@
     {#if error}
       <p role="alert" class="mb-3 font-semibold text-magenta">{error}</p>
     {/if}
-    <button type="submit" class="{button} bg-yellow" disabled={sending}>Send</button>
+    <button type="submit" class="{button} bg-yellow">{sending ? 'Sending…' : 'Send'}</button>
     {#if status}
       <p role="status" class="mt-2 font-semibold">{status}</p>
     {/if}

@@ -102,13 +102,17 @@ describe('MessageCard', () => {
     renderCard();
 
     await send('Hello');
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    const button = screen.getByRole('button', { name: 'Sending…' });
+    await fireEvent.click(button);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
     expect(messageField()).toHaveAttribute('readonly');
     expect(partnerField()).toBeDisabled();
+    // Not disabled, or a keyboard user would lose their place
+    expect(button).toBeEnabled();
 
     finishSending();
     await screen.findByRole('status');
-    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    expect(button).toHaveTextContent('Send');
   });
 
   it('keeps the chosen partner and the typing when the order moves to another partner', async () => {
