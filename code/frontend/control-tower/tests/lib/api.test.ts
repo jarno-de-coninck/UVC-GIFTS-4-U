@@ -19,6 +19,8 @@ import { fetchStock } from '../../src/lib/api.js';
 import { flagOrder, saveNotes, unflagOrder } from '../../src/lib/api.js';
 import { fetchNotifications, fetchUnreadCount, markNotificationRead } from '../../src/lib/api.js';
 import { notification } from '../helpers/testData.js';
+import { fetchExceptions } from '../../src/lib/api.js';
+import { listedException } from '../helpers/testData.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
@@ -493,6 +495,32 @@ describe('markNotificationRead', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
 
     await expect(markNotificationRead('notification-1')).rejects.toThrow('Could not mark the notification as read (404)');
+  });
+});
+
+/** Tests for loading the issues of all orders (US-CT-31). */
+describe('fetchExceptions', () => {
+  it('AC5: asks for the page with the follow-up status and returns it with the total', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([listedException()], 60));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await fetchExceptions('OPEN', 2, 50)).toMatchObject({ data: [listedException()], total: 60 });
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/exceptions\?page=2&page_size=50&follow_up_status=OPEN$/));
+  });
+
+  it('AC5: asks for all issues without a follow-up status', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchExceptions();
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/exceptions\?page=1&page_size=25$/));
+  });
+
+  it('throws when the API answers with an error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchExceptions()).rejects.toThrow('Could not load the issues (500)');
   });
 });
 

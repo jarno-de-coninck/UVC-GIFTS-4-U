@@ -1,6 +1,6 @@
 import type { OrderStatus } from './status.js';
 import type { Partner } from './partners.js';
-import type { ExceptionType } from './exceptions.js';
+import type { ExceptionType, FollowUpStatus } from './exceptions.js';
 import type { ReturnOutcome, ReturnReason, ReturnStep } from './returns.js';
 
 /** The OrderException resource of the Control Tower API: a problem a partner reported on an order. */
@@ -17,6 +17,18 @@ export type OrderException = {
   created_at: string;
   /** The partner that reported it and has to solve it (US-CT-10); null when the sender is not a supply chain partner */
   responsible_partner: Partner | null;
+};
+
+/** An OrderException in the list of all issues: with its order and how far its follow-up is (US-CT-31). */
+export type ListedException = OrderException & {
+  /** The order it is about */
+  order_id: string;
+  order_number: string;
+  /** What went wrong, in the words of the partner */
+  reason: string;
+  follow_up_status: FollowUpStatus;
+  /** Who solves it: a person or a partner; null when nobody is assigned */
+  assigned_to: string | null;
 };
 
 /** The newest return of an order, as part of a TrackedOrder. */

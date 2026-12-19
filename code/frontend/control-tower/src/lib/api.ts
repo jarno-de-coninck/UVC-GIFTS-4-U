@@ -6,6 +6,8 @@ import type { ActionRequest, OrderEvent, Page, RestockOverview, StockItem, Stock
 import type { Kpi } from './types';
 import type { Notification } from './types';
 import type { Period } from './types';
+import type { ListedException } from './types';
+import type { FollowUpStatus } from './exceptions';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
 
@@ -241,6 +243,21 @@ export async function markNotificationRead(notificationId: string): Promise<void
     body: JSON.stringify({ is_read: true })
   });
   if (!res.ok) throw new Error(`Could not mark the notification as read (${res.status})`);
+}
+
+/**
+ * One page of the issues of all orders, newest first, for the Issues page (US-CT-31 AC5).
+ *
+ * @param followUp - Only the issues with this follow-up status; '' for all issues.
+ * @param page - The page number, counted from 1.
+ * @param pageSize - How many issues one page has.
+ */
+export async function fetchExceptions(followUp: FollowUpStatus | '' = '', page = 1, pageSize = 25): Promise<Page<ListedException>> {
+  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  if (followUp) query.set('follow_up_status', followUp);
+  const res = await fetch(`${API_URL}/exceptions?${query}`);
+  if (!res.ok) throw new Error(`Could not load the issues (${res.status})`);
+  return res.json();
 }
 
 /** The page size of {@link fetchStock}: more than the 24 SKUs there are, so every SKU is in one page. */
