@@ -1,6 +1,6 @@
 # control-tower-service
 
-The Control Tower follows every order through the supply chain. For now it receives `order.received` events from the webshop over RabbitMQ and saves each order with its customer type, its SKUs, its promised delivery date and status `ORDER_RECEIVED`. See [products/api-message-design.md](../../../products/api-message-design.md) for the messages and [products/erd.md](../../../products/erd.md) for the database.
+The Control Tower follows every order through the supply chain. It receives the events of the webshop and the partners over RabbitMQ, saves them in its event log and keeps the status, issues, returns and restock orders up to date. The employee can also act on an order, for example request a reprint; the Control Tower then sends a message to the partner. See [products/api-message-design.md](../../../products/api-message-design.md) for the messages and [products/erd.md](../../../products/erd.md) for the database.
 
 ## Quick Start
 
@@ -52,6 +52,8 @@ The partner services don't change (US-CT-42): the Control Tower already receives
 3. **Handler:** add one line to `handlers` in `src/handlers.ts`. Reuse `setStatus`, `handleException` or `saveOnly` when one fits; otherwise write a new handler that checks the data with the Zod schema.
 4. **Test:** send the event through `handleEvent` in a test and check the database, like `tests/printEvents.test.ts`.
 5. **Label:** add a readable name to `EVENT_LABELS` in `code/frontend/control-tower/src/lib/events.ts`. Without it, the timeline shows the event type itself.
+
+The handler only gets events that arrive after it was added. An earlier event is already in the event log, so sending it again is skipped as a duplicate, unless it gets a new `event_id`.
 
 Only when the event needs one:
 
