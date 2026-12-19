@@ -1050,6 +1050,124 @@ describe('/orders/:orderId/flag', () => {
   });
 });
 
+/** Tests for US-CT-32: the employee sends a message about an order to a partner. */
+describe('POST /orders/:orderId/messages', () => {
+  const MESSAGE = { recipient: 'DHL', body: 'Can you deliver before Friday?' };
+
+  beforeEach(() => {
+    sendEmail.mockReset().mockResolvedValue();
+  });
+
+  /** Sends `body` as the message about the order from beforeEach. */
+  const sendMessage = (body: object = MESSAGE) => request(app).post(`/orders/${ORDER_ID}/messages`).send(body);
+  /** The messages in the event history of the order. */
+  const messageEvents = () => prisma.orderEvent.findMany({ where: { orderId: ORDER_ID, eventType: 'partner.message.sent' }, include: { partner: true } });
+
+  it('US-CT-32 AC1, AC2: emails the message with the order number to the partner', async () => {
+    const res = await sendMessage();
+
+    expect(res.status).toBe(202);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledWith(
+      'dhl@partners.gifts4u.local',
+      'Message about order G4U-2026-000123',
+      'Order: G4U-2026-000123\n\nCan you deliver before Friday?',
+    );
+  });
+
+  it.each(['WAREHOUSE', 'PRINTZ', 'DHL', 'HK_EXPORT'])('US-CT-32 AC1: sends to the configured contact address of %s', async (recipient) => {
+    process.env[`PARTNER_EMAIL_${recipient}`] = 'contact@partner.example';
+    try {
+      await sendMessage({ ...MESSAGE, recipient });
+    } finally {
+      delete process.env[`PARTNER_EMAIL_${recipient}`];
+    }
+
+    expect(sendEmail).toHaveBeenCalledWith('contact@partner.example', expect.any(String), expect.any(String));
+  });
+
+  it('US-CT-32 AC3: adds the message to the event history of the order, with the time and the partner', async () => {
+    const before = Date.now();
+
+    await sendMessage();
+
+    const [event, ...others] = await messageEvents();
+    expect(others).toEqual([]);
+    expect(event).toMatchObject({ category: 'PARTNER', payload: { order_id: ORDER_ID, ...MESSAGE }, partner: { name: 'CONTROL_TOWER' } });
+    expect(event.occurredAt.getTime()).toBeGreaterThanOrEqual(before);
+  });
+
+  it('sends partner.message.sent to the message broker, as the same event as in the history', async () => {
+    await sendMessage();
+
+    const [event] = await messageEvents();
+    expect(await prisma.outboxEvent.findMany()).toEqual([
+      expect.objectContaining({
+        eventId: event.eventId,
+        eventType: 'partner.message.sent',
+        correlationId: ORDER_ID,
+        payload: { message_id: expect.any(String), order_id: ORDER_ID, ...MESSAGE },
+        createdAt: event.occurredAt,
+      }),
+    ]);
+  });
+
+  it('also sends a message about a delivered order', async () => {
+    await handleEvent(envelope('shipment.delivered', { leg: 'PRINTZ_TO_CUSTOMER', delivered_at: OCCURRED_AT }, 'DHL'));
+
+    expect((await sendMessage()).status).toBe(202);
+  });
+
+  it.each([
+    // US-CT-32 AC4: nothing is sent for an empty message
+    ['body', { ...MESSAGE, body: '' }],
+    ['body', { ...MESSAGE, body: ' \n ' }],
+    ['body', { ...MESSAGE, body: 'a'.repeat(2001) }],
+    ['body', { recipient: 'DHL' }],
+    ['recipient', { ...MESSAGE, recipient: 'CONTROL_TOWER' }],
+    ['recipient', { body: MESSAGE.body }],
+  ])('answers 400 VALIDATION_FAILED about %s and sends nothing (case %#)', async (field, body) => {
+    const res = await sendMessage(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: expect.stringMatching(new RegExp(`^${field}: `)) });
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(await messageEvents()).toEqual([]);
+  });
+
+  it('answers 500 and saves nothing when the email can not be sent', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    sendEmail.mockRejectedValueOnce(new Error('connect ECONNREFUSED 127.0.0.1:1025'));
+
+    const res = await sendMessage();
+
+    expect(res.status).toBe(500);
+    expect(await messageEvents()).toEqual([]);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+    error.mockRestore();
+  });
+
+  it('tells every open page, so its timeline shows the message without a reload', async () => {
+    const otherBrowser = fakeConnection();
+    subscribe(otherBrowser.res);
+
+    await sendMessage();
+
+    expect(otherBrowser.write).toHaveBeenCalledWith('data: orders-changed\n\n');
+    otherBrowser.close();
+  });
+
+  it('answers 404 NOT_FOUND for an unknown order and sends no email', async () => {
+    const unknownId = '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12';
+
+    const res = await request(app).post(`/orders/${unknownId}/messages`).send(MESSAGE);
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: `Order ${unknownId} not found.` } });
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+});
+
 /** Tests for US-CT-21: the timeline of the order detail page gets its events from GET /orders/:orderId/events. */
 describe('GET /orders/:orderId/events', () => {
   /** Sends an event about the order from beforeEach, at the given time. */
