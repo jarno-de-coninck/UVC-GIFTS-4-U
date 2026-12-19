@@ -10,6 +10,7 @@ import { createTestDatabase, clearOrders } from './helpers/testDatabase.js';
 import { envelope, exceptionInfo, orderReceived, ORDER_ID } from './helpers/events.js';
 import { fakeConnection } from './helpers/connection.js';
 import { subscribe } from '../src/lib/live.js';
+import type { EventEnvelope } from '../src/events.js';
 
 createTestDatabase('test-handle-event');
 
@@ -35,8 +36,39 @@ describe('handleEvent', () => {
     });
   });
 
-  it('skips an event type without a handler', async () => {
-    await expect(handleEvent(envelope('shipment.registered', {}, 'DHL'))).resolves.toBeUndefined();
+  it('US-CT-42 AC2: saves an unknown event type with a warning and keeps running', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const unknown = envelope('invoice.sent', { invoice_number: 'INV-1' });
+
+    await handleEvent(unknown);
+    // Before the restore, which also forgets the calls
+    expect(warn).toHaveBeenCalledWith('No handler for event type invoice.sent: saved in the event log only');
+    warn.mockRestore();
+
+    // Its prefix is no event category either
+    expect(await prisma.orderEvent.findUnique({ where: { eventId: unknown.event_id } })).toMatchObject({
+      eventType: 'invoice.sent',
+      category: 'OTHER',
+      payload: { invoice_number: 'INV-1' },
+    });
+    await handleEvent(envelope('order.received', orderReceived));
+    expect(await prisma.trackedOrder.count()).toBe(1);
+  });
+
+  it.each<[string, EventEnvelope['producer']]>([
+    ['restock.dispatched', 'HK_EXPORT'],
+    ['restock.received', 'WAREHOUSE'],
+    ['transport.requested', 'HK_EXPORT'],
+    ['shipment.registered', 'DHL'],
+  ])('US-CT-42 AC2: saves %s without a warning, because it is in the contract', async (eventType, producer) => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    // The correlation_id is a restock order, so there is no order to find
+    await handleEvent(envelope(eventType, {}, producer, '7c2e9a10-5b3d-4f6e-8a1c-2d4b6e8f0a12'));
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+
+    expect(await prisma.orderEvent.count({ where: { eventType } })).toBe(1);
   });
 
   it('skips a command the Control Tower sent itself, without an error', async () => {
@@ -100,14 +132,6 @@ describe('handleEvent', () => {
   it('US-CT-30 AC4: gives the reprint command of the Control Tower its own category, its prefix', () => {
     // The command goes to the Warehouse, not to PRINTZ, so it is no PRINT event
     expect(categoryOf('reprint.requested')).toBe('REPRINT');
-  });
-
-  it('rejects an event type whose prefix is not an event category', async () => {
-    await expect(handleEvent(envelope('invoice.sent', {}))).rejects.toThrow(
-      'Unknown event category for event type "invoice.sent"',
-    );
-
-    expect(await prisma.orderEvent.count()).toBe(0);
   });
 
   it('sets the last update of the order to the time of its latest event, also without a status change', async () => {

@@ -47,6 +47,8 @@ enum EventCategory {
   TRANSPORT
   /// shipment.*
   SHIPMENT
+  /// Any other prefix: a new kind of event that is not in the contract yet (US-CT-42 AC2)
+  OTHER
 }
 
 /// TRACKED_ORDER from the Control Tower ERD. More columns are added per acceptance criterion.
