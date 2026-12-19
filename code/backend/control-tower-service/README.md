@@ -43,6 +43,10 @@ When an event can't be processed, the Control Tower tries 3 more times, 1 second
 
 To look at these events, open the queue in RabbitMQ (http://localhost:15672, "Get messages"): the header `reason` says what went wrong. To process one again, publish its payload to the queue `control-tower.events`.
 
+## Lead time alerts
+
+A minute after the start and then every hour, the Control Tower checks the open orders (US-CT-29). The minute gives it time to handle the events that waited in RabbitMQ, so an order that was delivered in the meantime gets no alert. An order that takes more than 20% longer than promised gets one alert on the Notifications page. The time starts when the customer placed the order (`placed_at`).
+
 ## Emails
 
 When an issue hits B2B orders, the Control Tower waits 30 seconds and then sends one email to `B2B_EMAIL_TO` listing every B2B order with that issue, with its urgency and its returns as follow-up complaints.

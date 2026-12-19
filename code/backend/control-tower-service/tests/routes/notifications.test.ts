@@ -116,7 +116,13 @@ describe('GET /notifications', () => {
 
   it('returns null as responsible partner for an issue from a sender that is not a supply chain partner', async () => {
     const exception = await prisma.orderException.create({
-      data: { orderId: ORDER_ID, exceptionType: 'WRONG_ADDRESS', reason: 'Test', createdAt: new Date(), notification: { create: { message: 'Test' } } },
+      data: {
+        orderId: ORDER_ID,
+        exceptionType: 'WRONG_ADDRESS',
+        reason: 'Test',
+        createdAt: new Date(),
+        notification: { create: { message: 'Test', orderId: ORDER_ID } },
+      },
     });
 
     const res = await request(app).get('/notifications');

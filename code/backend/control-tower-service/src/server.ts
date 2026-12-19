@@ -9,6 +9,7 @@
 import 'dotenv/config';
 import amqp, { type ChannelModel, type ConsumeMessage } from 'amqplib';
 import { handleEvent } from './handleEvent.js';
+import { startLeadTimeChecks } from './leadTime.js';
 import { startOutbox } from './lib/outbox.js';
 import { sendAllB2bAlerts } from './lib/b2bAlerts.js';
 import { app } from './app.js';
@@ -128,6 +129,8 @@ await channel.prefetch(1, true);
 await channel.consume(ORDERS_QUEUE, onMessage);
 await channel.consume(EVENTS_QUEUE, onMessage);
 console.log(`Waiting for events on queues "${ORDERS_QUEUE}" and "${EVENTS_QUEUE}"`);
+
+startLeadTimeChecks();
 
 // Sends the commands of partner actions; persistent, so RabbitMQ keeps them through a restart
 startOutbox((routingKey, content) =>

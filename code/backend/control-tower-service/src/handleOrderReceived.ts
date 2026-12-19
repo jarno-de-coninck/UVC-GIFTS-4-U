@@ -25,6 +25,7 @@ export async function handleOrderReceived(order: OrderReceived, occurredAt: Date
       isPriority: order.is_priority,
       currentStatus: 'ORDER_RECEIVED',
       promisedDeliveryDate: new Date(order.promised_delivery_date),
+      placedAt: new Date(order.placed_at),
       // The event time, not now(): logEvent only moves the last update forward from here
       lastUpdatedAt: occurredAt,
       // A new order waits for the warehouse to reserve its stock. connect finds the partner by name, so no id in the code

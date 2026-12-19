@@ -9,25 +9,25 @@ import { notifyOrdersChanged } from '../lib/live.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Notification, NotificationFilters, Page, Pagination } from '../types/index.js';
 
-/** What is loaded with every notification: the issue it is about, with its order and its responsible partner. */
+const responsiblePartner = { select: { name: true } };
+
+/** What is loaded with every notification: its order and the issue it is about, each with its responsible partner. */
 const include = {
-  exception: {
-    select: {
-      exceptionType: true,
-      order: { select: { orderId: true, orderNumber: true } },
-      responsiblePartner: { select: { name: true } },
-    },
-  },
+  order: { select: { orderNumber: true, responsiblePartner } },
+  exception: { select: { exceptionType: true, responsiblePartner } },
 } satisfies Prisma.NotificationInclude;
 
-/** Maps a database row to the Notification resource of the API spec, in snake_case. */
-const toNotification = ({ exception, ...notification }: Prisma.NotificationGetPayload<{ include: typeof include }>): Notification => ({
+/**
+ * Maps a database row to the Notification resource of the API spec, in snake_case.
+ * A lead time alert has no issue: then the partner that has to act next on the order is responsible (US-CT-29).
+ */
+const toNotification = ({ order, exception, ...notification }: Prisma.NotificationGetPayload<{ include: typeof include }>): Notification => ({
   notification_id: notification.notificationId,
-  order_id: exception.order.orderId,
-  order_number: exception.order.orderNumber,
-  exception_type: exception.exceptionType,
+  order_id: notification.orderId,
+  order_number: order.orderNumber,
+  exception_type: exception?.exceptionType ?? null,
   message: notification.message,
-  responsible_partner: exception.responsiblePartner?.name ?? null,
+  responsible_partner: (exception ?? order).responsiblePartner?.name ?? null,
   is_read: notification.isRead,
   sent_at: notification.sentAt.toISOString(),
 });
