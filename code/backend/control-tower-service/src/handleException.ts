@@ -61,8 +61,11 @@ export async function handleException(event: EventEnvelope): Promise<void> {
   if (!isResponsiblePartner) {
     console.warn(`Issue of event ${event.event_id} from ${event.producer} has no known responsible partner`);
   }
-  await prisma.orderException.create({
-    data: {
+  await prisma.orderException.upsert({
+    where: { eventId: event.event_id },
+    // Already saved by an earlier try that failed before the event log: the retry leaves it as it is
+    update: {},
+    create: {
       ...(isResponsiblePartner && { responsiblePartner: { connect: { name: event.producer } } }),
       eventId: event.event_id,
       exceptionType: exception.exception_type,
