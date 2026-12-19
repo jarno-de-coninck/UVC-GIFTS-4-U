@@ -31,6 +31,9 @@ export type ListedException = OrderException & {
   assigned_to: string | null;
 };
 
+/** The body of `PATCH /exceptions/{exception_id}`: a field that is left out stays the same. */
+export type ExceptionChange = Partial<Pick<ListedException, 'assigned_to' | 'follow_up_status'>>;
+
 /** The newest return of an order, as part of a TrackedOrder. */
 export type OrderReturn = {
   return_id: string;

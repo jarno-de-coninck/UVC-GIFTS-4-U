@@ -6,7 +6,7 @@ import type { ActionRequest, OrderEvent, Page, RestockOverview, StockItem, Stock
 import type { Kpi } from './types';
 import type { Notification } from './types';
 import type { Period } from './types';
-import type { ListedException } from './types';
+import type { ExceptionChange, ListedException } from './types';
 import type { FollowUpStatus } from './exceptions';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
@@ -258,6 +258,20 @@ export async function fetchExceptions(followUp: FollowUpStatus | '' = '', page =
   const res = await fetch(`${API_URL}/exceptions?${query}`);
   if (!res.ok) throw new Error(`Could not load the issues (${res.status})`);
   return res.json();
+}
+
+/**
+ * Assigns an issue or changes its follow-up status (US-CT-31). The API tells every open page about it.
+ *
+ * @throws When the API refuses the change, e.g. the issue is not known.
+ */
+export async function updateException(exceptionId: string, change: ExceptionChange): Promise<void> {
+  const res = await fetch(`${API_URL}/exceptions/${exceptionId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change)
+  });
+  if (!res.ok) throw new Error(`Could not change the issue (${res.status})`);
 }
 
 /** The page size of {@link fetchStock}: more than the 24 SKUs there are, so every SKU is in one page. */

@@ -2,15 +2,17 @@
   import { onMount } from 'svelte';
   import IssuesTable from '#lib/components/organisms/IssuesTable.svelte';
   import Pagination, { PAGE_SIZES, type PageSize } from '#lib/components/molecules/Pagination.svelte';
-  import { fetchExceptions, subscribeToOrders } from '#lib/api.js';
+  import { fetchExceptions, subscribeToOrders, updateException } from '#lib/api.js';
   import { FOLLOW_UP_LABELS, type FollowUpStatus } from '#lib/exceptions.js';
-  import type { ListedException, Page } from '#lib/types.js';
+  import type { ExceptionChange, ListedException, Page } from '#lib/types.js';
   import type { Snapshot } from './$types';
 
   /** The page of issues shown; undefined until one is loaded for this filter, so it never says "No issues" too early */
   let list: Page<ListedException> | undefined = $state();
   /** The follow-up filter: only the issues with this status, or '' for all issues (US-CT-31 AC5) */
   let followUp: FollowUpStatus | '' = $state('');
+  /** Why the last change of an issue was not saved; '' when it was */
+  let error = $state('');
 
   /** The page and page size asked for last, so a live update during Previous or Next doesn't undo the click. */
   let requestedPage = 1;
@@ -50,6 +52,18 @@
     showPage(1);
   }
 
+  /** Saves the assignee or follow-up status of an issue (US-CT-31 AC1, AC3). The live update then loads the list again. */
+  async function save({ exception_id }: ListedException, change: ExceptionChange): Promise<boolean> {
+    try {
+      await updateException(exception_id, change);
+      error = '';
+      return true;
+    } catch {
+      error = 'The change could not be saved. Try again.';
+      return false;
+    }
+  }
+
   /** SvelteKit remembers the filter, page and page size in this tab, so Back from an order shows the same part of the list. */
   export const snapshot: Snapshot<{ followUp: FollowUpStatus | ''; page: number; pageSize: PageSize }> = {
     capture: () => ({ followUp, page: requestedPage, pageSize: requestedSize }),
@@ -76,9 +90,12 @@
     {/each}
   </select>
 </label>
+{#if error}
+  <p role="alert" class="mb-4 font-semibold text-magenta">{error}</p>
+{/if}
 {#if list}
   <!-- With a filter, the message says why the list is empty -->
-  <IssuesTable issues={list.data} emptyMessage={followUp ? 'No issues with this follow-up status' : undefined} />
+  <IssuesTable issues={list.data} emptyMessage={followUp ? 'No issues with this follow-up status' : undefined} {save} />
   <Pagination
     items="Issues"
     page={list.page}

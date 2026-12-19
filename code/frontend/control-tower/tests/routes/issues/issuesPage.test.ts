@@ -8,7 +8,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import IssuesPage from '../../../src/routes/issues/+page.svelte';
-import { fetchExceptions } from '../../../src/lib/api.js';
+import { fetchExceptions, updateException } from '../../../src/lib/api.js';
 import { listedException } from '../../helpers/testData.js';
 import type { ListedException, Page } from '../../../src/lib/types.js';
 
@@ -17,6 +17,7 @@ const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
 
 vi.mock('../../../src/lib/api.js', () => ({
   fetchExceptions: vi.fn(),
+  updateException: vi.fn(),
   subscribeToOrders: vi.fn((onChange: () => void) => {
     live.sendUpdate = onChange;
     return live.close;
@@ -159,6 +160,23 @@ describe('issues page', () => {
 
     expect(fetchExceptions).toHaveBeenLastCalledWith('OPEN', 2, 50);
     expect(screen.getByLabelText('Follow-up')).toHaveValue('OPEN');
+  });
+
+  it('US-CT-31 AC1, AC3: saves a change of an issue; says so when that fails, until a change is saved again', async () => {
+    const issue = listedException();
+    render(IssuesPage);
+    const followUp = await screen.findByLabelText(/^Follow-up: Lost package/);
+    vi.mocked(updateException).mockRejectedValueOnce(new Error('Could not change the issue (500)'));
+
+    await fireEvent.change(followUp, { target: { value: 'IN_PROGRESS' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The change could not be saved. Try again.');
+    expect(followUp).toHaveValue('OPEN');
+
+    await fireEvent.change(followUp, { target: { value: 'IN_PROGRESS' } });
+    await settle();
+
+    expect(updateException).toHaveBeenLastCalledWith(issue.exception_id, { follow_up_status: 'IN_PROGRESS' });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('closes the live stream when the page is left', () => {

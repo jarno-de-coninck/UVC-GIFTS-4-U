@@ -19,7 +19,7 @@ import { fetchStock } from '../../src/lib/api.js';
 import { flagOrder, saveNotes, unflagOrder } from '../../src/lib/api.js';
 import { fetchNotifications, fetchUnreadCount, markNotificationRead } from '../../src/lib/api.js';
 import { notification } from '../helpers/testData.js';
-import { fetchExceptions } from '../../src/lib/api.js';
+import { fetchExceptions, updateException } from '../../src/lib/api.js';
 import { listedException } from '../helpers/testData.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
@@ -521,6 +521,27 @@ describe('fetchExceptions', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
 
     await expect(fetchExceptions()).rejects.toThrow('Could not load the issues (500)');
+  });
+});
+
+/** Tests for assigning an issue and changing its follow-up status (US-CT-31). */
+describe('updateException', () => {
+  it('AC1, AC3: sends only what changed for that issue', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(listedException())));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await updateException('issue-1', { assigned_to: 'Fiona' });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/exceptions\/issue-1$/),
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ assigned_to: 'Fiona' }) })
+    );
+  });
+
+  it('throws when the API refuses the change', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+
+    await expect(updateException('issue-1', { follow_up_status: 'RESOLVED' })).rejects.toThrow('Could not change the issue (404)');
   });
 });
 
