@@ -41,8 +41,8 @@ export interface ListedException extends OrderException {
 
 /** The filters of `GET /exceptions`; a filter that is left out filters nothing. */
 export interface ExceptionFilters {
-  /** Only the issues with this follow-up status */
-  followUpStatus?: FollowUpStatus;
+  /** Only the issues with one of these follow-up statuses */
+  followUpStatuses?: FollowUpStatus[];
 }
 
 /** One item of a TrackedOrder, from TRACKED_ORDER_ITEM. */

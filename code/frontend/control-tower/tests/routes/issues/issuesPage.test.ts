@@ -46,11 +46,12 @@ describe('issues page', () => {
     vi.mocked(fetchExceptions).mockResolvedValue(pageWith('G4U-1'));
   });
 
-  it('US-CT-31 AC5: lists all issues when it is opened, and nothing about an empty list before that', async () => {
+  it('US-CT-31 AC5: lists all active issues when it is opened, and nothing about an empty list before that', async () => {
     render(IssuesPage);
 
     expect(screen.getByRole('heading', { name: 'Issues' })).toBeInTheDocument();
-    expect(screen.queryByText('No issues')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Follow-up')).toHaveDisplayValue('All active issues');
+    expect(screen.queryByText('No active issues')).not.toBeInTheDocument();
     expect(await screen.findByText('G4U-1')).toBeInTheDocument();
     expect(fetchExceptions).toHaveBeenCalledWith('', 1, 25);
   });

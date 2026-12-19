@@ -508,13 +508,13 @@ describe('fetchExceptions', () => {
     expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/exceptions\?page=2&page_size=50&follow_up_status=OPEN$/));
   });
 
-  it('AC5: asks for all issues without a follow-up status', async () => {
+  it('AC5: asks for every issue that is not resolved without a follow-up status', async () => {
     const fetchMock = vi.fn().mockResolvedValue(page([], 0));
     vi.stubGlobal('fetch', fetchMock);
 
     await fetchExceptions();
 
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/exceptions\?page=1&page_size=25$/));
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/exceptions\?page=1&page_size=25&follow_up_status=OPEN%2CIN_PROGRESS$/));
   });
 
   it('throws when the API answers with an error', async () => {

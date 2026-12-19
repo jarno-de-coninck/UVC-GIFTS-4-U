@@ -77,10 +77,10 @@ export class ExceptionService {
    * The id keeps every page the same when two are reported at the same moment.
    *
    * @param pagination - Which page, and how many issues per page.
-   * @param filters - Only the issues with this follow-up status; `total` then counts only those.
+   * @param filters - Only the issues with one of these follow-up statuses; `total` then counts only those.
    */
-  async listExceptions({ page, pageSize }: Pagination, { followUpStatus }: ExceptionFilters = {}): Promise<Page<ListedException>> {
-    const where = { followUpStatus };
+  async listExceptions({ page, pageSize }: Pagination, { followUpStatuses }: ExceptionFilters = {}): Promise<Page<ListedException>> {
+    const where = { followUpStatus: { in: followUpStatuses } };
     // One transaction, so the page and the total come from the same moment
     const [exceptions, total] = await prisma.$transaction([
       prisma.orderException.findMany({

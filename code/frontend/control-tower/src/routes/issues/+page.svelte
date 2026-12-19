@@ -9,7 +9,7 @@
 
   /** The page of issues shown; undefined until one is loaded for this filter, so it never says "No issues" too early */
   let list: Page<ListedException> | undefined = $state();
-  /** The follow-up filter: only the issues with this status, or '' for all issues (US-CT-31 AC5) */
+  /** The follow-up filter (US-CT-31 AC5): only the issues with this status, or '' for all active issues, so without the resolved ones */
   let followUp: FollowUpStatus | '' = $state('');
   /** Why the last change of an issue was not saved; '' when it was */
   let error = $state('');
@@ -84,7 +84,7 @@
 <label class="mb-4 inline-block font-semibold">
   Follow-up
   <select class="ml-2 border-2 border-ink bg-white px-2 py-1 font-normal" bind:value={() => followUp, selectFollowUp}>
-    <option value="">All issues</option>
+    <option value="">All active issues</option>
     {#each Object.entries(FOLLOW_UP_LABELS) as [status, label] (status)}
       <option value={status}>{label}</option>
     {/each}

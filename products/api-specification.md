@@ -367,7 +367,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | POST | `/orders/{order_id}/flag` | Flag the order and send an email. Also for a delivered order | 200 TrackedOrder | Should Have |
 | DELETE | `/orders/{order_id}/flag` | Remove the flag, without an email. Changes nothing when the order is not flagged | 200 TrackedOrder | Should Have |
 | POST | `/orders/{order_id}/messages` | Send a message to a partner | 202 | Could Have |
-| GET | `/exceptions` | Exceptions of all orders, newest first, also the resolved ones and those of delivered orders. Filter on `follow_up_status` | 200 OrderException[] | Must Have |
+| GET | `/exceptions` | Exceptions of all orders, newest first, also the resolved ones and those of delivered orders. Filter on `follow_up_status`, one or more with a comma between them: `OPEN,IN_PROGRESS` returns every exception that is not resolved | 200 OrderException[] | Must Have |
 | PATCH | `/exceptions/{exception_id}` | Assign an exception or change its follow-up status | 200 OrderException | Could Have |
 | GET | `/notifications` | Notifications, newest first. `is_read=false` returns only the unread ones, so its `total` is the number of unread notifications | 200 Notification[] | Should Have |
 | PATCH | `/notifications/{notification_id}` | Mark as read (`is_read: true`) or unread (`false`) | 200 Notification | Should Have |

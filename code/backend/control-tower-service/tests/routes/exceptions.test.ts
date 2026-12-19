@@ -86,6 +86,15 @@ describe('GET /exceptions', () => {
     expect(await listedTypes('?follow_up_status=RESOLVED')).toEqual([]);
   });
 
+  it('US-CT-31 AC5: filters on more than one follow-up status, such as every issue that is not resolved', async () => {
+    await lostPackage();
+    await breakdown();
+    await prisma.orderException.updateMany({ where: { exceptionType: 'LOST_PACKAGE' }, data: { followUpStatus: 'IN_PROGRESS' } });
+
+    expect(await listedTypes('?follow_up_status=OPEN,IN_PROGRESS')).toEqual(['LOST_PACKAGE', 'MACHINE_BREAKDOWN']);
+    expect(await listedTypes('?follow_up_status=OPEN,RESOLVED')).toEqual(['MACHINE_BREAKDOWN']);
+  });
+
   it('US-CT-31 AC5: without a filter it also lists resolved issues and those of delivered orders', async () => {
     await lostPackage();
     await prisma.orderException.updateMany({ data: { followUpStatus: 'RESOLVED' } });
@@ -110,12 +119,12 @@ describe('GET /exceptions', () => {
     expect(res.body).toMatchObject({ data: [{ exception_type: 'MACHINE_BREAKDOWN' }], page: 2, page_size: 1, total: 2 });
   });
 
-  it('answers 400 VALIDATION_FAILED for an unknown follow-up status', async () => {
-    const res = await request(app).get('/exceptions?follow_up_status=DONE');
+  it.each(['DONE', 'OPEN,DONE', ''])('answers 400 VALIDATION_FAILED for the unknown follow-up status "%s"', async (status) => {
+    const res = await request(app).get(`/exceptions?follow_up_status=${status}`);
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({
-      error: { code: 'VALIDATION_FAILED', message: 'follow_up_status must be one of OPEN, IN_PROGRESS, RESOLVED.' },
+      error: { code: 'VALIDATION_FAILED', message: 'follow_up_status must be one or more of OPEN, IN_PROGRESS, RESOLVED.' },
     });
   });
 });

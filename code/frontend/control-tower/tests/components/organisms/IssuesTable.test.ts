@@ -104,9 +104,9 @@ describe('IssuesTable', () => {
     expect(assignee()).toHaveValue('Fio');
   });
 
-  it('says that there are no issues', () => {
+  it('says that there are no active issues', () => {
     renderTable([]);
 
-    expect(screen.getByText('No issues')).toBeInTheDocument();
+    expect(screen.getByText('No active issues')).toBeInTheDocument();
   });
 });

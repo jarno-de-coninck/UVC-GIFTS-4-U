@@ -10,7 +10,7 @@
   /** The issues of all orders with who solves them and how far they are (US-CT-31 AC5), in the order the API returns them: newest first. */
   let {
     issues,
-    emptyMessage = 'No issues',
+    emptyMessage = 'No active issues',
     save
   }: {
     issues: ListedException[];
