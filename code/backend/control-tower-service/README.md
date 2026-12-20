@@ -4,7 +4,7 @@ The Control Tower follows every order through the supply chain. For now it recei
 
 ## Quick Start
 
-Needs Node.js 24 and a running RabbitMQ (`docker compose up -d rabbitmq` in `code/backend`).
+Needs Node.js 24, and RabbitMQ to receive events (`docker compose up -d rabbitmq` in `code/backend`).
 
 ```bash
 cp .env.example .env
@@ -22,11 +22,30 @@ npm start               # Run compiled build
 npm test                # Run the Jest tests (each test file uses its own SQLite file in data/)
 npm run lint            # Run ESLint
 npm run prisma:migrate  # Apply migrations locally; after a schema change it creates a new one
+npm run prisma:seed     # Add 1,000 open test orders; for another number: npm run prisma:seed -- 50
 ```
+
+`prisma:seed` (US-CT-15) adds its orders to the database in `DATABASE_URL`, on top of what is there. To keep your own data apart, give `DATABASE_URL` in `.env` another file first and run `npm run prisma:migrate`. It sends no messages to the partners and no emails.
 
 ## After a restart
 
-No event is lost while the Control Tower is down (US-CT-40): RabbitMQ keeps the events in its durable queues, and after a restart the Control Tower handles them one at a time, in the order they were sent (`prefetch(1)` in `src/server.ts`). A message that arrives again, because the Control Tower went down before it acked it, is skipped: its `event_id` is already in the event log (US-CT-41). The log shows it as info, `Skipped duplicate event <event_id> (<event_type>): already handled`, not as an error (US-CT-39).
+No event is lost while the Control Tower is down (US-CT-40): RabbitMQ keeps the events in its durable queues, and after a restart the Control Tower handles them one at a time, in the order they were sent (`prefetch` in `src/server.ts`, shared by both queues). A message that arrives again, because the Control Tower went down before it acked it, is skipped: its `event_id` is already in the event log (US-CT-41). The log shows it as info, `Skipped duplicate event <event_id> (<event_type>): already handled`, not as an error (US-CT-39).
+
+## Without RabbitMQ
+
+The Control Tower also starts while RabbitMQ is not available (US-CT-40 AC5): the overview shows the saved orders, and the log shows `RabbitMQ is not available, trying again in 5 seconds` until it is connected. Actions of the employee, such as sending a message to a partner, are saved and sent after that.
+
+When RabbitMQ stops while the Control Tower is running, the service stops too. Docker starts it again, and it then waits for RabbitMQ in the same way.
+
+## Events that keep failing
+
+When an event can't be processed, the Control Tower tries 3 more times, 1 second apart; the events after it wait, so the order is kept. If it still fails, it moves to the queue `control-tower.dead-letter` and the next events continue (US-CT-40 AC4). The log shows `Could not process event, message moved to "control-tower.dead-letter"` with the error.
+
+To look at these events, open the queue in RabbitMQ (http://localhost:15672, "Get messages"): the header `reason` says what went wrong. To process one again, publish its payload to the queue `control-tower.events`.
+
+## Lead time alerts
+
+A minute after the start and then every hour, the Control Tower checks the open orders (US-CT-29). The minute gives it time to handle the events that waited in RabbitMQ, so an order that was delivered in the meantime gets no alert. An order that takes more than 20% longer than promised gets one alert on the Notifications page. The time starts when the customer placed the order (`placed_at`).
 
 ## Emails
 

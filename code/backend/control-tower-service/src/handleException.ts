@@ -44,6 +44,7 @@ function revisedDeliveryDate(event: EventEnvelope, revisedDate?: string): Date |
  * The order status does not change (products/api-message-design.md).
  * A delay also saves its revised delivery date to the customer, see {@link revisedDeliveryDate},
  * and an out-of-stock issue the SKU that is short (US-CT-19 AC2).
+ * Every issue also gets an unread notification for the employee (US-CT-27 AC1).
  * An issue on a B2B order is also emailed, with the returns of the order, see {@link queueB2bAlert} (US-CT-26).
  * The partner that reports the problem is the one that has to solve it (US-CT-10). Any other sender, such as the
  * webshop, is not a partner in the supply chain: then the exception gets no partner and a warning is logged.
@@ -60,8 +61,11 @@ export async function handleException(event: EventEnvelope): Promise<void> {
   if (!isResponsiblePartner) {
     console.warn(`Issue of event ${event.event_id} from ${event.producer} has no known responsible partner`);
   }
-  await prisma.orderException.create({
-    data: {
+  await prisma.orderException.upsert({
+    where: { eventId: event.event_id },
+    // Already saved by an earlier try that failed before the event log: the retry leaves it as it is
+    update: {},
+    create: {
       ...(isResponsiblePartner && { responsiblePartner: { connect: { name: event.producer } } }),
       eventId: event.event_id,
       exceptionType: exception.exception_type,
@@ -70,6 +74,8 @@ export async function handleException(event: EventEnvelope): Promise<void> {
       sku,
       createdAt: new Date(event.occurred_at),
       order: { connect: { orderId: event.correlation_id } },
+      // Saved together with the issue, so there is never an issue without its notification
+      notification: { create: { message: exception.reason, order: { connect: { orderId: event.correlation_id } } } },
     },
   });
   // After saving, so no email goes out for an issue that wasn't saved. One problem (type and reason) is one email

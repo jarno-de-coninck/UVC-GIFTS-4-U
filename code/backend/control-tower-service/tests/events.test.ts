@@ -48,4 +48,8 @@ describe('orderReceivedSchema', () => {
   it('rejects an order without is_priority, as the contract requires it', () => {
     expect(orderReceivedSchema.safeParse({ ...orderReceived, is_priority: undefined }).success).toBe(false);
   });
+
+  it('US-CT-29: rejects an order without placed_at, as the contract requires it', () => {
+    expect(orderReceivedSchema.safeParse({ ...orderReceived, placed_at: undefined }).success).toBe(false);
+  });
 });

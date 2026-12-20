@@ -46,7 +46,8 @@ describe('tracked_order', () => {
       isPriority: false,
       currentStatus: 'ORDER_RECEIVED',
       promisedDeliveryDate: new Date('2026-12-02T17:00:00Z'),
-      // Filled by its default, the time of saving
+      // Both filled by their default, the time of saving
+      placedAt: expect.any(Date),
       lastUpdatedAt: expect.any(Date),
       responsiblePartnerId: null,
       // Empty until the employee saves a note (US-CT-21 AC8)
