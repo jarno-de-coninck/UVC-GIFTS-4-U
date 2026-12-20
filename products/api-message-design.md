@@ -309,6 +309,9 @@ Sent when the return has been assessed. If the product has to come back, the web
 | `return_id` | uuid | yes | |
 | `order_id` | uuid | yes | |
 | `order_item_id` | uuid | yes | |
+| `sku` | string | yes | |
+| `quantity` | int | yes | |
+| `reason` | ReturnReason | yes | |
 | `resolution` | ReturnResolution | yes | |
 | `requires_physical_return` | boolean | yes | |
 

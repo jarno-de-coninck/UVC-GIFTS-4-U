@@ -8,6 +8,7 @@ import {
   WAREHOUSE_COMMANDS_QUEUE,
   WAREHOUSE_ORDERS_QUEUE,
   WAREHOUSE_RESTOCKS_QUEUE,
+  WAREHOUSE_RETURNS_QUEUE,
   WAREHOUSE_SHIPMENTS_QUEUE,
   declareTopology,
 } from '../messaging/topology.js';
@@ -15,6 +16,7 @@ import {
   CommandConsumer,
   OrderConsumer,
   RestockConsumer,
+  ReturnConsumer,
   ShipmentConsumer,
 } from '../consumers/index.js';
 
@@ -26,6 +28,7 @@ const orderConsumer = new OrderConsumer(prisma);
 const commandConsumer = new CommandConsumer(prisma);
 const restockConsumer = new RestockConsumer(prisma);
 const shipmentConsumer = new ShipmentConsumer(prisma);
+const returnConsumer = new ReturnConsumer(prisma);
 
 async function setupMessaging(connection: ChannelModel): Promise<void> {
   await declareTopology(connection);
@@ -39,8 +42,12 @@ async function setupMessaging(connection: ChannelModel): Promise<void> {
   await consumeQueue(connection, WAREHOUSE_RESTOCKS_QUEUE, async (message) => {
     await restockConsumer.handle(message);
   });
+  await consumeQueue(connection, WAREHOUSE_RETURNS_QUEUE, async (message) => {
+    await returnConsumer.handle(message);
+  });
   await consumeQueue(connection, WAREHOUSE_SHIPMENTS_QUEUE, async (message) => {
     await shipmentConsumer.handle(message);
+    await returnConsumer.handleShipmentDelivered(message);
   });
 }
 

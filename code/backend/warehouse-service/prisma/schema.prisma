@@ -155,3 +155,17 @@ model WarehouseOrder {
 
   @@map("warehouse_order")
 }
+
+model PendingReturn {
+  returnId    String    @id @map("return_id")
+  orderId     String    @map("order_id")
+  orderItemId String    @map("order_item_id")
+  sku         String
+  quantity    Int
+  reason      String
+  resolution  String
+  receivedAt  DateTime? @map("received_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@map("pending_return")
+}
