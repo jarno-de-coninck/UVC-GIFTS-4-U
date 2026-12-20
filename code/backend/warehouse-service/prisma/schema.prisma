@@ -99,9 +99,24 @@ model RestockOrder {
   createdAt            DateTime       @default(now()) @map("created_at")
   receivedAt           DateTime?      @map("received_at")
 
-  inventoryItem InventoryItem @relation(fields: [sku], references: [sku])
+  inventoryItem InventoryItem     @relation(fields: [sku], references: [sku])
+  dispatches    RestockDispatch[]
 
   @@map("restock_order")
+}
+
+model RestockDispatch {
+  eventId            String    @id @map("event_id")
+  restockOrderId     String    @map("restock_order_id")
+  quantityDispatched Int       @map("quantity_dispatched")
+  dispatchedAt       DateTime  @map("dispatched_at")
+  deliveredAt        DateTime? @map("delivered_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  restockOrder RestockOrder @relation(fields: [restockOrderId], references: [restockOrderId], onDelete: Cascade)
+
+  @@index([restockOrderId, deliveredAt, dispatchedAt])
+  @@map("restock_dispatch")
 }
 
 model StockMovement {
