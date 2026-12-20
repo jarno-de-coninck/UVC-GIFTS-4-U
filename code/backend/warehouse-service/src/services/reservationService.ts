@@ -103,6 +103,25 @@ export function reserveOrder(
         return { status: 'DUPLICATE' };
       }
 
+      await tx.warehouseOrder.upsert({
+        where: { orderId },
+        create: {
+          orderId,
+          orderNumber: event.data.order_number,
+          isPriority,
+          shipToJson: JSON.stringify(event.data.delivery_address),
+          itemsJson: JSON.stringify(items),
+          promisedDeliveryDate: new Date(event.data.promised_delivery_date),
+        },
+        update: {
+          orderNumber: event.data.order_number,
+          isPriority,
+          shipToJson: JSON.stringify(event.data.delivery_address),
+          itemsJson: JSON.stringify(items),
+          promisedDeliveryDate: new Date(event.data.promised_delivery_date),
+        },
+      });
+
       const requestedBySku = new Map<string, number>();
       for (const item of items) {
         requestedBySku.set(item.sku, (requestedBySku.get(item.sku) ?? 0) + item.quantity);
