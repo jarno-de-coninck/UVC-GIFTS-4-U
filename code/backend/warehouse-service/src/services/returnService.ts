@@ -12,7 +12,7 @@ import type {
 } from '../messaging/returnSchemas.js';
 import type { WarehouseEvent } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
-import { reserveWaitingOrders } from './priorityReservationService.js';
+import { allocateWaitingStock } from './physicalStoreService.js';
 
 export type ReturnReceivedEventPayload = Extract<
   WarehouseEvent,
@@ -201,7 +201,7 @@ export async function processReturnDelivery(
   });
 
   if (result.status === 'PROCESSED' && result.restocked) {
-    await reserveWaitingOrders(db);
+    await allocateWaitingStock(db);
   }
 
   return result;

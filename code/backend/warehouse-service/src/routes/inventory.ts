@@ -1,8 +1,16 @@
 import { Router } from 'express';
+import { z } from 'zod';
+import { ValidationError } from '../lib/errors.js';
 import { parsePagination } from '../lib/pagination.js';
 import { getInventoryBySku, listInventory } from '../services/inventoryService.js';
 import { runPhysicalStoreTick } from '../services/physicalStoreService.js';
 import { listStockMovements } from '../services/stockMovementService.js';
+
+const SimulatePhysicalStoreBody = z
+  .object({
+    sales: z.record(z.string().min(1), z.int().min(0)).optional(),
+  })
+  .optional();
 
 export const inventoryRouter = Router();
 
@@ -18,8 +26,13 @@ inventoryRouter.get('/', async (req, res, next) => {
 
 inventoryRouter.post('/physical-store/simulate', async (req, res, next) => {
   try {
-    const body = req.body as { sales?: Record<string, number> } | undefined;
-    const result = await runPhysicalStoreTick(undefined, body?.sales);
+    const parsed = SimulatePhysicalStoreBody.safeParse(req.body);
+    if (!parsed.success) {
+      throw new ValidationError(
+        parsed.error.issues[0]?.message ?? 'sales must map SKUs to non-negative integers.',
+      );
+    }
+    const result = await runPhysicalStoreTick(undefined, parsed.data?.sales);
     res.json(result);
   } catch (err) {
     next(err);

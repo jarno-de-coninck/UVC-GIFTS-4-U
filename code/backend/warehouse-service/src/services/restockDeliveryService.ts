@@ -16,7 +16,7 @@ import type {
 } from '../messaging/incomingSchemas.js';
 import type { WarehouseEvent } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
-import { reserveWaitingOrders } from './priorityReservationService.js';
+import { allocateWaitingStock } from './physicalStoreService.js';
 
 export type RestockReceivedEventPayload = Extract<
   WarehouseEvent,
@@ -255,7 +255,7 @@ export async function handleRestockShipmentDelivered(
   });
 
   if (result.status === 'BOOKED') {
-    await reserveWaitingOrders(db);
+    await allocateWaitingStock(db);
   }
 
   return result;

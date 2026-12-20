@@ -63,6 +63,9 @@ describe('physicalStoreService (US-WH-15 & US-WH-16)', () => {
   beforeEach(async () => {
     await prisma.outboxEvent.deleteMany();
     await prisma.waitingOrder.deleteMany();
+    await prisma.warehouseOrder.deleteMany();
+    await prisma.pendingReturn.deleteMany();
+    await prisma.restockDispatch.deleteMany();
     await prisma.stockMovement.deleteMany();
     await prisma.restockOrder.deleteMany();
     await prisma.stockReservation.deleteMany();
@@ -196,5 +199,87 @@ describe('physicalStoreService (US-WH-15 & US-WH-16)', () => {
     const direct = await allocateWithStorePriority([], prisma);
     expect(direct.storeTransfers).toHaveLength(0);
     expect(direct.orderResults).toHaveLength(0);
+  });
+
+  it('POST /inventory/physical-store/simulate returns 400 on non-integer sales quantities and 200 on valid input', async () => {
+    const request = (await import('supertest')).default;
+    const { app } = await import('../../src/app.js');
+
+    const badRes = await request(app)
+      .post('/inventory/physical-store/simulate')
+      .send({ sales: { 'MUG-WHT-330ML-001': 'abc' } });
+    expect(badRes.status).toBe(400);
+
+    const okRes = await request(app)
+      .post('/inventory/physical-store/simulate')
+      .send({ sales: { 'MUG-WHT-330ML-001': 10 } });
+    expect(okRes.status).toBe(200);
+    expect(okRes.body.sales['MUG-WHT-330ML-001']).toBe(5);
+    expect(okRes.body.transfers).toHaveLength(1);
+    expect(okRes.body.transfers[0]).toMatchObject({
+      sku: 'MUG-WHT-330ML-001',
+      moved: 3,
+      physicalStoreStock: 8,
+    });
+  });
+
+  it('allocates physical store first, then B2B, then B2C when handleRestockShipmentDelivered books a DHL delivery', async () => {
+    const { handleRestockShipmentDelivered } = await import(
+      '../../src/services/restockDeliveryService.js'
+    );
+    const { RestockStatus, RestockTrigger } = await import('../../src/generated/prisma/client.js');
+
+    await prisma.inventoryItem.update({
+      where: { sku: 'MUG-WHT-330ML-001' },
+      data: { quantityOnHand: 0, physicalStoreStock: 3, physicalStoreMinStock: 8 },
+    });
+
+    const b2cOrder = makeOrder('MUG-WHT-330ML-001', 5, false, '2026-12-15T09:00:00Z');
+    const b2bOrder = makeOrder('MUG-WHT-330ML-001', 5, true, '2026-12-15T09:05:00Z');
+    await reserveOrder(b2cOrder, prisma);
+    await reserveOrder(b2bOrder, prisma);
+
+    const restockOrderId = randomUUID();
+    await prisma.restockOrder.create({
+      data: {
+        restockOrderId,
+        sku: 'MUG-WHT-330ML-001',
+        quantityOrdered: 10,
+        triggerType: RestockTrigger.AUTOMATIC,
+        status: RestockStatus.CONFIRMED,
+      },
+    });
+
+    const booked = await handleRestockShipmentDelivered(
+      {
+        event_id: randomUUID(),
+        event_type: RoutingKey.SHIPMENT_DELIVERED,
+        event_version: 1,
+        occurred_at: '2026-12-16T09:00:00Z',
+        producer: 'DHL',
+        correlation_id: restockOrderId,
+        data: {
+          shipment_id: randomUUID(),
+          tracking_number: 'DHL-STORE-PRIO-1',
+          leg: 'SUPPLIER_TO_WAREHOUSE',
+          reference_type: 'RESTOCK_ORDER',
+          reference_id: restockOrderId,
+          delivered_at: '2026-12-16T09:00:00Z',
+        },
+      },
+      prisma,
+    );
+
+    expect(booked.status).toBe('BOOKED');
+    const item = await prisma.inventoryItem.findUniqueOrThrow({
+      where: { sku: 'MUG-WHT-330ML-001' },
+    });
+    expect(item.physicalStoreStock).toBe(8);
+    expect(
+      await prisma.stockReservation.count({ where: { orderId: b2bOrder.data.order_id } }),
+    ).toBe(1);
+    expect(
+      await prisma.stockReservation.count({ where: { orderId: b2cOrder.data.order_id } }),
+    ).toBe(0);
   });
 });
