@@ -4,6 +4,7 @@ import type { Partner } from './partners';
 import type { ActionRequest, OrderEvent, Page, RestockOverview, StockItem, StockTrend, TrackedOrder } from './types';
 // Its own line, so it doesn't touch the import above that other branches also change
 import type { Kpi } from './types';
+import type { Notification } from './types';
 import type { Period } from './types';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
@@ -55,14 +56,34 @@ export async function fetchOrderEvents(orderId: string): Promise<OrderEvent[]> {
 /** How long to wait before opening a new stream after the browser gave up, as long as its own retry. */
 const RETRY_MS = 3000;
 
+/** Everything that listens for changed orders: the menu on every page, and the page itself. */
+const listeners = new Set<() => void>();
+/** Closes the stream the listeners share. */
+let closeStream = () => {};
+
 /**
- * Calls `onChange` every time an order changed, through the Server-Sent Events of `GET /orders/stream`.
+ * Calls `onChange` every time an order changed, and once after the connection was down.
+ * All listeners share one stream, because a browser opens at most 6 connections to the same server, over all its tabs.
+ *
+ * @returns A function that stops listening; the last listener also closes the stream.
+ */
+export function subscribeToOrders(onChange: () => void): () => void {
+  listeners.add(onChange);
+  if (listeners.size === 1) closeStream = openStream(() => listeners.forEach((listener) => listener()));
+  return () => {
+    listeners.delete(onChange);
+    if (listeners.size === 0) closeStream();
+  };
+}
+
+/**
+ * Calls `onChange` for every Server-Sent Event of `GET /orders/stream`.
  * EventSource reconnects by itself when the connection drops, but gives up on an HTTP error; then a new stream is opened.
  * Once the stream is back after an error, `onChange` is called once too, for the changes in between.
  *
  * @returns A function that closes the stream.
  */
-export function subscribeToOrders(onChange: () => void): () => void {
+function openStream(onChange: () => void): () => void {
   let stream: EventSource;
   let retry: ReturnType<typeof setTimeout> | undefined;
   // After an error, changes during the gap were never sent: load once more when the stream is back
@@ -187,6 +208,39 @@ export async function fetchKpis(period: Period): Promise<Kpi[]> {
   const res = await fetch(`${API_URL}/kpis?${new URLSearchParams(period)}`);
   if (!res.ok) throw new Error(`Could not load the KPIs (${res.status})`);
   return (await res.json()).data;
+}
+
+/**
+ * One page of the notifications, newest first, for the Notifications page (US-CT-27).
+ *
+ * @param page - The page number, counted from 1.
+ * @param pageSize - How many notifications one page has.
+ */
+export async function fetchNotifications(page = 1, pageSize = 25): Promise<Page<Notification>> {
+  const res = await fetch(`${API_URL}/notifications?page=${page}&page_size=${pageSize}`);
+  if (!res.ok) throw new Error(`Could not load the notifications (${res.status})`);
+  return res.json();
+}
+
+/** How many notifications are unread, for the menu (US-CT-27 AC5). The total counts all of them, so one per page is enough. */
+export async function fetchUnreadCount(): Promise<number> {
+  const res = await fetch(`${API_URL}/notifications?is_read=false&page_size=1`);
+  if (!res.ok) throw new Error(`Could not load the number of unread notifications (${res.status})`);
+  return (await res.json()).total;
+}
+
+/**
+ * Marks a notification as read (US-CT-27 AC6). The API tells every open page about it.
+ *
+ * @throws When the API refuses the change, e.g. the notification is not known.
+ */
+export async function markNotificationRead(notificationId: string): Promise<void> {
+  const res = await fetch(`${API_URL}/notifications/${notificationId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ is_read: true })
+  });
+  if (!res.ok) throw new Error(`Could not mark the notification as read (${res.status})`);
 }
 
 /** The page size of {@link fetchStock}: more than the 24 SKUs there are, so every SKU is in one page. */

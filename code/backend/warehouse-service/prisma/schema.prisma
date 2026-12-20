@@ -99,9 +99,24 @@ model RestockOrder {
   createdAt            DateTime       @default(now()) @map("created_at")
   receivedAt           DateTime?      @map("received_at")
 
-  inventoryItem InventoryItem @relation(fields: [sku], references: [sku])
+  inventoryItem InventoryItem     @relation(fields: [sku], references: [sku])
+  dispatches    RestockDispatch[]
 
   @@map("restock_order")
+}
+
+model RestockDispatch {
+  eventId            String    @id @map("event_id")
+  restockOrderId     String    @map("restock_order_id")
+  quantityDispatched Int       @map("quantity_dispatched")
+  dispatchedAt       DateTime  @map("dispatched_at")
+  deliveredAt        DateTime? @map("delivered_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  restockOrder RestockOrder @relation(fields: [restockOrderId], references: [restockOrderId], onDelete: Cascade)
+
+  @@index([restockOrderId, deliveredAt, dispatchedAt])
+  @@map("restock_dispatch")
 }
 
 model StockMovement {
@@ -127,6 +142,32 @@ model OutboxEvent {
   createdAt     DateTime  @default(now()) @map("created_at")
 
   @@map("outbox_event")
+}
+
+model WarehouseOrder {
+  orderId              String   @id @map("order_id")
+  orderNumber          String   @map("order_number")
+  isPriority           Boolean  @map("is_priority")
+  shipToJson           String   @map("ship_to_json")
+  itemsJson            String   @map("items_json")
+  promisedDeliveryDate DateTime @map("promised_delivery_date")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  @@map("warehouse_order")
+}
+
+model PendingReturn {
+  returnId    String    @id @map("return_id")
+  orderId     String    @map("order_id")
+  orderItemId String    @map("order_item_id")
+  sku         String
+  quantity    Int
+  reason      String
+  resolution  String
+  receivedAt  DateTime? @map("received_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@map("pending_return")
 }
 
 model WaitingOrder {

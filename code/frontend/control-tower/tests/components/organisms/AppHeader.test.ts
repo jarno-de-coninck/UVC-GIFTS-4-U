@@ -16,10 +16,30 @@ describe('AppHeader', () => {
     expect(screen.getByRole('link', { name: 'Insights' })).toHaveAttribute('href', '/insights');
   });
 
+  it('US-CT-27: links to the Notifications page', () => {
+    render(AppHeader, { props: { path: '/' } });
+
+    expect(screen.getByRole('link', { name: 'Notifications' })).toHaveAttribute('href', '/notifications');
+  });
+
+  it('US-CT-27 AC5: shows the number of unread notifications next to Notifications only', () => {
+    render(AppHeader, { props: { path: '/', unread: 3 } });
+
+    expect(screen.getByRole('link', { name: 'Notifications 3 unread' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Orders' })).toBeInTheDocument();
+  });
+
+  it('US-CT-27 AC5: shows no number when every notification is read', () => {
+    render(AppHeader, { props: { path: '/', unread: 0 } });
+
+    expect(screen.getByRole('link', { name: 'Notifications' })).toBeInTheDocument();
+  });
+
   it.each([
     ['/', 'Orders'],
     ['/orders/abc', 'Orders'],
-    ['/insights', 'Insights']
+    ['/insights', 'Insights'],
+    ['/notifications', 'Notifications']
   ])('marks the link of the current page %s as %s', (path, current) => {
     render(AppHeader, { props: { path } });
 

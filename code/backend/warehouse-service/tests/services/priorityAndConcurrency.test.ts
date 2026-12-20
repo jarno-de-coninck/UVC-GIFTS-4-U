@@ -57,6 +57,9 @@ describe('priority reservations and concurrency (US-WH-09 & US-WH-10)', () => {
   beforeEach(async () => {
     await prisma.outboxEvent.deleteMany();
     await prisma.waitingOrder.deleteMany();
+    await prisma.warehouseOrder.deleteMany();
+    await prisma.pendingReturn.deleteMany();
+    await prisma.restockDispatch.deleteMany();
     await prisma.stockMovement.deleteMany();
     await prisma.restockOrder.deleteMany();
     await prisma.stockReservation.deleteMany();
@@ -193,5 +196,61 @@ describe('priority reservations and concurrency (US-WH-09 & US-WH-10)', () => {
     expect(activeReservations).toHaveLength(10);
     expect(totalReserved).toBe(10);
     expect(totalReserved).toBeLessThanOrEqual(item.quantityOnHand);
+  });
+
+  it('retries waiting orders in B2B-first order when handleRestockShipmentDelivered books a DHL delivery', async () => {
+    const { handleRestockShipmentDelivered } = await import(
+      '../../src/services/restockDeliveryService.js'
+    );
+    const { RestockStatus, RestockTrigger } = await import('../../src/generated/prisma/client.js');
+
+    await prisma.inventoryItem.update({
+      where: { sku: 'MUG-WHT-330ML-001' },
+      data: { quantityOnHand: 0 },
+    });
+
+    const b2cOrder = makeOrder('MUG-WHT-330ML-001', 5, false, '2026-12-15T10:00:00Z');
+    const b2bOrder = makeOrder('MUG-WHT-330ML-001', 5, true, '2026-12-15T10:05:00Z');
+    await reserveOrder(b2cOrder, prisma);
+    await reserveOrder(b2bOrder, prisma);
+
+    const restockOrderId = randomUUID();
+    await prisma.restockOrder.create({
+      data: {
+        restockOrderId,
+        sku: 'MUG-WHT-330ML-001',
+        quantityOrdered: 5,
+        triggerType: RestockTrigger.AUTOMATIC,
+        status: RestockStatus.CONFIRMED,
+      },
+    });
+
+    const booked = await handleRestockShipmentDelivered(
+      {
+        event_id: randomUUID(),
+        event_type: RoutingKey.SHIPMENT_DELIVERED,
+        event_version: 1,
+        occurred_at: '2026-12-16T09:00:00Z',
+        producer: 'DHL',
+        correlation_id: restockOrderId,
+        data: {
+          shipment_id: randomUUID(),
+          tracking_number: 'DHL-RESTOCK-1',
+          leg: 'SUPPLIER_TO_WAREHOUSE',
+          reference_type: 'RESTOCK_ORDER',
+          reference_id: restockOrderId,
+          delivered_at: '2026-12-16T09:00:00Z',
+        },
+      },
+      prisma,
+    );
+
+    expect(booked.status).toBe('BOOKED');
+    expect(
+      await prisma.stockReservation.count({ where: { orderId: b2bOrder.data.order_id } }),
+    ).toBe(1);
+    expect(
+      await prisma.stockReservation.count({ where: { orderId: b2cOrder.data.order_id } }),
+    ).toBe(0);
   });
 });

@@ -14,14 +14,18 @@ import type { OrderReceived } from './events.js';
  * @param occurredAt - When the order was received: the first "last update" of the order.
  */
 export async function handleOrderReceived(order: OrderReceived, occurredAt: Date): Promise<void> {
-  await prisma.trackedOrder.create({
-    data: {
+  await prisma.trackedOrder.upsert({
+    where: { orderId: order.order_id },
+    // Already saved by an earlier try that failed before the event log: the retry leaves it as it is
+    update: {},
+    create: {
       orderId: order.order_id,
       orderNumber: order.order_number,
       customerType: order.customer_type,
       isPriority: order.is_priority,
       currentStatus: 'ORDER_RECEIVED',
       promisedDeliveryDate: new Date(order.promised_delivery_date),
+      placedAt: new Date(order.placed_at),
       // The event time, not now(): logEvent only moves the last update forward from here
       lastUpdatedAt: occurredAt,
       // A new order waits for the warehouse to reserve its stock. connect finds the partner by name, so no id in the code

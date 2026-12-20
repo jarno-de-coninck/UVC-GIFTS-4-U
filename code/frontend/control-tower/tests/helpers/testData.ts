@@ -4,6 +4,8 @@
  * @module tests/helpers/testData
  */
 import type { OrderEvent, OrderException, OrderReturn, Page, RestockOverview, StockItem, TrackedOrder } from '../../src/lib/types.js';
+// Its own line, so it doesn't touch the import above that other branches also change
+import type { Notification } from '../../src/lib/types.js';
 
 /** An open OrderException as the API returns it, for component tests: a lost package from DHL, so without a revised date. */
 export const orderException = (overrides: Partial<OrderException> = {}): OrderException => ({
@@ -74,6 +76,19 @@ export const orderEvent = (overrides: Partial<OrderEvent> = {}): OrderEvent => (
   occurred_at: '2026-11-26T14:03:00.000Z',
   producer: 'WEBSHOP',
   payload: {},
+  ...overrides
+});
+
+/** An unread Notification as the API returns it, for component tests: a parcel that DHL lost. */
+export const notification = (overrides: Partial<Notification> = {}): Notification => ({
+  notification_id: '0c9d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f',
+  order_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
+  order_number: 'G4U-2026-000123',
+  exception_type: 'LOST_PACKAGE',
+  message: 'Not scanned for three days',
+  responsible_partner: 'DHL',
+  is_read: false,
+  sent_at: '2026-11-29T09:00:00.000Z',
   ...overrides
 });
 
