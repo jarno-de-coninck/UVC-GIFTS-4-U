@@ -35,6 +35,7 @@ export async function clearOrders(prisma: PrismaClient): Promise<void> {
   await prisma.outboxEvent.deleteMany();
   await prisma.partnerAction.deleteMany();
   await prisma.orderReturn.deleteMany();
+  await prisma.notification.deleteMany();
   await prisma.orderException.deleteMany();
   await prisma.orderEvent.deleteMany();
   await prisma.trackedOrderItem.deleteMany();

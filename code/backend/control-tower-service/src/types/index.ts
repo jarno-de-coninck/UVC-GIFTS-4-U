@@ -84,6 +84,32 @@ export interface OrderFilters {
   sku?: string;
 }
 
+/** The Notification resource: tells the employee about an issue on an order (US-CT-27), or that it takes too long (US-CT-29). */
+export interface Notification {
+  notification_id: string;
+  /** The order it is about */
+  order_id: string;
+  order_number: string;
+  /** ExceptionType of the issue, for example `CUSTOMS_DELAY`; null for a lead time alert, which is not about an issue */
+  exception_type: ExceptionType | null;
+  /** The reason text from the partner, or the current and the promised lead time */
+  message: string;
+  /**
+   * The partner that has to solve it, for example `DHL`; null when the sender is not a supply chain partner.
+   * For a lead time alert the partner that has to act next on the order
+   */
+  responsible_partner: string | null;
+  is_read: boolean;
+  /** ISO 8601 timestamp of when the Control Tower made the notification */
+  sent_at: string;
+}
+
+/** The filters of `GET /notifications`; a filter that is left out filters nothing. */
+export interface NotificationFilters {
+  /** Only the read (true) or the unread (false) notifications */
+  isRead?: boolean;
+}
+
 /** The StockItem resource: the last known stock of one SKU. More fields are added per acceptance criterion. */
 export interface StockItem {
   sku: string;

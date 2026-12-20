@@ -119,11 +119,12 @@ services:
     volumes:
       - control-tower-data:/data
     depends_on:
+      # Started, not healthy: the Control Tower also starts without RabbitMQ and keeps trying to connect (US-CT-40 AC5)
       rabbitmq:
-        condition: service_healthy
+        condition: service_started
       mailpit:
         condition: service_started
-    # The service does not reconnect to RabbitMQ by itself, so Docker restarts it when the connection drops
+    # When the connection drops, the service stops and Docker starts it again; it then waits for RabbitMQ itself
     restart: unless-stopped
     ports:
       - "4007:4007"

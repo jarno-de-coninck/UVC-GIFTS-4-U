@@ -80,6 +80,23 @@ export type OrderEvent = {
   payload: Record<string, unknown>;
 };
 
+/** The Notification resource of the Control Tower API: tells the employee about an issue on an order (US-CT-27), or that it takes too long (US-CT-29). */
+export type Notification = {
+  notification_id: string;
+  /** The order it is about */
+  order_id: string;
+  order_number: string;
+  /** Null for a lead time alert, which is not about an issue */
+  exception_type: ExceptionType | null;
+  /** The reason in the words of the partner, or the current and the promised lead time */
+  message: string;
+  /** The partner that has to solve it, or has to act next on a late order; null when the sender is not a supply chain partner */
+  responsible_partner: Partner | null;
+  is_read: boolean;
+  /** ISO 8601 timestamp of when the Control Tower made the notification */
+  sent_at: string;
+};
+
 /** One page of a list endpoint of the Control Tower API, in the list format of the API spec. */
 export type Page<T> = {
   data: T[];

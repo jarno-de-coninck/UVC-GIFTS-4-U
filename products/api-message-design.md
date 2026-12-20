@@ -695,4 +695,5 @@ The current starter code uses a `fanout` exchange called `orders`. This has to b
 - **Outbox:** a service saves the message in its `OUTBOX_EVENT` table in the same transaction as its own data. A background job sends it to RabbitMQ. If RabbitMQ is down, the message is sent later.
 - **Duplicates:** a message can arrive twice. Every consumer saves the `event_id`s it has processed and skips duplicates.
 - **Order:** messages can arrive in a different order. A status never goes back, for example a late `print.started` does not undo "Ready to ship".
+- **Failing messages:** when the Control Tower can't process a message, it tries 3 more times, 1 second apart. If it still fails, the message moves to the queue `control-tower.dead-letter`, with the reason in the header `reason`, and the next messages continue. Nothing reads that queue automatically: someone looks at the message and sends it again.
 - **Versions:** new optional fields can be added without a new version. Consumers ignore fields they don't know. When a field is removed or renamed, `event_version` goes up.
