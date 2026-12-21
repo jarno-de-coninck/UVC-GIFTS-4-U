@@ -33,6 +33,20 @@ describe('product page', () => {
     });
   });
 
+  it('shows the stock of the chosen colour, not of the previous one', async () => {
+    mockApi(() => {
+      const inStock = page.params.sku === mug.sku;
+      return jsonResponse({ ...mug, sku: page.params.sku, in_stock: inStock, expected_delivery_days: inStock ? 6 : 14 });
+    });
+    render(Page);
+    expect(await screen.findByText('In stock')).toBeInTheDocument();
+    expect(screen.getByText('Delivered in 6 days')).toBeInTheDocument();
+
+    page.params.sku = 'MUG-BLK-330ML-001';
+
+    await vi.waitFor(() => expect(screen.queryByText('In stock')).not.toBeInTheDocument());
+  });
+
   it('links back to all gifts', async () => {
     mockApi(() => jsonResponse(mug));
 
