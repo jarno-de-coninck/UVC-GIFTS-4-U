@@ -17,7 +17,7 @@ The service behind the GIFTS-4-U webshop. It serves the catalogue of the six pro
 cp .env.example .env
 
 npm install            # also generates the Prisma client
-npm run prisma:migrate # creates data/database.sqlite with the table and the six products
+npm run prisma:migrate # creates data/database.sqlite with the tables and the products
 npm run dev
 ```
 
@@ -79,7 +79,7 @@ src/
 └── types/index.ts          # Shared types
 prisma/
 ├── schema.prisma           # Database model, see "Database" below
-└── migrations/             # SQL migrations, applied with prisma migrate. One of them inserts the six products
+└── migrations/             # SQL migrations, applied with prisma migrate. They also insert the 24 SKUs of the catalogue
 tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── helpers/testDatabase.ts # Creates a fresh, migrated SQLite file per test file
@@ -107,12 +107,12 @@ The webshop has its own SQLite database that only this service connects to (WS-T
 
 | Column | Meaning |
 | --- | --- |
-| `sku` | Primary key, the same SKUs as the warehouse inventory (`TSH-001`, `MUG-001`, `PHC-001`, `CSH-001`, `DUV-001`, `STF-001`) |
+| `sku` | Primary key, the same SKUs as the warehouse inventory, for example `MUG-WHT-330ML-001` |
 | `name`, `description`, `unit_price` | The catalogue data the webshop owns |
 | `cached_stock_level` | The available stock (on hand minus reserved) as the warehouse last reported it |
 | `stock_updated_at` | The `occurred_at` of the event the stock comes from. `NULL` until the warehouse has reported the stock of this product |
 
-The catalogue is fixed at six products (WS-FR001), so the products are inserted by a migration, like the partners of the Control Tower. Every database has them from the start, in tests too, and no restart or later migration touches the stock.
+The catalogue is fixed at six products (WS-FR001). Every colour and size is its own SKU with its own stock, so the table has the 24 SKUs of the [fixed list](../../../products/api-message-design.md#skus); the name, description and price are the same for every SKU of a product. The SKUs are inserted by the migrations, like the partners of the Control Tower. Every database has them from the start, in tests too, and a restart does not touch the stock.
 
 ---
 
@@ -153,7 +153,7 @@ The webshop consumes `stock.level_changed` from its queue `webshop.stock-levels`
 - **Invalid messages are not saved.** The webshop logs the `event_id`, the `sku` and every field that is wrong, and acks the message. A message that can't be handled (not JSON, or saving fails) is logged and dropped instead of requeued, because both would fail again on every retry. The next stock change of that SKU corrects the stock.
 
 ```text
-Rejected stock level (event_id 5f0c3a52-..., sku MUG-001): it does not match the event contract
+Rejected stock level (event_id 5f0c3a52-..., sku MUG-WHT-330ML-001): it does not match the event contract
 ✖ Too small: expected number to be >=0
   → at data.quantity_available
 ```
@@ -168,13 +168,13 @@ Through the gateway, with the prefix `/api/webshop`. Lists have `page` (default 
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/products` | The catalogue of the six products |
+| GET | `/products` | The catalogue: the 24 SKUs of the six products |
 | GET | `/products/{sku}` | One product |
 | POST | `/orders` | Proof of concept: publishes the order to RabbitMQ (`202`) |
 
 ```json
 {
-  "sku": "MUG-001",
+  "sku": "MUG-WHT-330ML-001",
   "name": "Photo mug",
   "description": "A ceramic mug with your own photo or text, dishwasher safe.",
   "unit_price": 14.95,
@@ -187,12 +187,12 @@ Through the gateway, with the prefix `/api/webshop`. Lists have `page` (default 
 **Try it yourself.** The warehouse does not publish `stock.level_changed` on `gifts4u.events` yet (its stock changes follow in the Warehouse epic), so publish one by hand. Start the webshop and RabbitMQ (`docker compose up --build webshop-service api-gateway-service` in `code/backend`), then:
 
 ```bash
-curl http://localhost:3000/api/webshop/products   # the six products
+curl http://localhost:3000/api/webshop/products   # the 24 SKUs
 docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routing_key=stock.level_changed \
-  payload='{"event_id":"5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11","event_type":"stock.level_changed","event_version":1,"occurred_at":"2026-12-07T14:00:00Z","producer":"WAREHOUSE","correlation_id":"a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21","data":{"sku":"MUG-001","product_name":"Mug","quantity_on_hand":200,"quantity_reserved":20,"quantity_available":180,"reorder_point":100,"physical_store_stock":30,"quantity_delta":-5}}'
+  payload='{"event_id":"5f0c3a52-8a1e-4c7e-9a0e-2b1d7c9e4f11","event_type":"stock.level_changed","event_version":1,"occurred_at":"2026-12-07T14:00:00Z","producer":"WAREHOUSE","correlation_id":"a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21","data":{"sku":"MUG-WHT-330ML-001","product_name":"Mug","quantity_on_hand":200,"quantity_reserved":20,"quantity_available":180,"reorder_point":100,"physical_store_stock":30,"quantity_delta":-5}}'
 docker compose logs webshop-service
 ```
 
-The log shows `Stock of MUG-001 saved: 180 available`. Publish a message for a SKU that is not in the catalogue to see it ignored. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `stock.level_changed`.
+The log shows `Stock of MUG-WHT-330ML-001 saved: 180 available`. Publish a message for a SKU that is not in the catalogue to see it ignored. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `stock.level_changed`.
 
 ---

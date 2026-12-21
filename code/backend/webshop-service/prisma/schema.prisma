@@ -9,7 +9,7 @@ datasource db {
   provider = "sqlite"
 }
 
-// The fixed catalogue of six SKUs (WS-FR001), see PRODUCT in the webshop ERD (products/erd.md).
+// The fixed catalogue (WS-FR001): six products, where every colour and size is its own SKU. See PRODUCT in the webshop ERD (products/erd.md).
 // The webshop does not manage stock: cached_stock_level is a copy of the warehouse's available stock,
 // kept up to date by the stock.level_changed events (WS-FR009, WS-NFR001).
 model Product {
