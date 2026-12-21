@@ -448,8 +448,8 @@ Calculated from `ORDER_EVENT` and `ORDER_EXCEPTION` when requested. "Delivered" 
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `recipient` | Partner | yes | Sends `partner.message.sent` |
-| `body` | string | yes | |
+| `recipient` | Partner | yes | `WAREHOUSE`, `PRINTZ`, `DHL` or `HK_EXPORT`. Gets the message by email; also sends `partner.message.sent` |
+| `body` | string | yes | 1 to 2000 characters |
 
 **PATCH /exceptions/{exception_id}**
 
@@ -504,6 +504,8 @@ A field that is left out stays the same.
 | `PUT /orders/{order_id}/notes` | 400 | `notes` is missing, not a string, or longer than 2000 characters |
 | `POST /orders/{order_id}/flag` | 400 | `issue` is empty or longer than 2000 characters, or `responsible_partner` is not a Partner |
 | `POST /orders/{order_id}/flag` | 409 | The order is already flagged |
+| `POST /orders/{order_id}/messages` | 400 | `body` is empty or longer than 2000 characters, or `recipient` is not one of the four partners |
+| `POST /orders/{order_id}/messages` | 500 | The email can't be sent. Nothing is saved, so the message can be sent again |
 | `GET /trends` | 400 | `from` or `to` is not a date as `YYYY-MM-DD`, or `from` is after `to` (today when not given) |
 | `GET /trends` | 400 | The period is longer than 104 weeks |
 | `GET /kpis` | 400 | The same as `GET /trends` |

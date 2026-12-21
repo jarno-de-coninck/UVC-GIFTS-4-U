@@ -10,8 +10,10 @@ import { categoryOf } from '../handleEvent.js';
 import { notifyOrdersChanged } from '../lib/live.js';
 import { openOrders } from '../lib/orders.js';
 import { sendFlagEmail } from '../lib/flagEmail.js';
+import { sendPartnerEmail } from '../lib/partnerEmail.js';
 import { findRestockDates, toOrderException, type RestockDates } from './ExceptionService.js';
 import type { FlagRequest } from '../lib/flagRequest.js';
+import type { MessageRequest } from '../lib/messageRequest.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { OrderFilters, OrderReturn, Page, Pagination, TrackedOrder } from '../types/index.js';
 
@@ -171,6 +173,33 @@ export class OrderService {
     // Every open page hears that something changed, so another browser shows the new priority without a reload (US-CT-16 AC5)
     notifyOrdersChanged();
     return toTrackedOrder(order, await findRestockDates());
+  }
+
+  /**
+   * Emails a message about an order to a partner (US-CT-32 AC1), see {@link sendPartnerEmail}, and sends it as `partner.message.sent`.
+   * Also for a delivered order: a question about a complaint comes after the delivery.
+   * The message also goes in the event history of the order, with its time and the partner (US-CT-32 AC3).
+   *
+   * @param orderId - The id of the order.
+   * @param message - The partner that gets the message, and its text.
+   * @throws {NotFoundError} When the Control Tower doesn't know the order.
+   * @throws When the email can't be sent. Nothing is saved then, so the employee can try again.
+   */
+  async sendMessage(orderId: string, message: MessageRequest): Promise<void> {
+    const order = await prisma.trackedOrder.findUnique({ where: { orderId } });
+    if (!order) throw new NotFoundError(`Order ${orderId} not found.`);
+    // Before saving, so the event history never shows a message the partner didn't get
+    await sendPartnerEmail(order.orderNumber, message);
+    // One id and one time for the message and its event in the history, as for a priority change
+    const eventId = randomUUID();
+    const sentAt = new Date();
+    const eventType = 'partner.message.sent';
+    const payload = { message_id: randomUUID(), order_id: orderId, ...message };
+    await prisma.$transaction([
+      prisma.outboxEvent.create({ data: { eventId, eventType, correlationId: orderId, payload, createdAt: sentAt } }),
+      prisma.orderEvent.create({ data: ownEvent(orderId, eventType, payload, eventId, sentAt) }),
+    ]);
+    notifyOrdersChanged();
   }
 
   /**

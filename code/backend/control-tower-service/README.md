@@ -70,4 +70,6 @@ When an issue hits B2B orders, the Control Tower waits 30 seconds and then sends
 
 When the employee flags an order, the Control Tower sends an email to `FLAG_EMAIL_TO` right away, with the order number, the issue and the responsible partner. When the email can't be sent, the order stays flagged and the log shows why.
 
+When the employee sends a message to a partner about an order, the Control Tower emails it to the contact address of that partner: `PARTNER_EMAIL_WAREHOUSE`, `PARTNER_EMAIL_PRINTZ`, `PARTNER_EMAIL_DHL` or `PARTNER_EMAIL_HK_EXPORT`. When the email can't be sent, nothing is saved and the employee can try again.
+
 In development Mailpit catches these emails (`docker compose up -d mailpit` in `code/backend`); read them on http://localhost:8025.

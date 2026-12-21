@@ -193,6 +193,20 @@ export async function unflagOrder(orderId: string): Promise<TrackedOrder> {
 }
 
 /**
+ * Emails a message about an order to a partner (US-CT-32).
+ *
+ * @throws When the message is not sent, e.g. because the mail server is down.
+ */
+export async function sendMessage(orderId: string, recipient: Partner, message: string): Promise<void> {
+  const res = await fetch(`${API_URL}/orders/${orderId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recipient, body: message })
+  });
+  if (!res.ok) throw new Error(`Could not send the message (${res.status})`);
+}
+
+/**
  * The numbers per week of a period, oldest first, for the Insights page.
  *
  * @param period - The weeks to show (US-CT-34 AC3).

@@ -12,6 +12,7 @@ import { parseOrderFilters } from '../lib/orderFilters.js';
 import { parsePriorityRequest } from '../lib/priorityRequest.js';
 import { parseNotesRequest } from '../lib/notesRequest.js';
 import { parseFlagRequest } from '../lib/flagRequest.js';
+import { parseMessageRequest } from '../lib/messageRequest.js';
 import { subscribe } from '../lib/live.js';
 
 /** Router mounted at `/orders`. */
@@ -127,6 +128,26 @@ ordersRouter.post('/:orderId/flag', async (req, res) => {
  */
 ordersRouter.delete('/:orderId/flag', async (req, res) => {
   res.json(await orderService.unflagOrder(req.params.orderId));
+});
+
+/**
+ * `POST /orders/:orderId/messages` - emails a message about an order to a partner, also about a delivered order (US-CT-32).
+ *
+ * @example
+ * // Request
+ * POST /orders/a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21/messages
+ * { "recipient": "DHL", "body": "Can you deliver before Friday?" }
+ * // Response 202, without a body
+ * // Response 400
+ * { "error": { "code": "VALIDATION_FAILED", "message": "body: Too small: expected string to have >=1 characters" } }
+ * // Response 404
+ * { "error": { "code": "NOT_FOUND", "message": "Order … not found." } }
+ * // Response 500, when the email can't be sent
+ * { "error": { "code": "INTERNAL_ERROR", "message": "Something went wrong." } }
+ */
+ordersRouter.post('/:orderId/messages', async (req, res) => {
+  await orderService.sendMessage(req.params.orderId, parseMessageRequest(req.body));
+  res.status(202).end();
 });
 
 /**

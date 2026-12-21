@@ -41,6 +41,8 @@ enum EventCategory {
   RESTOCK
   /// reprint.*: the reprint command the Control Tower sends to the Warehouse (US-CT-30 AC4)
   REPRINT
+  /// partner.*: a message the employee sends to a partner (US-CT-32 AC3)
+  PARTNER
   /// print.*
   PRINT
   /// transport.*
