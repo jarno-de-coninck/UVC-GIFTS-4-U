@@ -84,7 +84,7 @@ tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── helpers/testDatabase.ts # Creates a fresh, migrated SQLite file per test file
 ├── consumers/              # Stock saved, unknown SKUs and invalid messages
-├── lib/                    # Retry and reconnect with a fake broker, the migrations and the six products
+├── lib/                    # Retry and reconnect with a fake broker, the migrations, the six products and the order tables
 ├── messaging/              # Topology, consume and schema tests, and a valid example event in fixtures.ts
 ├── routes/                 # HTTP layer of /products and /orders with a fake service
 └── services/               # The catalogue from a test database
@@ -103,7 +103,21 @@ This service uses native ESM, so relative imports end in `.js` (TypeScript resol
 
 ## Database
 
-The webshop has its own SQLite database that only this service connects to (WS-TR002). For this epic it has one table, `product`, the `PRODUCT` entity of the webshop ERD in [products/erd.md](../../../products/erd.md):
+The webshop has its own SQLite database that only this service connects to (WS-TR002). Its tables are the entities of the webshop ERD in [products/erd.md](../../../products/erd.md), plus the outbox:
+
+| Table | Contents |
+| --- | --- |
+| `product` | The catalogue with the cached stock, see below |
+| `customer` | Accounts and guests. `password_hash` is `NULL` for a guest |
+| `order` | Orders with their payment and delivery address. The total and the priority follow from the items and the customer, so they are not stored |
+| `order_item` | One product of an order, with the price at that moment and the personalisation |
+| `return_request` | Returns of an order item. `resolution` is `NULL` until the return is assessed |
+| `customer_notification` | Messages to the customer about an order. `sent_at` is `NULL` until the message is sent |
+| `outbox_event` | Messages for RabbitMQ, saved together with their data. `published_at` is `NULL` until the message is sent |
+
+Only `product` is used so far. The other tables are filled by the stories for checkout, returns and notifications. The allowed values of the enum columns are in [prisma/schema.prisma](prisma/schema.prisma); SQLite stores them as text and Prisma checks them.
+
+The columns of `product`:
 
 | Column | Meaning |
 | --- | --- |
