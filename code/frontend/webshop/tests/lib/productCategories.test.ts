@@ -16,8 +16,8 @@ describe('productCategories', () => {
   });
 
   it('keeps only the products of the chosen category', () => {
-    expect(filterByCategory(catalogue, 'drinkware').map((p) => p.sku)).toEqual(['MUG-001']);
-    expect(filterByCategory(catalogue, 'home').map((p) => p.sku)).toEqual(['CSH-001', 'DUV-001', 'STF-001']);
+    expect(filterByCategory(catalogue, 'drinkware').map((p) => p.sku)).toEqual(['MUG-WHT-330ML-001']);
+    expect(filterByCategory(catalogue, 'home').map((p) => p.sku)).toEqual(['CSH-WHT-40X40-001', 'DUV-WHT-140X200-001', 'STF-BRN-S-001']);
   });
 
   it('keeps all products for all', () => {

@@ -24,11 +24,11 @@ describe('ProductGrid', () => {
   it('links each card to the page of its product', () => {
     render(ProductGrid, { products: catalogue });
 
-    const mugCard = screen.getAllByRole('article').find((card) => card.dataset.sku === 'MUG-001')!;
+    const mugCard = screen.getAllByRole('article').find((card) => card.dataset.sku === 'MUG-WHT-330ML-001')!;
 
     expect(within(mugCard).getByRole('link', { name: 'View Photo mug' })).toHaveAttribute(
       'href',
-      '/products/MUG-001'
+      '/products/MUG-WHT-330ML-001'
     );
   });
 });

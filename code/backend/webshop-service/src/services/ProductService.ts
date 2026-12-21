@@ -33,7 +33,7 @@ function toProduct(row: ProductRow): Product {
 }
 
 /**
- * Reads the catalogue of the six products from the webshop's own database (WS-TR002).
+ * Reads the catalogue, one product per SKU, from the webshop's own database (WS-TR002).
  * The database is injected so tests can use their own test database.
  */
 export class ProductService {
@@ -57,7 +57,7 @@ export class ProductService {
   /**
    * One product.
    *
-   * @param sku - The SKU of the product, for example `MUG-001`.
+   * @param sku - The SKU of the product, for example `MUG-WHT-330ML-001`.
    * @throws {NotFoundError} When the catalogue has no product with this SKU.
    */
   async getProduct(sku: string): Promise<Product> {

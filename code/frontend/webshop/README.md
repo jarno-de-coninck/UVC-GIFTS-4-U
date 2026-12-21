@@ -32,8 +32,8 @@ cp .env.example .env
 
 | Route | What |
 | --- | --- |
-| `/` | All gifts: a card per product with its image, name and price, and a category filter (US-WS-01) |
-| `/products/[sku]` | One gift with its description |
+| `/` | All gifts: a card per product with its image, name and price, and a category filter (US-WS-01). The API has a row per SKU; a product with several colours and sizes gets one card |
+| `/products/[sku]` | One gift with its description and the choice of colour and size. Each choice is its own SKU, so it links to the page of that SKU |
 
 ## Structure (Atomic Design)
 
@@ -48,11 +48,13 @@ src/
 │   │   ├── molecules/CategoryFilter.svelte   # The buttons to filter the products by category
 │   │   ├── molecules/PageHeader.svelte       # Page title with an optional subtitle
 │   │   ├── molecules/ProductCard.svelte      # One product in the overview
+│   │   ├── molecules/VariantPicker.svelte    # The colours and sizes of one product
 │   │   ├── organisms/AppHeader.svelte        # GIFTS 4 U logo and the navigation
 │   │   ├── organisms/ProductGrid.svelte      # The cards of all products
 │   │   └── organisms/ProductDetail.svelte    # The page content of one product
-│   ├── productCategories.ts # The category of each SKU and the filter on it (US-WS-01 AC2)
-│   ├── productVisuals.ts   # The icon and colour tile of each SKU, until there are product photos
+│   ├── productCategories.ts # The category of each product and the filter on it (US-WS-01 AC2)
+│   ├── productVisuals.ts   # The icon and colour tile of each product, until there are product photos
+│   ├── sku.ts              # Reads the product, colour and size from a SKU, and groups SKUs per product
 │   ├── types/product.ts    # The Product type of the API and the formatting of the price
 │   └── index.ts            # Exports of src/lib, imported as #lib
 └── routes/

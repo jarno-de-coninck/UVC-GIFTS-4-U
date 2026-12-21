@@ -62,9 +62,9 @@ describe('consume', () => {
 
     await consume(connection, 'webshop.stock-levels', handler);
 
-    const msg = await deliver(JSON.stringify({ sku: 'MUG-001' }));
+    const msg = await deliver(JSON.stringify({ sku: 'MUG-WHT-330ML-001' }));
 
-    expect(handler).toHaveBeenCalledWith({ sku: 'MUG-001' });
+    expect(handler).toHaveBeenCalledWith({ sku: 'MUG-WHT-330ML-001' });
     expect(channel.ack).toHaveBeenCalledWith(msg);
     expect(channel.nack).not.toHaveBeenCalled();
   });
@@ -88,11 +88,11 @@ describe('consume', () => {
 
     await consume(connection, 'webshop.stock-levels', handler, 0);
 
-    const firstMessage = await deliver(JSON.stringify({ sku: 'MUG-001' }));
+    const firstMessage = await deliver(JSON.stringify({ sku: 'MUG-WHT-330ML-001' }));
 
     expect(channel.nack).toHaveBeenCalledWith(firstMessage, false, true);
 
-    const secondMessage = await deliver(JSON.stringify({ sku: 'MUG-001' }), true);
+    const secondMessage = await deliver(JSON.stringify({ sku: 'MUG-WHT-330ML-001' }), true);
 
     expect(channel.nack).toHaveBeenCalledWith(secondMessage, false, false);
     expect(channel.nack).toHaveBeenCalledTimes(2);
@@ -108,11 +108,11 @@ describe('consume', () => {
 
     await consume(connection, 'webshop.stock-levels', handler, 0);
 
-    const firstMessage = await deliver(JSON.stringify({ sku: 'MUG-001' }));
+    const firstMessage = await deliver(JSON.stringify({ sku: 'MUG-WHT-330ML-001' }));
 
     expect(channel.nack).toHaveBeenCalledWith(firstMessage, false, true);
 
-    const secondMessage = await deliver(JSON.stringify({ sku: 'MUG-001' }), true);
+    const secondMessage = await deliver(JSON.stringify({ sku: 'MUG-WHT-330ML-001' }), true);
 
     expect(channel.ack).toHaveBeenCalledWith(secondMessage);
     expect(handler).toHaveBeenCalledTimes(2);
@@ -127,7 +127,7 @@ describe('consume', () => {
 
     await consume(connection, 'webshop.stock-levels', handler);
 
-    const delivery = deliver(JSON.stringify({ sku: 'MUG-001' }));
+    const delivery = deliver(JSON.stringify({ sku: 'MUG-WHT-330ML-001' }));
 
     await jest.advanceTimersByTimeAsync(1999);
     expect(channel.nack).not.toHaveBeenCalled();

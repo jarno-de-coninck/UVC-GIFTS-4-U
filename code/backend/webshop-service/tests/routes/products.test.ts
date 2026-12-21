@@ -14,7 +14,7 @@ import type { Product, ProductList } from '../../src/types/index.js';
 
 /** The product the fake service returns. */
 const mug: Product = {
-  sku: 'MUG-001',
+  sku: 'MUG-WHT-330ML-001',
   name: 'Photo mug',
   description: 'A ceramic mug.',
   unit_price: 14.95,
@@ -90,17 +90,17 @@ describe('GET /products/:sku', () => {
   it('returns the product of the service', async () => {
     productService.getProduct.mockResolvedValue(mug);
 
-    const res = await request(app).get('/products/MUG-001');
+    const res = await request(app).get('/products/MUG-WHT-330ML-001');
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual(mug);
-    expect(productService.getProduct).toHaveBeenCalledWith('MUG-001');
+    expect(productService.getProduct).toHaveBeenCalledWith('MUG-WHT-330ML-001');
   });
 
   it('returns the stock fields of the product', async () => {
     productService.getProduct.mockResolvedValue({ ...mug, stock_level: 0, in_stock: false, expected_delivery_days: 14 });
 
-    const res = await request(app).get('/products/MUG-001');
+    const res = await request(app).get('/products/MUG-WHT-330ML-001');
 
     expect(res.body).toMatchObject({ stock_level: 0, in_stock: false, expected_delivery_days: 14 });
   });
