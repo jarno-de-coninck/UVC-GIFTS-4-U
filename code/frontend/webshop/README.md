@@ -1,6 +1,6 @@
 # webshop
 
-The webshop frontend for GIFTS-4-U, where customers browse the six products. It is a SvelteKit (Svelte 5, TypeScript) single-page app that follows the prototype style, styled with Tailwind CSS v4 like the other frontends. It only talks to `webshop-service` through the API gateway (`/api/webshop`); the gateway route is added with US-WS-04, until then set `VITE_WEBSHOP_API_URL=http://localhost:4002` to reach the service directly.
+The webshop frontend for GIFTS-4-U, where customers browse the six products. It is a SvelteKit (Svelte 5, TypeScript) single-page app that follows the prototype style, styled with Tailwind CSS v4 like the other frontends. It only talks to `webshop-service` through the API gateway (`/api/webshop`).
 
 For now it has the product overview and a page per product, with a category filter. Stock and delivery times follow with US-WS-02. The cart, checkout and personalisation follow in other epics. The image of a product is a Material icon on a coloured tile until there are product photos.
 

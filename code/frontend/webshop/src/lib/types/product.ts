@@ -6,6 +6,11 @@ export interface Product {
   name: string;
   description: string;
   unit_price: number;
+  /** Units available to order, from the last `stock.level_changed` the webshop received. */
+  stock_level: number;
+  in_stock: boolean;
+  /** 6 days when in stock, 14 when it has to be restocked first. */
+  expected_delivery_days: number;
 }
 
 const euro = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'EUR' });

@@ -5,7 +5,10 @@ export const mug: Product = {
   sku: 'MUG-001',
   name: 'Photo mug',
   description: 'A ceramic mug with your own photo or text.',
-  unit_price: 14.95
+  unit_price: 14.95,
+  stock_level: 180,
+  in_stock: true,
+  expected_delivery_days: 6
 };
 
 /** The six products of the catalogue. */
