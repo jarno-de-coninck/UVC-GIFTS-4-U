@@ -58,6 +58,12 @@ const logOnly: Handler = async (event) => {
 };
 
 /**
+ * Handler for an event of the contract that the Control Tower only saves in the event log, without a warning.
+ * Unlike {@link logOnly} it looks up no order, because these events can also be about a restock order.
+ */
+const saveOnly: Handler = async () => {};
+
+/**
  * Picks the handler for the DHL leg of a shipment event (Strategy per leg): the leg to the customer changes
  * the customer order, the leg from Hong Kong to the Warehouse changes the restock order (US-CT-24).
  * A leg without a handler uses `fallback`, or is only saved in the event log (e.g. Warehouse → PRINTZ, returns).
@@ -101,4 +107,9 @@ export const handlers: Record<string, Handler> = {
   'restock.ordered': handleRestockOrdered,
   'restock.confirmed': handleRestockConfirmed,
   'restock.delayed': handleRestockDelayed,
+  // Known events that change nothing in the Control Tower; without a line here they would log a warning (US-CT-42 AC2)
+  'restock.dispatched': saveOnly,
+  'restock.received': saveOnly,
+  'transport.requested': saveOnly,
+  'shipment.registered': saveOnly,
 };

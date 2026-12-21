@@ -12,7 +12,7 @@ import { EventCategory } from './generated/prisma/enums.js';
 /**
  * Checks the envelope, runs the handler for the event's type, saves the event in the event log
  * and tells every open overview that orders changed.
- * Event types without a handler are only logged.
+ * An event type without a handler is still saved, with a warning in the log (US-CT-42 AC2).
  * Messages the Control Tower sent itself, such as the command of a partner action, are skipped,
  * and so is a message whose event_id is already in the event log (US-CT-41 AC3), logged as info (US-CT-39 AC5).
  *
@@ -30,7 +30,9 @@ export async function handleEvent(message: unknown): Promise<void> {
     console.info(`Skipped duplicate event ${event.event_id} (${event.event_type}): already handled`);
     return;
   }
-  await handlers[event.event_type]?.(event);
+  const handler = handlers[event.event_type];
+  if (handler) await handler(event);
+  else console.warn(`No handler for event type ${event.event_type}: saved in the event log only`);
   // After the handler, so order.received is linked to the order it just created
   await logEvent(event);
   notifyOrdersChanged();
@@ -63,15 +65,13 @@ async function logEvent(event: EventEnvelope): Promise<void> {
 }
 
 /**
- * The category of an event type is its prefix, e.g. `print.started` → `PRINT`.
+ * The category of an event type is its prefix, e.g. `print.started` → `PRINT`,
+ * or `OTHER` when the prefix is not an {@link EventCategory}, so a new kind of event is saved too (US-CT-42 AC2).
  * Also used for the commands the Control Tower sends itself, which go in the event log of their order (US-CT-30 AC4).
- *
- * @throws {Error} When the prefix is not an {@link EventCategory}, so the message is rejected instead of logged wrongly.
  */
 export function categoryOf(eventType: string): EventCategory {
   const prefix = eventType.split('.')[0].toUpperCase();
-  if (!isEventCategory(prefix)) throw new Error(`Unknown event category for event type "${eventType}"`);
-  return prefix;
+  return isEventCategory(prefix) ? prefix : 'OTHER';
 }
 
 /** Type guard: true when the value is one of the {@link EventCategory} values. */
