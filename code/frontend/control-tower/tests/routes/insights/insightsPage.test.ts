@@ -1,7 +1,7 @@
 /**
  * Component test for the Insights page.
  *
- * `fetchTrends`, `fetchStock`, `fetchKpis` and `subscribeToOrders` are mocked, so the test doesn't need the API gateway.
+ * The calls to the API are mocked, so the test doesn't need the API gateway.
  *
  * @module tests/routes/insights/insightsPage
  */
@@ -9,7 +9,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi, onTestFinished } from 'vitest';
 import { tick } from 'svelte';
 import Page from '../../../src/routes/insights/+page.svelte';
-import { fetchKpis, fetchStock, fetchTrends } from '../../../src/lib/api.js';
+import { fetchKpis, fetchPartnerPerformance, fetchPartnerProblems, fetchStock, fetchTrends } from '../../../src/lib/api.js';
 import { defaultPeriod, toDayMonthYear } from '../../../src/lib/period.js';
 
 /** The live stream of the mocked API: the test sends an update or checks that the page closed it. */
@@ -19,6 +19,8 @@ vi.mock('../../../src/lib/api.js', () => ({
   fetchTrends: vi.fn().mockResolvedValue([]),
   fetchStock: vi.fn().mockResolvedValue([]),
   fetchKpis: vi.fn().mockResolvedValue([]),
+  fetchPartnerPerformance: vi.fn().mockResolvedValue([]),
+  fetchPartnerProblems: vi.fn().mockResolvedValue([]),
   subscribeToOrders: vi.fn((onChange: () => void) => {
     live.sendUpdate = onChange;
     return live.close;
@@ -81,6 +83,52 @@ describe('insights page', () => {
 
     expect(await screen.findByText('95%')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'On-time delivery' })).toHaveTextContent('On target');
+  });
+
+  it('US-CT-36 AC2, AC3: shows the delays and errors per company it loaded from the API, and updates them live', async () => {
+    vi.mocked(fetchPartnerPerformance)
+      .mockResolvedValueOnce([{ partner: 'DHL', delays: 4, errors: 7 }])
+      .mockResolvedValueOnce([{ partner: 'DHL', delays: 5, errors: 7 }]);
+    render(Page);
+    expect(await screen.findByRole('row', { name: 'DHL 4 7' })).toBeInTheDocument();
+
+    // DHL reports a delay
+    live.sendUpdate();
+
+    expect(await screen.findByRole('row', { name: 'DHL 5 7' })).toBeInTheDocument();
+  });
+
+  it('keeps the delays and errors it showed when a reload fails', async () => {
+    vi.mocked(fetchPartnerPerformance)
+      .mockResolvedValueOnce([{ partner: 'DHL', delays: 4, errors: 7 }])
+      .mockRejectedValueOnce(new Error('Could not load the delays and errors per company (500)'));
+    render(Page);
+    await screen.findByRole('row', { name: 'DHL 4 7' });
+
+    live.sendUpdate();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(screen.getByRole('row', { name: 'DHL 4 7' })).toBeInTheDocument();
+  });
+
+  it('US-CT-36 AC1: loads the delays and errors of the period the employee chooses', async () => {
+    render(Page);
+    expect(fetchPartnerPerformance).toHaveBeenLastCalledWith(defaultPeriod());
+
+    await chooseFrom('02-11-2026');
+
+    expect(fetchPartnerPerformance).toHaveBeenLastCalledWith({ from: '2026-11-02', to: defaultPeriod().to });
+  });
+
+  it('US-CT-36 AC4: opens the list of a company for the period of the numbers, also while the chosen period is wrong', async () => {
+    vi.mocked(fetchPartnerPerformance).mockResolvedValueOnce([{ partner: 'DHL', delays: 4, errors: 7 }]);
+    render(Page);
+    const dhl = await screen.findByRole('button', { name: 'DHL' });
+    await chooseFrom('01-01-2099');
+
+    await fireEvent.click(dhl);
+
+    expect(fetchPartnerProblems).toHaveBeenLastCalledWith('DHL', defaultPeriod());
   });
 
   it('US-CT-35 AC1: says which period the KPIs are about', () => {

@@ -21,8 +21,8 @@ export const transitDaysSchema = z
 const DHL_TRANSIT_DAYS = transitDaysSchema.parse(process.env.DHL_TRANSIT_DAYS);
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
-/** The partners that can be responsible for a problem in the supply chain (US-CT-10). */
-const RESPONSIBLE_PARTNERS: readonly EventEnvelope['producer'][] = ['WAREHOUSE', 'PRINTZ', 'DHL', 'HK_EXPORT'];
+/** The partners that can be responsible for a problem in the supply chain (US-CT-10), in the order the Insights page shows them (US-CT-36). */
+export const RESPONSIBLE_PARTNERS: readonly EventEnvelope['producer'][] = ['WAREHOUSE', 'PRINTZ', 'DHL', 'HK_EXPORT'];
 
 /**
  * The new expected delivery date to the customer of a delay, or null when the event doesn't give one.
