@@ -3,7 +3,7 @@
  *
  * @module types
  */
-import type { ActionStatus, ActionType, ExceptionType, OrderStatus, RestockStatus, ReturnReason, ReturnResolution, ReturnStep } from '../generated/prisma/enums.js';
+import type { ActionStatus, ActionType, ExceptionType, FollowUpStatus, OrderStatus, RestockStatus, ReturnReason, ReturnResolution, ReturnStep } from '../generated/prisma/enums.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 /** The OrderException resource: a problem a partner reported on an order. More fields are added per acceptance criterion. */
@@ -24,6 +24,27 @@ export interface OrderException {
   created_at: string;
   /** The partner that reported it and has to solve it, for example `DHL` (US-CT-10); null when the sender is not a supply chain partner */
   responsible_partner: string | null;
+}
+
+/** An OrderException in `GET /exceptions`: with its order and how far its follow-up is (US-CT-31). */
+export interface ListedException extends OrderException {
+  /** The order it is about */
+  order_id: string;
+  order_number: string;
+  /** The reason text from the partner */
+  reason: string;
+  /** OPEN for a new issue (US-CT-31 AC2) */
+  follow_up_status: FollowUpStatus;
+  /** Who solves it: a person or a partner, as the employee typed it (US-CT-31 AC1); null when nobody is assigned */
+  assigned_to: string | null;
+}
+
+/** The filters of `GET /exceptions`; a filter that is left out filters nothing. */
+export interface ExceptionFilters {
+  /** Only the issues with one of these follow-up statuses */
+  followUpStatuses?: FollowUpStatus[];
+  /** True: only the issues of the open orders of the overview, so not those of a delivered order that needs nothing anymore */
+  openOrdersOnly?: boolean;
 }
 
 /** One item of a TrackedOrder, from TRACKED_ORDER_ITEM. */

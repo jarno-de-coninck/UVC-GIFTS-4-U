@@ -158,6 +158,8 @@ model OrderException {
   exceptionType        ExceptionType  @map("exception_type")
   /// A new exception is open (products/activity-diagrams/notify-exception.md)
   followUpStatus       FollowUpStatus @default(OPEN) @map("follow_up_status")
+  /// Who solves it: a person or a partner, typed by the employee (US-CT-31 AC1). Text, because there are no user accounts
+  assignedTo           String?        @map("assigned_to")
   /// The reason text from the partner
   reason               String
   /// For a delay: the new expected delivery date
