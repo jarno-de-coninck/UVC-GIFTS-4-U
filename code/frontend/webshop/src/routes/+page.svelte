@@ -5,6 +5,7 @@
   import ProductGrid from '#lib/components/organisms/ProductGrid.svelte';
   import { fetchProducts } from '#lib/api/webshopApi.js';
   import { filterByCategory, type Category } from '#lib/productCategories.js';
+  import { onePerProduct } from '#lib/sku.js';
   import type { Product } from '#lib/types/product.js';
 
   let products = $state<Product[]>([]);
@@ -12,7 +13,7 @@
   let error = $state<string | null>(null);
   let category = $state<Category | 'all'>('all');
 
-  const visible = $derived(filterByCategory(products, category));
+  const visible = $derived(filterByCategory(onePerProduct(products), category));
 
   async function loadProducts() {
     try {

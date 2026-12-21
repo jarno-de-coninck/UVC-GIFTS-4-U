@@ -17,9 +17,11 @@ import { setPriority } from '../../src/lib/api.js';
 import { fetchKpis, fetchPartnerPerformance, fetchPartnerProblems } from '../../src/lib/api.js';
 import { partnerProblem } from '../helpers/testData.js';
 import { fetchStock } from '../../src/lib/api.js';
-import { flagOrder, saveNotes, unflagOrder } from '../../src/lib/api.js';
+import { flagOrder, saveNotes, sendMessage, unflagOrder } from '../../src/lib/api.js';
 import { fetchNotifications, fetchUnreadCount, markNotificationRead } from '../../src/lib/api.js';
 import { notification } from '../helpers/testData.js';
+import { fetchExceptions, updateException } from '../../src/lib/api.js';
+import { listedException } from '../helpers/testData.js';
 
 /** A successful response of a list endpoint, in the list format of the API spec. */
 const page = (data: unknown[], total: number) => new Response(JSON.stringify({ data, page: 1, page_size: 25, total }));
@@ -497,6 +499,62 @@ describe('markNotificationRead', () => {
   });
 });
 
+/** Tests for loading the issues of all orders (US-CT-31). */
+describe('fetchExceptions', () => {
+  it('AC5: asks for the page with the follow-up status and returns it with the total', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([listedException()], 60));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await fetchExceptions('OPEN', 2, 50)).toMatchObject({ data: [listedException()], total: 60 });
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/exceptions\?page=2&page_size=50&follow_up_status=OPEN&open_orders=true$/));
+  });
+
+  it('AC5: asks for the resolved issues of every order, also the delivered ones', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchExceptions('RESOLVED');
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/exceptions\?page=1&page_size=25&follow_up_status=RESOLVED$/));
+  });
+
+  it('AC5: asks for every issue that is not resolved without a follow-up status', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(page([], 0));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchExceptions();
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/exceptions\?page=1&page_size=25&follow_up_status=OPEN%2CIN_PROGRESS&open_orders=true$/));
+  });
+
+  it('throws when the API answers with an error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(fetchExceptions()).rejects.toThrow('Could not load the issues (500)');
+  });
+});
+
+/** Tests for assigning an issue and changing its follow-up status (US-CT-31). */
+describe('updateException', () => {
+  it('AC1, AC3: sends only what changed for that issue', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(listedException())));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await updateException('issue-1', { assigned_to: 'Fiona' });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/exceptions\/issue-1$/),
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ assigned_to: 'Fiona' }) })
+    );
+  });
+
+  it('throws when the API refuses the change', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+
+    await expect(updateException('issue-1', { follow_up_status: 'RESOLVED' })).rejects.toThrow('Could not change the issue (404)');
+  });
+});
+
 /** Tests for flagging an order and removing the flag (US-CT-25). */
 describe('flagOrder and unflagOrder', () => {
   it('AC1: posts the issue and the responsible partner, and returns the flagged order', async () => {
@@ -532,6 +590,28 @@ describe('flagOrder and unflagOrder', () => {
 
     await expect(flagOrder('order-1', 'Wrong logo', 'PRINTZ')).rejects.toThrow('Could not flag the order (404)');
     await expect(unflagOrder('order-1')).rejects.toThrow('Could not remove the flag (404)');
+  });
+});
+
+/** Tests for sending a message about an order to a partner (US-CT-32). */
+describe('sendMessage', () => {
+  it('US-CT-32 AC1: posts the partner and the message', async () => {
+    // 202 without a body, as the API answers
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await sendMessage('order-1', 'DHL', 'Can you deliver before Friday?');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/orders\/order-1\/messages$/),
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ recipient: 'DHL', body: 'Can you deliver before Friday?' }) })
+    );
+  });
+
+  it('throws when the message is not sent', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
+
+    await expect(sendMessage('order-1', 'DHL', 'Hello')).rejects.toThrow('Could not send the message (500)');
   });
 });
 

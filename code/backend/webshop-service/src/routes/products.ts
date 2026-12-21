@@ -13,13 +13,13 @@ import { parsePagination } from '../lib/pagination.js';
 export const productsRouter = Router();
 
 /**
- * `GET /products` - the catalogue of the six products.
+ * `GET /products` - the catalogue: every SKU of the six products.
  *
  * @example
  * // Request
  * GET /products?page=1&page_size=25
  * // Response 200
- * { "data": [{ "sku": "MUG-001", "name": "Photo mug", "description": "…", "unit_price": 14.95 }],
+ * { "data": [{ "sku": "MUG-WHT-330ML-001", "name": "Photo mug", "description": "…", "unit_price": 14.95 }],
  *   "page": 1, "page_size": 25, "total": 6 }
  */
 productsRouter.get('/', async (req, res, next) => {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import Badge from '../atoms/Badge.svelte';
   import Icon from '../atoms/Icon.svelte';
-  import { eventKind, eventLabel, flaggedIssue } from '#lib/events.js';
+  import { eventKind, eventLabel, typedText } from '#lib/events.js';
   import { formatDateTime } from '#lib/format.js';
   import { PARTNER_NAMES } from '#lib/partners.js';
   import type { OrderEvent } from '#lib/types.js';
@@ -13,7 +13,7 @@
   let { event, first = false }: { event: OrderEvent; first?: boolean } = $props();
 
   const kind = $derived(eventKind(event.event_type));
-  const issue = $derived(flaggedIssue(event));
+  const text = $derived(typedText(event));
 </script>
 
 <!-- The line down to the next event: a blue line from under the circle, none after the last event.
@@ -35,7 +35,7 @@
   <div class="min-w-0">
     <div>{eventLabel(event)}</div>
     <!-- What the employee typed: keeps their line breaks, and a long word wraps inside the card -->
-    {#if issue}<p class="font-semibold wrap-anywhere whitespace-pre-line">{issue}</p>{/if}
+    {#if text}<p class="font-semibold wrap-anywhere whitespace-pre-line">{text}</p>{/if}
     <time class="block text-sm opacity-70" datetime={event.occurred_at}>{formatDateTime(event.occurred_at)}</time>
     <div class="text-sm opacity-70">{PARTNER_NAMES[event.producer]}</div>
   </div>

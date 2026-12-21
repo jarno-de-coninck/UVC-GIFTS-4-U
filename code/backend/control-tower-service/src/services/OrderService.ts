@@ -8,8 +8,12 @@ import { prisma } from '../lib/prisma.js';
 import { ConflictError, NotFoundError } from '../lib/errors.js';
 import { categoryOf } from '../handleEvent.js';
 import { notifyOrdersChanged } from '../lib/live.js';
+import { openOrders } from '../lib/orders.js';
 import { sendFlagEmail } from '../lib/flagEmail.js';
+import { sendPartnerEmail } from '../lib/partnerEmail.js';
+import { findRestockDates, toOrderException, type RestockDates } from './ExceptionService.js';
 import type { FlagRequest } from '../lib/flagRequest.js';
+import type { MessageRequest } from '../lib/messageRequest.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { OrderFilters, OrderReturn, Page, Pagination, TrackedOrder } from '../types/index.js';
 
@@ -41,20 +45,6 @@ const toOrderReturn = (orderReturn: TrackedOrderRow['returns'][number] | undefin
     ? { return_id: orderReturn.returnId, step: orderReturn.step, reason: orderReturn.reason, outcome: orderReturn.outcome }
     : null;
 
-/** The expected delivery date per SKU of the open restock orders (US-CT-19 AC3). Only the earliest per SKU. */
-type RestockDates = Map<string, Date>;
-
-/** Loads the {@link RestockDates}: the restock orders that are not delivered yet and have an expected date. */
-async function findRestockDates(): Promise<RestockDates> {
-  const restocks = await prisma.restockOrder.findMany({
-    where: { status: { not: 'DELIVERED' }, expectedDeliveryDate: { not: null } },
-    // Latest first: a Map keeps the last value per key, so the earliest date wins
-    orderBy: { expectedDeliveryDate: 'desc' },
-    select: { sku: true, expectedDeliveryDate: true },
-  });
-  return new Map(restocks.flatMap(({ sku, expectedDeliveryDate }) => (expectedDeliveryDate ? [[sku, expectedDeliveryDate]] : [])));
-}
-
 /** Maps a database row to the TrackedOrder resource of the API spec, in snake_case. */
 const toTrackedOrder = (order: TrackedOrderRow, restockDates: RestockDates): TrackedOrder => ({
   order_id: order.orderId,
@@ -67,20 +57,7 @@ const toTrackedOrder = (order: TrackedOrderRow, restockDates: RestockDates): Tra
   promised_delivery_date: order.promisedDeliveryDate.toISOString(),
   last_updated_at: order.lastUpdatedAt.toISOString(),
   responsible_partner: order.responsiblePartner?.name ?? null,
-  open_exceptions: order.exceptions.map((exception) => ({
-    exception_id: exception.exceptionId,
-    exception_type: exception.exceptionType,
-    revised_delivery_date: exception.revisedDeliveryDate?.toISOString() ?? null,
-    sku: exception.sku,
-    // Only an out-of-stock issue has a SKU, so only a shortage waits for a restock. And only while the order waits
-    // for stock: once it is reserved the restock no longer matters, even while the issue is still open, as in the overview
-    expected_restock_date:
-      order.currentStatus === 'ORDER_RECEIVED' && exception.sku
-        ? (restockDates.get(exception.sku)?.toISOString() ?? null)
-        : null,
-    created_at: exception.createdAt.toISOString(),
-    responsible_partner: exception.responsiblePartner?.name ?? null,
-  })),
+  open_exceptions: order.exceptions.map((exception) => toOrderException(exception, order.currentStatus, restockDates)),
   latest_return: toOrderReturn(order.returns[0]),
   notes: order.notes,
   is_flagged: order.isFlagged,
@@ -97,14 +74,6 @@ const ownEvent = (orderId: string, eventType: string, payload: Prisma.InputJsonO
     partner: { connect: { name: 'CONTROL_TOWER' } },
     order: { connect: { orderId } },
   }) satisfies Prisma.OrderEventCreateInput;
-
-/**
- * The overview only lists open orders: an order is open until it is delivered, and again while
- * a return of it has no agreed outcome yet (US-CT-11 AC8) or while it is flagged (US-CT-25 AC1).
- */
-export const openOrders = {
-  OR: [{ currentStatus: { not: 'DELIVERED' } }, { returns: { some: { outcome: null } } }, { isFlagged: true }],
-} satisfies Prisma.TrackedOrderWhereInput;
 
 /**
  * The order of the overview: priority orders on top (US-CT-14 AC2, US-CT-16 AC2), the earliest promised
@@ -204,6 +173,33 @@ export class OrderService {
     // Every open page hears that something changed, so another browser shows the new priority without a reload (US-CT-16 AC5)
     notifyOrdersChanged();
     return toTrackedOrder(order, await findRestockDates());
+  }
+
+  /**
+   * Emails a message about an order to a partner (US-CT-32 AC1), see {@link sendPartnerEmail}, and sends it as `partner.message.sent`.
+   * Also for a delivered order: a question about a complaint comes after the delivery.
+   * The message also goes in the event history of the order, with its time and the partner (US-CT-32 AC3).
+   *
+   * @param orderId - The id of the order.
+   * @param message - The partner that gets the message, and its text.
+   * @throws {NotFoundError} When the Control Tower doesn't know the order.
+   * @throws When the email can't be sent. Nothing is saved then, so the employee can try again.
+   */
+  async sendMessage(orderId: string, message: MessageRequest): Promise<void> {
+    const order = await prisma.trackedOrder.findUnique({ where: { orderId } });
+    if (!order) throw new NotFoundError(`Order ${orderId} not found.`);
+    // Before saving, so the event history never shows a message the partner didn't get
+    await sendPartnerEmail(order.orderNumber, message);
+    // One id and one time for the message and its event in the history, as for a priority change
+    const eventId = randomUUID();
+    const sentAt = new Date();
+    const eventType = 'partner.message.sent';
+    const payload = { message_id: randomUUID(), order_id: orderId, ...message };
+    await prisma.$transaction([
+      prisma.outboxEvent.create({ data: { eventId, eventType, correlationId: orderId, payload, createdAt: sentAt } }),
+      prisma.orderEvent.create({ data: ownEvent(orderId, eventType, payload, eventId, sentAt) }),
+    ]);
+    notifyOrdersChanged();
   }
 
   /**

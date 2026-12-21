@@ -6,7 +6,7 @@
 import { prisma } from '../lib/prisma.js';
 import { DAY_IN_MS, localDay } from '../lib/period.js';
 import { shipmentSchema } from '../events.js';
-import { openOrders } from './OrderService.js';
+import { openOrders } from '../lib/orders.js';
 import type { Kpi, KpiStatus, Period } from '../types/index.js';
 
 /** The limits of a KPI's colours: `ok` is the last green value, `warning` the last orange one. */

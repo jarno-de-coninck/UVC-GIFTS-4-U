@@ -9,7 +9,7 @@ datasource db {
   provider = "sqlite"
 }
 
-// The fixed catalogue of six SKUs (WS-FR001), see PRODUCT in the webshop ERD (products/erd.md).
+// The fixed catalogue (WS-FR001): six products, where every colour and size is its own SKU. See PRODUCT in the webshop ERD (products/erd.md).
 // The webshop does not manage stock: cached_stock_level is a copy of the warehouse's available stock,
 // kept up to date by the stock.level_changed events (WS-FR009, WS-NFR001).
 model Product {
@@ -22,5 +22,195 @@ model Product {
   // The occurred_at of the stock.level_changed event the level comes from; null until the first event
   stockUpdatedAt   DateTime? @map("stock_updated_at")
 
+  orderItems OrderItem[]
+
   @@map("product")
+}
+
+// CustomerType from products/api-message-design.md. A B2B order is a priority order.
+enum CustomerType {
+  B2B
+  B2C
+}
+
+// CUSTOMER from the webshop ERD: an account, or a guest who ordered without one.
+model Customer {
+  customerId   String       @id @default(uuid()) @map("customer_id")
+  email        String       @unique
+  // Null for a guest checkout
+  passwordHash String?      @map("password_hash")
+  fullName     String       @map("full_name")
+  customerType CustomerType @map("customer_type")
+  // Only for B2B
+  companyName  String?      @map("company_name")
+  createdAt    DateTime     @default(now()) @map("created_at")
+
+  orders Order[]
+
+  @@map("customer")
+}
+
+// The same statuses as in the Control Tower (products/api-specification.md).
+enum OrderStatus {
+  ORDER_RECEIVED
+  STOCK_RESERVED
+  SENT_TO_PRINT
+  PRINTING
+  READY_TO_SHIP
+  IN_TRANSIT
+  DELIVERED
+}
+
+// payment_method of POST /orders in products/api-specification.md.
+enum PaymentMethod {
+  IDEAL
+  CREDIT_CARD
+  INVOICE
+}
+
+// payment_status of the Order resource in products/api-specification.md.
+enum PaymentStatus {
+  PAID
+  FAILED
+}
+
+// ORDER from the webshop ERD. The total and the priority are not stored: they follow from the items and the customer.
+model Order {
+  orderId               String        @id @default(uuid()) @map("order_id")
+  // For example G4U-2026-000123
+  orderNumber           String        @unique @map("order_number")
+  customerId            String        @map("customer_id")
+  status                OrderStatus   @default(ORDER_RECEIVED)
+  paymentMethod         PaymentMethod @map("payment_method")
+  paymentStatus         PaymentStatus @map("payment_status")
+  deliveryStreet        String        @map("delivery_street")
+  deliveryPostalCode    String        @map("delivery_postal_code")
+  deliveryCity          String        @map("delivery_city")
+  // 2-letter code, for example NL
+  deliveryCountry       String        @map("delivery_country")
+  // Sent as promised_delivery_date in order.received
+  estimatedDeliveryDate DateTime      @map("estimated_delivery_date")
+  createdAt             DateTime      @default(now()) @map("created_at")
+
+  customer      Customer               @relation(fields: [customerId], references: [customerId])
+  items         OrderItem[]
+  notifications CustomerNotification[]
+
+  @@index([customerId])
+  @@map("order")
+}
+
+// PersonalisationType from products/api-message-design.md.
+enum PersonalisationType {
+  PHOTO
+  TEXT
+  LOGO
+}
+
+// ORDER_ITEM from the webshop ERD: one product in an order. The personalisation is empty for a blank product.
+model OrderItem {
+  orderItemId             String               @id @default(uuid()) @map("order_item_id")
+  orderId                 String               @map("order_id")
+  sku                     String
+  quantity                Int
+  // The price when the order was placed, so a later price change does not change the order
+  unitPrice               Decimal              @map("unit_price")
+  personalisationType     PersonalisationType? @map("personalisation_type")
+  // Only for TEXT
+  personalisationText     String?              @map("personalisation_text")
+  // Only for PHOTO and LOGO
+  personalisationAssetUrl String?              @map("personalisation_asset_url")
+
+  order          Order           @relation(fields: [orderId], references: [orderId])
+  product        Product         @relation(fields: [sku], references: [sku])
+  returnRequests ReturnRequest[]
+
+  @@index([orderId])
+  @@index([sku])
+  @@map("order_item")
+}
+
+// ReturnReason from products/api-message-design.md.
+enum ReturnReason {
+  WRONG_PRODUCT
+  WRONG_PRINT
+  DAMAGED
+  OTHER
+}
+
+// The same steps as ORDER_RETURN in the Control Tower: return.requested, return.resolved and return.received.
+enum ReturnStatus {
+  REQUESTED
+  ASSESSED
+  RECEIVED
+}
+
+// ReturnResolution from products/api-message-design.md.
+enum ReturnResolution {
+  REPRINT
+  REPLACEMENT
+  REFUND
+  REJECTED
+}
+
+// RETURN_REQUEST from the webshop ERD: a return of one order item.
+model ReturnRequest {
+  returnId      String            @id @default(uuid()) @map("return_id")
+  orderItemId   String            @map("order_item_id")
+  reason        ReturnReason
+  customerNotes String?           @map("customer_notes")
+  status        ReturnStatus      @default(REQUESTED)
+  // Null until the return is assessed
+  resolution    ReturnResolution?
+  createdAt     DateTime          @default(now()) @map("created_at")
+
+  orderItem OrderItem @relation(fields: [orderItemId], references: [orderItemId])
+
+  @@index([orderItemId])
+  @@map("return_request")
+}
+
+// What a notification tells the customer (US-WS-19).
+enum NotificationEventType {
+  SHIPPED
+  DELAYED
+  DELIVERED
+}
+
+// How a notification reaches the customer (US-WS-19).
+enum NotificationChannel {
+  EMAIL
+}
+
+// CUSTOMER_NOTIFICATION from the webshop ERD: a message to the customer about an order.
+model CustomerNotification {
+  notificationId String                @id @default(uuid()) @map("notification_id")
+  orderId        String                @map("order_id")
+  eventType      NotificationEventType @map("event_type")
+  channel        NotificationChannel   @default(EMAIL)
+  message        String
+  // Null until it is sent
+  sentAt         DateTime?             @map("sent_at")
+
+  order Order @relation(fields: [orderId], references: [orderId])
+
+  @@index([orderId])
+  @@map("customer_notification")
+}
+
+// OUTBOX_EVENT (products/erd.md, Outbox pattern), the same table as in the Control Tower: a message saved in the
+// same transaction as its data and sent to RabbitMQ later, so it is not lost when RabbitMQ is down.
+model OutboxEvent {
+  // Becomes event_id in the envelope
+  eventId       String    @id @default(uuid()) @map("event_id")
+  eventType     String    @map("event_type")
+  correlationId String    @map("correlation_id")
+  // The data of the message
+  payload       Json
+  // Null until it is sent
+  publishedAt   DateTime? @map("published_at")
+  // Becomes occurred_at in the envelope
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@map("outbox_event")
 }

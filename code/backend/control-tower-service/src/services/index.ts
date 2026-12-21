@@ -12,6 +12,7 @@ import { RestockService } from './RestockService.js';
 import { KpiService } from './KpiService.js';
 import { NotificationService } from './NotificationService.js';
 import { PartnerPerformanceService } from './PartnerPerformanceService.js';
+import { ExceptionService } from './ExceptionService.js';
 
 /** Shared order service. */
 export const orderService = new OrderService();
@@ -39,3 +40,6 @@ export const notificationService = new NotificationService();
 
 /** Shared partner performance service. */
 export const partnerPerformanceService = new PartnerPerformanceService();
+
+/** Shared issue service. */
+export const exceptionService = new ExceptionService();

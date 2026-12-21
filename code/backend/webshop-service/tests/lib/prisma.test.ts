@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
+import { SKU_LIST } from '../helpers/skuList.js';
 import { createTestDatabase } from '../helpers/testDatabase.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 
@@ -15,10 +16,23 @@ afterAll(async () => {
 });
 
 describe('webshop database schema', () => {
-  it('has the fixed catalogue of the six products from the start (WS-FR001)', async () => {
+  it('has the fixed list of 24 SKUs from the start (WS-FR001)', async () => {
     const products = await prisma.product.findMany({ orderBy: { sku: 'asc' } });
 
-    expect(products.map((p) => p.sku)).toEqual(['CSH-001', 'DUV-001', 'MUG-001', 'PHC-001', 'STF-001', 'TSH-001']);
+    expect(products.map((p) => p.sku)).toEqual(SKU_LIST);
+  });
+
+  it('gives every colour and size of a product the same name, description and price', async () => {
+    const products = await prisma.product.findMany();
+    const perType = new Map<string, Set<string>>();
+
+    for (const { sku, name, description, unitPrice } of products) {
+      const type = sku.split('-')[0];
+      perType.set(type, (perType.get(type) ?? new Set()).add(`${name}|${description}|${unitPrice}`));
+    }
+
+    expect(perType.size).toBe(6);
+    for (const variants of perType.values()) expect(variants.size).toBe(1);
   });
 
   it('has a name, a description and a price for every product', async () => {
@@ -43,8 +57,8 @@ describe('webshop database schema', () => {
   it('stores the cached stock level and the time of the report', async () => {
     const reportedAt = new Date('2026-12-07T14:00:00Z');
 
-    await prisma.product.update({ where: { sku: 'MUG-001' }, data: { cachedStockLevel: 42, stockUpdatedAt: reportedAt } });
-    const mug = await prisma.product.findUniqueOrThrow({ where: { sku: 'MUG-001' } });
+    await prisma.product.update({ where: { sku: 'MUG-WHT-330ML-001' }, data: { cachedStockLevel: 42, stockUpdatedAt: reportedAt } });
+    const mug = await prisma.product.findUniqueOrThrow({ where: { sku: 'MUG-WHT-330ML-001' } });
 
     expect(mug.cachedStockLevel).toBe(42);
     expect(mug.stockUpdatedAt).toEqual(reportedAt);

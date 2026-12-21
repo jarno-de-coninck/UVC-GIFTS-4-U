@@ -367,7 +367,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 | POST | `/orders/{order_id}/flag` | Flag the order and send an email. Also for a delivered order | 200 TrackedOrder | Should Have |
 | DELETE | `/orders/{order_id}/flag` | Remove the flag, without an email. Changes nothing when the order is not flagged | 200 TrackedOrder | Should Have |
 | POST | `/orders/{order_id}/messages` | Send a message to a partner | 202 | Could Have |
-| GET | `/exceptions` | All exceptions | 200 OrderException[] | Must Have |
+| GET | `/exceptions` | Exceptions of all orders, newest first, also the resolved ones and those of delivered orders. Filter on `follow_up_status`, one or more with a comma between them: `OPEN,IN_PROGRESS` returns every exception that is not resolved. `open_orders=true` returns only those of the orders in `GET /orders` | 200 OrderException[] | Must Have |
 | PATCH | `/exceptions/{exception_id}` | Assign an exception or change its follow-up status | 200 OrderException | Could Have |
 | GET | `/notifications` | Notifications, newest first. `is_read=false` returns only the unread ones, so its `total` is the number of unread notifications | 200 Notification[] | Should Have |
 | PATCH | `/notifications/{notification_id}` | Mark as read (`is_read: true`) or unread (`false`) | 200 Notification | Should Have |
@@ -388,7 +388,7 @@ The frontend then reloads `GET /restock-orders`. The message has no data, so a d
 |---|---|---|
 | TrackedOrder | `TRACKED_ORDER`, `TRACKED_ORDER_ITEM`, `ORDER_EXCEPTION`, `ORDER_RETURN` | See below |
 | OrderEvent | `ORDER_EVENT` | `partner_id` is returned as the partner name in `producer` |
-| OrderException | `ORDER_EXCEPTION` | Adds `expected_restock_date` (timestamp or null): for an out-of-stock exception, the earliest `expected_delivery_date` of a `RESTOCK_OVERVIEW` row for its SKU that is not delivered yet; null otherwise |
+| OrderException | `ORDER_EXCEPTION` | Adds `expected_restock_date` (timestamp or null): for an out-of-stock exception, the earliest `expected_delivery_date` of a `RESTOCK_OVERVIEW` row for its SKU that is not delivered yet; null otherwise. In `/exceptions` it also has `order_id`, `order_number`, `reason`, `follow_up_status` (`OPEN`, `IN_PROGRESS` or `RESOLVED`) and `assigned_to` (string or null) |
 | Notification | `NOTIFICATION` | Adds `order_number`, and from its exception `exception_type` and `responsible_partner` (the partner name, or null when the sender is not a supply chain partner). A lead time alert (CT-FR028) has no exception: `exception_type` is null and `responsible_partner` is that of the order |
 | StockItem | `STOCK_SNAPSHOT` | Adds `is_stock_risk` (true when `current_stock` is below `reorder_point`) |
 | RestockOverview | `RESTOCK_OVERVIEW` | |
@@ -452,15 +452,17 @@ Calculated from `ORDER_EVENT` and `ORDER_EXCEPTION` when requested. "Delivered" 
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `recipient` | Partner | yes | Sends `partner.message.sent` |
-| `body` | string | yes | |
+| `recipient` | Partner | yes | `WAREHOUSE`, `PRINTZ`, `DHL` or `HK_EXPORT`. Gets the message by email; also sends `partner.message.sent` |
+| `body` | string | yes | 1 to 2000 characters |
 
 **PATCH /exceptions/{exception_id}**
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `assigned_to_user_id` | uuid | no | |
+| `assigned_to` | string \| null | no | A person or partner, at most 100 characters. Text, because there are no user accounts (CT-FR031). `null` or an empty text removes the assignee |
 | `follow_up_status` | string | no | `OPEN`, `IN_PROGRESS` or `RESOLVED` |
+
+A field that is left out stays the same.
 
 **PATCH /notifications/{notification_id}**
 
@@ -506,6 +508,8 @@ Calculated from `ORDER_EVENT` and `ORDER_EXCEPTION` when requested. "Delivered" 
 | `PUT /orders/{order_id}/notes` | 400 | `notes` is missing, not a string, or longer than 2000 characters |
 | `POST /orders/{order_id}/flag` | 400 | `issue` is empty or longer than 2000 characters, or `responsible_partner` is not a Partner |
 | `POST /orders/{order_id}/flag` | 409 | The order is already flagged |
+| `POST /orders/{order_id}/messages` | 400 | `body` is empty or longer than 2000 characters, or `recipient` is not one of the four partners |
+| `POST /orders/{order_id}/messages` | 500 | The email can't be sent. Nothing is saved, so the message can be sent again |
 | `GET /trends` | 400 | `from` or `to` is not a date as `YYYY-MM-DD`, or `from` is after `to` (today when not given) |
 | `GET /trends` | 400 | The period is longer than 104 weeks |
 | `GET /kpis` | 400 | The same as `GET /trends` |
