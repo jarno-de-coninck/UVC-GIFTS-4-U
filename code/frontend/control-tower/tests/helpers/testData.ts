@@ -6,6 +6,7 @@
 import type { OrderEvent, OrderException, OrderReturn, Page, RestockOverview, StockItem, TrackedOrder } from '../../src/lib/types.js';
 // Its own line, so it doesn't touch the import above that other branches also change
 import type { Notification } from '../../src/lib/types.js';
+import type { ListedException } from '../../src/lib/types.js';
 
 /** An open OrderException as the API returns it, for component tests: a lost package from DHL, so without a revised date. */
 export const orderException = (overrides: Partial<OrderException> = {}): OrderException => ({
@@ -16,6 +17,17 @@ export const orderException = (overrides: Partial<OrderException> = {}): OrderEx
   expected_restock_date: null,
   created_at: '2026-11-27T08:00:00.000Z',
   responsible_partner: 'DHL',
+  ...overrides
+});
+
+/** A new issue in the list of all issues as the API returns it, for component tests: {@link orderException} with its order. */
+export const listedException = (overrides: Partial<ListedException> = {}): ListedException => ({
+  ...orderException(),
+  order_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
+  order_number: 'G4U-2026-000123',
+  reason: 'Not scanned for three days',
+  follow_up_status: 'OPEN',
+  assigned_to: null,
   ...overrides
 });
 
