@@ -13,6 +13,8 @@ import { enqueueOutboxEvent } from '../messaging/OutboxRelay.js';
 import type { WarehouseEvent } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
 import { checkAndOrderRestockInTx } from './restockService.js';
+import { reserveWaitingOrders } from './priorityReservationService.js';
+import { restockPhysicalStoreAll } from './physicalStoreService.js';
 
 const uuidSchema = z.uuid();
 
@@ -212,7 +214,12 @@ export async function applyStockMovement(
     throw new ValidationError('quantityDelta must be a non-zero integer.');
   }
 
-  return db.$transaction((tx) => applyStockMovementInTx(tx, input));
+  const result = await db.$transaction((tx) => applyStockMovementInTx(tx, input));
+  if (result.applied && input.quantityDelta > 0) {
+    await restockPhysicalStoreAll(db);
+    await reserveWaitingOrders(db);
+  }
+  return result;
 }
 
 export function recordRestockDelivery(
@@ -255,6 +262,31 @@ export function recordBlanksShipped(
             status: ReservationStatus.ACTIVE,
           },
           data: { status: ReservationStatus.DISPATCHED },
+        });
+      },
+    ),
+  );
+}
+
+export function recordPhysicalStoreRestock(
+  params: { sku: string; quantity: number; transferId: string; idempotencyKey: string },
+  db: PrismaClient = prisma,
+): Promise<ApplyStockMovementResult> {
+  assertPositiveInteger(params.quantity, 'quantity');
+  return db.$transaction((tx) =>
+    applyStockMovementInTx(
+      tx,
+      {
+        sku: params.sku,
+        movementType: MovementType.PHYSICAL_STORE_RESTOCK,
+        quantityDelta: -params.quantity,
+        referenceId: params.transferId,
+        idempotencyKey: params.idempotencyKey,
+      },
+      async (innerTx) => {
+        await innerTx.inventoryItem.update({
+          where: { sku: params.sku },
+          data: { physicalStoreStock: { increment: params.quantity } },
         });
       },
     ),

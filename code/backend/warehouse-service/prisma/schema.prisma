@@ -169,3 +169,13 @@ model PendingReturn {
 
   @@map("pending_return")
 }
+
+model WaitingOrder {
+  orderId    String   @id @map("order_id")
+  isPriority Boolean  @map("is_priority")
+  occurredAt DateTime @map("occurred_at")
+  payload    String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("waiting_order")
+}
