@@ -44,7 +44,9 @@ describe('product page', () => {
 
     page.params.sku = 'MUG-BLK-330ML-001';
 
-    await vi.waitFor(() => expect(screen.queryByText('In stock')).not.toBeInTheDocument());
+    expect(await screen.findByText('Out of stock')).toBeInTheDocument();
+    expect(screen.getByText(/Expected in about 14 days/)).toBeInTheDocument();
+    expect(screen.queryByText('In stock')).not.toBeInTheDocument();
   });
 
   it('links back to all gifts', async () => {
