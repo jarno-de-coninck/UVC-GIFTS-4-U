@@ -19,9 +19,11 @@ describe('ProductDetail', () => {
     expect(screen.getByText('Delivered in 6 days')).toBeInTheDocument();
   });
 
-  it('does not show "In stock" for a product without stock', () => {
+  it('shows "Out of stock" and a delivery time longer than 6 days for a product without stock (US-WS-02 AC2)', () => {
     render(ProductDetail, { product: { ...mug, stock_level: 0, in_stock: false, expected_delivery_days: 14 } });
 
+    expect(screen.getByText('Out of stock')).toBeInTheDocument();
+    expect(screen.getByText("Can't be delivered within 6 days. Expected in about 14 days.")).toBeInTheDocument();
     expect(screen.queryByText('In stock')).not.toBeInTheDocument();
     expect(screen.queryByText(/Delivered in/)).not.toBeInTheDocument();
   });
