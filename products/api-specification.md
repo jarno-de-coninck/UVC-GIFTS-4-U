@@ -155,7 +155,7 @@ The gateway forwards every request to the right service and checks the login tok
 |---|---|---|
 | `POST /customers` | 409 | Email already in use |
 | `POST /customers/login` | 401 | Wrong email or password |
-| `POST /orders` | 400 | Address incomplete or unknown SKU |
+| `POST /orders` | 400 | Address incomplete, unknown SKU, or a personalisation without its `text` (TEXT) or `asset_url` (PHOTO, LOGO) |
 | `POST /orders` | 402 | Payment failed. The order is saved with `payment_status` `FAILED` and no message is sent. |
 | `POST /orders/{order_id}/returns` | 409 | Order is not delivered yet |
 

@@ -1,6 +1,6 @@
 # webshop-service
 
-The service behind the GIFTS-4-U webshop. It serves the catalogue of the six products (WS-FR001) from its own database and receives the warehouse's stock changes through RabbitMQ (WS-TR003). `POST /orders` is still the proof of concept from the starter: it publishes the order to the `orders` exchange in RabbitMQ. See the Webshop section of [products/api-specification.md](../../../products/api-specification.md) for the endpoints and [products/api-message-design.md](../../../products/api-message-design.md) for the messages.
+The service behind the GIFTS-4-U webshop. It serves the catalogue of the six products (WS-FR001) from its own database and receives the warehouse's stock changes through RabbitMQ (WS-TR003). `POST /orders` saves the order of a guest with its items and their personalisation (US-WS-05 AC4). See the Webshop section of [products/api-specification.md](../../../products/api-specification.md) for the endpoints and [products/api-message-design.md](../../../products/api-message-design.md) for the messages.
 
 ## Quick Start
 
@@ -58,10 +58,10 @@ src/
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
 │   ├── consumerConnection.ts   # The shared connection; on connect declares the topology and starts consuming
-│   ├── RabbitMQPublisher.ts    # Publisher for the order proof of concept (orders exchange)
-│   ├── rabbitmq.ts             # The shared order publisher
 │   ├── prisma.ts               # The shared Prisma client for the webshop database
 │   ├── pagination.ts           # page and page_size from the query string
+│   ├── orderRequest.ts         # zod schema of the body of POST /orders
+│   ├── delivery.ts             # The delivery times: 6 days, or 14 when a product has to be restocked first
 │   └── errors.ts               # NotFoundError and ValidationError
 ├── messaging/
 │   ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
@@ -70,10 +70,10 @@ src/
 ├── middleware/
 │   └── errorHandling.ts    # Turns errors into the error format of the API specification
 ├── routes/
-│   ├── orders.ts           # POST /orders (proof of concept)
+│   ├── orders.ts           # POST /orders
 │   └── products.ts         # GET /products and GET /products/:sku
 ├── services/
-│   ├── OrderService.ts     # Order proof of concept
+│   ├── OrderService.ts     # Saves an order with its customer and items in one transaction
 │   ├── ProductService.ts   # Reads the catalogue from the database
 │   └── index.ts            # The service instances, wired to their real dependencies
 └── types/index.ts          # Shared types
@@ -87,7 +87,7 @@ tests/
 ├── lib/                    # Retry and reconnect with a fake broker, the migrations, the six products and the order tables
 ├── messaging/              # Topology, consume and schema tests, and a valid example event in fixtures.ts
 ├── routes/                 # HTTP layer of /products and /orders with a fake service
-└── services/               # The catalogue from a test database
+└── services/               # The catalogue and placing orders, against a test database
 
 data/                       # Local SQLite databases (git-ignored)
 prisma.config.ts            # Prisma config: schema, migrations and DATABASE_URL
@@ -148,8 +148,6 @@ Following the RabbitMQ setup in the API Message Design ([products/api-message-de
 
 The webshop declares the exchange, its queue and the binding after every (re)connect. Declaring is safe to repeat: it only creates what is missing, so the topology comes back after RabbitMQ restarts without its data. The queue is durable, so stock changes sent while the webshop is down wait for it and are applied when it starts again.
 
-The order proof of concept still publishes to the separate `orders` fanout exchange of the starter code. That is not part of this topology and not changed by the catalogue.
-
 ### Startup and RabbitMQ
 
 The catalogue is served from the webshop's own database, so the service starts without RabbitMQ. `server.ts` starts the HTTP server first and connects to RabbitMQ in the background, retrying with backoff and reconnecting when the connection drops. Until it is connected the webshop shows the stock it has. `GET /health` always answers `200` while the service runs and shows the state of the connection in `broker` (`connected` or `disconnected`).
@@ -184,7 +182,7 @@ Through the gateway, with the prefix `/api/webshop`. Lists have `page` (default 
 | --- | --- | --- |
 | GET | `/products` | The catalogue: the 24 SKUs of the six products |
 | GET | `/products/{sku}` | One product |
-| POST | `/orders` | Proof of concept: publishes the order to RabbitMQ (`202`) |
+| POST | `/orders` | Places the order of a guest (`201`), see [Placing an order](#placing-an-order-us-ws-05-ac4) |
 
 ```json
 {
@@ -208,5 +206,36 @@ docker compose logs webshop-service
 ```
 
 The log shows `Stock of MUG-WHT-330ML-001 saved: 180 available`. Publish a message for a SKU that is not in the catalogue to see it ignored. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `stock.level_changed`.
+
+---
+
+## Placing an order (US-WS-05 AC4)
+
+`POST /orders` takes the body of the API specification: `items` (`OrderLine`s without `order_item_id`), `delivery_address`, `payment_method` and `guest`. Until there are accounts (US-WS-15) only a guest can order, so `guest` is required.
+
+```json
+{
+  "items": [
+    { "sku": "MUG-WHT-330ML-001", "quantity": 2, "personalisation": { "type": "TEXT", "text": "Happy birthday" } },
+    { "sku": "TSH-BLK-M-001", "quantity": 1, "personalisation": { "type": "PHOTO", "asset_url": "/uploads/photo.png" } },
+    { "sku": "CSH-WHT-40X40-001", "quantity": 1 }
+  ],
+  "delivery_address": { "street": "Edisonweg 4", "postal_code": "4382 NW", "city": "Vlissingen", "country": "NL" },
+  "payment_method": "IDEAL",
+  "guest": { "email": "sam@example.com", "full_name": "Sam de Vries" }
+}
+```
+
+The webshop saves the customer, the order and every item in one transaction, so an order is never saved half:
+
+- **Personalisation:** a `TEXT` item needs `text`, a `PHOTO` or `LOGO` item needs `asset_url`, and an item without `personalisation` is a blank product. Only the field of the type is saved in `order_item`.
+- **Price:** every item gets the price of the catalogue at that moment, so a later price change does not change the order.
+- **Customer:** a guest is saved as a `B2C` customer without a password. A next order with the same email uses the same customer.
+- **Order number:** counts up per year, for example `G4U-2026-000001`.
+- **Delivery:** in 6 days, or in 14 days with a `delivery_warning` when an item needs more than the cached stock (WS-FR005).
+
+The answer is `201` with the Order resource: `order_id`, `order_number`, `status` (`ORDER_RECEIVED`), `is_priority`, `payment_status`, `total`, `promised_delivery_date`, `delivery_warning`, `delivery_address` and the `items` with their `order_item_id`. An invalid body or an unknown SKU gives `400 VALIDATION_FAILED` with every field that is wrong, and nothing is saved.
+
+Not yet: the simulated payment (US-WS-10, every order is `PAID` for now and `simulate_payment` is ignored), checking the address further (US-WS-08) and the `order.received` message (US-WS-11).
 
 ---
