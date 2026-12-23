@@ -36,6 +36,8 @@ Errors always have this format:
 | 404 | `NOT_FOUND` | Not found |
 | 409 | `CONFLICT` | Not possible in the current state |
 | 422 | `BUSINESS_RULE_VIOLATED` | Breaks a business rule |
+| 500 | `INTERNAL_ERROR` | Unexpected error on the server |
+| 502 | `UNAVAILABLE` | The API gateway cannot reach the service behind it |
 
 ## Services
 
