@@ -1,7 +1,7 @@
-import { render, screen, fireEvent } from '@testing-library/svelte';
+import { render, screen, fireEvent, within } from '@testing-library/svelte';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
-import { catalogue, jsonResponse, otherVariants } from '../fixtures.js';
+import { catalogue, jsonResponse, mug, otherVariants } from '../fixtures.js';
 
 const listOf = (products: unknown[]) =>
   jsonResponse({ data: products, page: 1, page_size: 25, total: products.length });
@@ -31,6 +31,17 @@ describe('products page', () => {
 
     expect(await screen.findAllByRole('heading', { name: 'Custom T-shirt' })).toHaveLength(1);
     expect(screen.getAllByRole('article')).toHaveLength(6);
+  });
+
+  it('shows a product as in stock when only another of its colours is in stock (US-WS-02 AC3)', async () => {
+    const products = catalogue.map((product) => (product.sku === mug.sku ? { ...mug, stock_level: 0, in_stock: false } : product));
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(listOf([{ ...mug, sku: 'MUG-BLK-330ML-001' }, ...products]));
+
+    render(Page);
+
+    const cards = await screen.findAllByRole('article');
+    const mugCard = cards.find((card) => card.dataset.sku === mug.sku)!;
+    expect(within(mugCard).getByText('In stock')).toBeInTheDocument();
   });
 
   it('shows only the products of the category that is chosen, and all of them again for All (WS-FR001)', async () => {
