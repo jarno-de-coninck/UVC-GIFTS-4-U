@@ -11,7 +11,6 @@
 // Must be the first import: other modules read process.env when they are loaded
 import 'dotenv/config';
 import { app } from './app.js';
-import { rabbitMQPublisher } from './lib/rabbitmq.js';
 import { rabbitMQConnection } from './lib/consumerConnection.js';
 
 const PORT = process.env.PORT || 4002;
@@ -24,9 +23,3 @@ app.listen(PORT, () => {
 
 // Receives the warehouse's stock changes; retries with backoff and reconnects by itself
 void rabbitMQConnection.connect();
-
-// Order publisher of the starter code. No longer fatal when the broker is down, because that
-// would also take the catalogue down. POST /orders then fails until the service is restarted
-rabbitMQPublisher.connect().catch((error: unknown) => {
-  console.error('Order publisher could not connect to RabbitMQ:', error instanceof Error ? error.message : error);
-});
