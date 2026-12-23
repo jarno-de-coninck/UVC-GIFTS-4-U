@@ -209,4 +209,12 @@ docker compose logs webshop-service
 
 The log shows `Stock of MUG-WHT-330ML-001 saved: 180 available`. Publish a message for a SKU that is not in the catalogue to see it ignored. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `stock.level_changed`.
 
+On Windows, [scripts/send-stock.ps1](scripts/send-stock.ps1) does the same in one line, with a new `event_id` every time. Run it from the root of the repository with a SKU and the available stock (`0` makes it out of stock):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File code\backend\webshop-service\scripts\send-stock.ps1 TSH-BLK-L-001 10
+```
+
+It prints `TSH-BLK-L-001 -> 10 available, routed: True`.
+
 ---
