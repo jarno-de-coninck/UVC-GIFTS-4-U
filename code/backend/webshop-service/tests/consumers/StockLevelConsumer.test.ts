@@ -36,6 +36,33 @@ describe('StockLevelConsumer', () => {
     jest.restoreAllMocks();
   });
 
+  describe('logs how long after the change the stock is saved (US-WS-03 AC1)', () => {
+    const NOW = new Date('2026-12-23T12:00:30.000Z');
+
+    it('logs the time between occurred_at and saving', async () => {
+      const { StockLevelConsumer } = await import('../../src/consumers/StockLevelConsumer.js');
+      const timed = new StockLevelConsumer(prisma, () => NOW);
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await timed.handle(stockLevelChanged('MUG-WHT-330ML-001', 12, '2026-12-23T12:00:28.500Z', '11111111-1111-4111-8111-111111111111'));
+
+      expect(console.log).toHaveBeenCalledWith('Stock of MUG-WHT-330ML-001 saved: 12 available, 1.5 s after it changed (event_id 11111111-1111-4111-8111-111111111111)');
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('warns when the stock is saved more than 30 seconds after it changed (WS-NFR001)', async () => {
+      const { StockLevelConsumer } = await import('../../src/consumers/StockLevelConsumer.js');
+      const timed = new StockLevelConsumer(prisma, () => NOW);
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await timed.handle(stockLevelChanged('MUG-WHT-330ML-001', 12, '2026-12-23T11:59:59.000Z', '22222222-2222-4222-8222-222222222222'));
+
+      expect(warn).toHaveBeenCalledWith(
+        'Stock of MUG-WHT-330ML-001 was saved 31.0 s after it changed, more than the 30 s of WS-NFR001 (event_id 22222222-2222-4222-8222-222222222222)',
+      );
+    });
+  });
+
   afterAll(async () => {
     await prisma.$disconnect();
   });

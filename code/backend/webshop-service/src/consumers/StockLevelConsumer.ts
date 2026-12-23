@@ -7,6 +7,9 @@ import { z } from 'zod';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { StockLevelChangedEvent } from '../messaging/schemas.js';
 
+/** How far the webshop's stock may be behind the warehouse (WS-NFR001), in milliseconds. */
+export const MAX_STOCK_DELAY_MS = 30_000;
+
 /**
  * Best-effort IDs of a message that failed validation, for the log.
  *
@@ -31,8 +34,14 @@ const describeMessage = (message: unknown): string => {
  * test database.
  */
 export class StockLevelConsumer {
-  /** @param db - Prisma client of the webshop database. */
-  constructor(private readonly db: PrismaClient) {}
+  /**
+   * @param db - Prisma client of the webshop database.
+   * @param now - The current time, replaceable in tests.
+   */
+  constructor(
+    private readonly db: PrismaClient,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
 
   /**
    * Validates one stock.level_changed message and saves its quantity_available
@@ -80,9 +89,18 @@ export class StockLevelConsumer {
     });
 
     if (count === 1) {
+      // The time between the stock change in the warehouse and saving it here (WS-NFR001)
+      const delayMs = this.now().getTime() - updatedAt.getTime();
+      const delay = `${(delayMs / 1000).toFixed(1)} s`;
+
       console.log(
-        `Stock of ${data.sku} saved: ${data.quantity_available} available (event_id ${eventId})`,
+        `Stock of ${data.sku} saved: ${data.quantity_available} available, ${delay} after it changed (event_id ${eventId})`,
       );
+      if (delayMs > MAX_STOCK_DELAY_MS) {
+        console.warn(
+          `Stock of ${data.sku} was saved ${delay} after it changed, more than the ${MAX_STOCK_DELAY_MS / 1000} s of WS-NFR001 (event_id ${eventId})`,
+        );
+      }
       return;
     }
 

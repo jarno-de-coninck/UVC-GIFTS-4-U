@@ -84,6 +84,7 @@ tests/
 ├── app.test.ts             # Jest + supertest tests for the app
 ├── helpers/testDatabase.ts # Creates a fresh, migrated SQLite file per test file
 ├── consumers/              # Stock saved, unknown SKUs and invalid messages
+├── integration/            # Stock within 30 seconds through a real RabbitMQ, only with RABBITMQ_TEST_URL
 ├── lib/                    # Retry and reconnect with a fake broker, the migrations, the six products and the order tables
 ├── messaging/              # Topology, consume and schema tests, and a valid example event in fixtures.ts
 ├── routes/                 # HTTP layer of /products and /orders with a fake service
@@ -164,7 +165,7 @@ The webshop consumes `stock.level_changed` from its queue `webshop.stock-levels`
 
 - **No duplicates to filter.** The event holds the whole stock, so applying it twice gives the same result. That is why the webshop does not keep a list of processed `event_id`s (API Message Design, Reliability): there is nothing a duplicate could break.
 - **Unknown SKUs are ignored.** The catalogue is fixed, so a `stock.level_changed` for another SKU is logged and dropped.
-- **Invalid messages are not saved.** The webshop logs the `event_id`, the `sku` and every field that is wrong, and acks the message. A message that can't be handled (not JSON, or saving fails) is logged and dropped instead of requeued, because both would fail again on every retry. The next stock change of that SKU corrects the stock.
+- **Invalid messages are not saved.** The webshop logs the `event_id`, the `sku` and every field that is wrong, and acks the message. A message that is not JSON is logged and dropped. When saving fails, the message is put back once after 2 seconds; when it fails again it is logged and dropped. The next stock change of that SKU corrects the stock.
 
 ```text
 Rejected stock level (event_id 5f0c3a52-..., sku MUG-WHT-330ML-001): it does not match the event contract
@@ -173,6 +174,35 @@ Rejected stock level (event_id 5f0c3a52-..., sku MUG-WHT-330ML-001): it does not
 ```
 
 The message is acknowledged only after the stock is saved, and one message is handled at a time, so stock changes are applied in the order they arrive.
+
+### How fast the stock follows (WS-NFR001)
+
+The stock in the webshop may be at most 30 seconds behind the warehouse. Every saved stock change logs how long after the change it was saved, and gives a warning above 30 seconds:
+
+```text
+Stock of MUG-WHT-330ML-001 saved: 180 available, 0.4 s after it changed (event_id 5f0c3a52-...)
+Stock of MUG-WHT-330ML-001 was saved 31.0 s after it changed, more than the 30 s of WS-NFR001 (event_id 5f0c3a52-...)
+```
+
+The time is counted from the `occurred_at` of the event, so it includes how long the warehouse took to publish it (at most 5 seconds, WH-NFR001).
+
+| Situation | Time until `GET /products` shows the new stock | Within 30 s? |
+| --- | --- | --- |
+| Normal | The warehouse's publishing time plus a few milliseconds: RabbitMQ delivers right away, and saving is one update | Yes |
+| Saving fails once | Plus 2 seconds, then the message is handled again | Yes |
+| Saving fails twice | Not shown: the message is dropped, the next stock change of that SKU corrects it | No |
+| Many changes at once | They wait in the queue and are handled one by one, a few milliseconds each | Yes, unless thousands arrive at once |
+| RabbitMQ was down | The webshop retries with a backoff of 1, 2, 4 ... up to 30 seconds, then handles the waiting changes | Not guaranteed: up to about 30 s after RabbitMQ is back |
+| The webshop was down | The queue is durable, so the changes are applied when the webshop starts again | No, the time it was down is added |
+
+So the 30 seconds hold while the webshop is connected to RabbitMQ. Right after RabbitMQ was down, the stock can be up to about 30 seconds plus processing behind; the backoff stays at 30 seconds so a webshop does not keep hammering a RabbitMQ that is down.
+
+**Test it with a real RabbitMQ.** `tests/integration/stockWithin30Seconds.test.ts` publishes a `stock.level_changed` and checks that `GET /products/{sku}` shows it within 30 seconds. It uses its own temporary exchange and queue, so a webshop running on the same RabbitMQ is not affected. CI has no RabbitMQ, so it only runs when `RABBITMQ_TEST_URL` is set, for example with the RabbitMQ of Docker Compose (`docker compose up -d rabbitmq` in `code/backend`):
+
+```powershell
+$env:RABBITMQ_TEST_URL = "amqp://guest:guest@127.0.0.1:5672"
+npm test -- tests/integration
+```
 
 ---
 
@@ -207,6 +237,6 @@ docker compose exec rabbitmq rabbitmqadmin publish exchange=gifts4u.events routi
 docker compose logs webshop-service
 ```
 
-The log shows `Stock of MUG-WHT-330ML-001 saved: 180 available`. Publish a message for a SKU that is not in the catalogue to see it ignored. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `stock.level_changed`.
+The log shows `Stock of MUG-WHT-330ML-001 saved: 180 available, ... s after it changed`. Publish a message for a SKU that is not in the catalogue to see it ignored. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `stock.level_changed`.
 
 ---
