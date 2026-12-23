@@ -473,6 +473,8 @@ Sent once for every affected order when a machine breaks down.
 
 #### `print.failed` (event)
 
+Also sent when PRINTZ refuses a reprint of an order it has no print job of. The job is then not saved.
+
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `exception` | ExceptionInfo | yes | `PRINT_FAILED`, dimension `QUALITY` |

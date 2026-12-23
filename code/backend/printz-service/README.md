@@ -239,6 +239,15 @@ The message is acknowledged only after it is saved, so it is not lost when PRINT
 | Not JSON | Logged and dropped without requeueing, for the same reason |
 | Saving fails, e.g. the database is briefly unavailable | Requeued once after 2 seconds; dropped when it fails again on that redelivery, so it can never loop |
 | PRINTZ crashes before the ack | Delivered again after the restart: saved then, or ignored as a duplicate |
+| A reprint of an order PRINTZ does not know | Not saved, `print.failed` written to the outbox, logged and acknowledged (see below) |
+
+#### Refused reprints
+
+A reprint is only asked after the order was delivered, so PRINTZ printed its original job. When PRINTZ has no print job of the order at all, the reprint is refused (US-PZ-05 AC3): it is not saved, and a `print.failed` (`PRINT_FAILED`, `QUALITY`) goes to the outbox in the same transaction, so the Control Tower shows on the order why the reprint is not printed. The message is acknowledged and logged:
+
+```text
+Refused reprint 7a8b9c0d-...: PRINTZ has no print job of order G4U-2026-000123, print.failed written to the outbox
+```
 
 **Try it yourself.** The warehouse does not publish `print.requested` yet (#141), so publish one by hand. Start PRINTZ and RabbitMQ (`docker compose up --build printz-service` in `code/backend`), then:
 
