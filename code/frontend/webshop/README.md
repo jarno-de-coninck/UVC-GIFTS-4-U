@@ -2,7 +2,7 @@
 
 The webshop frontend for GIFTS-4-U, where customers browse the six products. It is a SvelteKit (Svelte 5, TypeScript) single-page app that follows the prototype style, styled with Tailwind CSS v4 like the other frontends. It only talks to `webshop-service` through the API gateway (`/api/webshop`).
 
-For now it has the product overview and a page per product, with a category filter. The page of a product with stock shows "In stock" and the delivery time (US-WS-02 AC1); products without stock and the stock on the cards follow with the rest of US-WS-02. The cart, checkout and personalisation follow in other epics. The image of a product is a Material icon on a coloured tile until there are product photos.
+For now it has the product overview and a page per product, with a category filter. The page of a product shows "In stock" and the delivery time of 6 days, or "Out of stock" and the longer delivery time (US-WS-02 AC1-2); the stock on the cards follows with US-WS-02 AC3. The cart, checkout and personalisation follow in other epics. The image of a product is a Material icon on a coloured tile until there are product photos.
 
 ## Quick Start
 
@@ -33,7 +33,7 @@ cp .env.example .env
 | Route | What |
 | --- | --- |
 | `/` | All gifts: a card per product with its image, name and price, and a category filter (US-WS-01). The API has a row per SKU; a product with several colours and sizes gets one card |
-| `/products/[sku]` | One gift with its description, "In stock" and the delivery time when it has stock (US-WS-02), and the choice of colour and size. Each choice is its own SKU, so it links to the page of that SKU |
+| `/products/[sku]` | One gift with its description, "In stock" or "Out of stock" and the delivery time (US-WS-02), and the choice of colour and size. Each choice is its own SKU, so it links to the page of that SKU |
 
 ## Structure (Atomic Design)
 
@@ -45,6 +45,7 @@ src/
 │   ├── api/webshopApi.ts   # fetchProducts(), fetchProduct() and getWebshopApiBase(): the webshop API through the gateway
 │   ├── assets/favicon.svg
 │   ├── components/
+│   │   ├── atoms/StockBadge.svelte           # "In stock" or "Out of stock"
 │   │   ├── molecules/CategoryFilter.svelte   # The buttons to filter the products by category
 │   │   ├── molecules/PageHeader.svelte       # Page title with an optional subtitle
 │   │   ├── molecules/ProductCard.svelte      # One product in the overview

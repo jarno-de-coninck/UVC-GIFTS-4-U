@@ -1,4 +1,5 @@
 <script lang="ts">
+  import StockBadge from '../atoms/StockBadge.svelte';
   import VariantPicker from '../molecules/VariantPicker.svelte';
   import { getProductVisual } from '#lib/productVisuals.js';
   import { formatPrice, type Product } from '#lib/types/product.js';
@@ -28,17 +29,20 @@
       <p class="mt-1 font-display text-2xl">{formatPrice(product.unit_price)}</p>
     </div>
 
-    {#if product.in_stock}
-      <div class="flex flex-col items-start gap-3">
-        <p class="border-2 border-ink bg-ok-bg px-2.5 py-0.5 font-semibold text-ok-ink">
-          <span class="material-icons" aria-hidden="true">check_circle</span> In stock
-        </p>
+    <div class="flex flex-col items-start gap-3">
+      <StockBadge inStock={product.in_stock} />
+      {#if product.in_stock}
         <p>
           <span class="material-icons" aria-hidden="true">local_shipping</span>
           Delivered in {product.expected_delivery_days} days
         </p>
-      </div>
-    {/if}
+      {:else}
+        <p>
+          <span class="material-icons" aria-hidden="true">schedule</span>
+          Can't be delivered within 6 days. Expected in about {product.expected_delivery_days} days.
+        </p>
+      {/if}
+    </div>
 
     <p class="text-[15px]">{product.description}</p>
 
