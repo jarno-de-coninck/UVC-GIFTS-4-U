@@ -19,6 +19,7 @@ describe('webshopApi', () => {
     const products = await fetchProducts(mockFetch as unknown as typeof fetch, '/api/webshop/');
 
     expect(mockFetch).toHaveBeenCalledWith('/api/webshop/products', {
+      cache: 'no-store',
       headers: { Accept: 'application/json' }
     });
     expect(products).toHaveLength(6);
@@ -39,6 +40,7 @@ describe('webshopApi', () => {
     const product = await fetchProduct('MUG-WHT-330ML-001', mockFetch as unknown as typeof fetch, '/api/webshop');
 
     expect(mockFetch).toHaveBeenCalledWith('/api/webshop/products/MUG-WHT-330ML-001', {
+      cache: 'no-store',
       headers: { Accept: 'application/json' }
     });
     expect(product).toEqual(mug);

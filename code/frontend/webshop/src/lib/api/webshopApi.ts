@@ -2,6 +2,15 @@ import type { Product } from '../types/product.js';
 
 export const DEFAULT_WEBSHOP_API_BASE = 'http://localhost:3000/api/webshop';
 
+/**
+ * Every request asks the API again and never uses the browser cache, so a reload always shows
+ * the stock the webshop has now (US-WS-03 AC2): at most 30 seconds behind the warehouse.
+ */
+const REQUEST_INIT: RequestInit = {
+  cache: 'no-store',
+  headers: { Accept: 'application/json' }
+};
+
 interface ProductListPayload {
   data: Product[];
 }
@@ -23,9 +32,7 @@ export function getWebshopApiBase(configuredBase?: string): string {
  */
 export async function fetchProducts(fetchFn: typeof fetch = fetch, baseUrl?: string): Promise<Product[]> {
   const url = `${getWebshopApiBase(baseUrl)}/products`;
-  const response = await fetchFn(url, {
-    headers: { Accept: 'application/json' }
-  });
+  const response = await fetchFn(url, REQUEST_INIT);
 
   if (!response.ok) {
     throw new Error(`Webshop API returned ${response.status}`);
@@ -44,9 +51,7 @@ export async function fetchProduct(
   baseUrl?: string
 ): Promise<Product | null> {
   const url = `${getWebshopApiBase(baseUrl)}/products/${encodeURIComponent(sku)}`;
-  const response = await fetchFn(url, {
-    headers: { Accept: 'application/json' }
-  });
+  const response = await fetchFn(url, REQUEST_INIT);
 
   if (response.status === 404) {
     return null;

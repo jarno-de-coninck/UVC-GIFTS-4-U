@@ -29,6 +29,7 @@ describe('product page', () => {
     expect(screen.getByText('€14.95')).toBeInTheDocument();
     expect(screen.getByText('A ceramic mug with your own photo or text.')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/api/webshop/products/MUG-WHT-330ML-001', {
+      cache: 'no-store',
       headers: { Accept: 'application/json' }
     });
   });
@@ -47,6 +48,32 @@ describe('product page', () => {
     expect(await screen.findByText('Out of stock')).toBeInTheDocument();
     expect(screen.getByText(/Expected in about 14 days/)).toBeInTheDocument();
     expect(screen.queryByText('In stock')).not.toBeInTheDocument();
+  });
+
+  it('shows "Out of stock" after a reload when the stock dropped to 0 (US-WS-03 AC2)', async () => {
+    let stockLevel = 180;
+    mockApi(() => jsonResponse({ ...mug, stock_level: stockLevel, in_stock: stockLevel > 0 }));
+    const first = render(Page);
+    expect(await screen.findByText('In stock')).toBeInTheDocument();
+
+    // The warehouse publishes a stock of 0 and the webshop saves it; then the customer reloads
+    stockLevel = 0;
+    first.unmount();
+    render(Page);
+
+    expect(await screen.findByText('Out of stock')).toBeInTheDocument();
+    expect(screen.queryByText('In stock')).not.toBeInTheDocument();
+  });
+
+  it('never takes the product from the browser cache', async () => {
+    const fetchMock = mockApi(() => jsonResponse(mug));
+
+    render(Page);
+
+    await screen.findByRole('heading', { level: 1, name: 'Photo mug' });
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init).toMatchObject({ cache: 'no-store' });
+    }
   });
 
   it('links back to all gifts', async () => {
