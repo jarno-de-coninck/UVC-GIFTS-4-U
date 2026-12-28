@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/svelte';
-import { describe, it, expect } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/svelte';
+import { describe, it, expect, beforeEach } from 'vitest';
 import ProductDetail from '../../../src/lib/components/organisms/ProductDetail.svelte';
+import { Cart } from '../../../src/lib/cart.svelte.js';
 import { mug } from '../../fixtures.js';
 
 describe('ProductDetail', () => {
@@ -26,5 +27,79 @@ describe('ProductDetail', () => {
     expect(screen.getByText("Can't be delivered within 6 days. Expected in about 14 days.")).toBeInTheDocument();
     expect(screen.queryByText('In stock')).not.toBeInTheDocument();
     expect(screen.queryByText(/Delivered in/)).not.toBeInTheDocument();
+  });
+
+  describe('adding to the cart', () => {
+    let cart: Cart;
+
+    beforeEach(() => {
+      localStorage.clear();
+      cart = new Cart();
+    });
+
+    const addButton = () => screen.getByRole('button', { name: 'Add to cart' });
+
+    it('adds the chosen text to the cart item (US-WS-05 AC1)', async () => {
+      render(ProductDetail, { product: mug, cart });
+
+      await fireEvent.click(screen.getByRole('radio', { name: 'Text' }));
+      await fireEvent.input(screen.getByRole('textbox', { name: 'Your text' }), { target: { value: '  Happy birthday Emma!  ' } });
+      await fireEvent.click(addButton());
+
+      expect(cart.items).toEqual([
+        { sku: 'MUG-WHT-330ML-001', quantity: 1, personalisation: { type: 'TEXT', text: 'Happy birthday Emma!' } }
+      ]);
+      expect(screen.getByRole('status')).toHaveTextContent('Added 1 × Photo mug to your cart.');
+    });
+
+    it('adds a blank product without personalisation when None is chosen', async () => {
+      render(ProductDetail, { product: mug, cart });
+
+      await fireEvent.click(addButton());
+
+      expect(cart.items).toEqual([{ sku: 'MUG-WHT-330ML-001', quantity: 1 }]);
+    });
+
+    it('adds the chosen quantity', async () => {
+      render(ProductDetail, { product: mug, cart });
+
+      await fireEvent.click(screen.getByRole('button', { name: 'One more' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'One more' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'One less' }));
+      expect(screen.getByRole('spinbutton', { name: 'Quantity' })).toHaveValue(2);
+      await fireEvent.click(addButton());
+
+      expect(cart.items).toEqual([{ sku: 'MUG-WHT-330ML-001', quantity: 2 }]);
+      expect(screen.getByRole('status')).toHaveTextContent('Added 2 × Photo mug to your cart.');
+    });
+
+    it('can not add Text without text', async () => {
+      render(ProductDetail, { product: mug, cart });
+
+      await fireEvent.click(screen.getByRole('radio', { name: 'Text' }));
+      await fireEvent.input(screen.getByRole('textbox', { name: 'Your text' }), { target: { value: '   ' } });
+
+      expect(addButton()).toBeDisabled();
+      expect(screen.getByText(/Type the text you want on your photo mug/)).toBeInTheDocument();
+      await fireEvent.click(addButton());
+      expect(cart.items).toEqual([]);
+    });
+
+    it('can not add a quantity of 0', async () => {
+      render(ProductDetail, { product: mug, cart });
+
+      await fireEvent.input(screen.getByRole('spinbutton', { name: 'Quantity' }), { target: { value: '0' } });
+
+      expect(addButton()).toBeDisabled();
+      expect(screen.getByText('Choose a quantity of at least 1.')).toBeInTheDocument();
+    });
+
+    it('can add a product that is out of stock (US-WS-09)', async () => {
+      render(ProductDetail, { product: { ...mug, stock_level: 0, in_stock: false, expected_delivery_days: 14 }, cart });
+
+      await fireEvent.click(addButton());
+
+      expect(cart.items).toEqual([{ sku: 'MUG-WHT-330ML-001', quantity: 1 }]);
+    });
   });
 });
