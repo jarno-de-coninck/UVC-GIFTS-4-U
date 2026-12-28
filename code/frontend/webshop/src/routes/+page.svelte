@@ -43,5 +43,5 @@
   <p class="text-muted">Loading gifts...</p>
 {:else}
   <CategoryFilter selected={category} onselect={(chosen) => (category = chosen)} />
-  <ProductGrid products={visible} />
+  <ProductGrid products={visible} catalogue={products} />
 {/if}

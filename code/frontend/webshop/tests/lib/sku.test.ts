@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { colourLabel, getVariants, onePerProduct, parseSku, sizeLabel } from '../../src/lib/sku.js';
+import { anyVariantInStock, colourLabel, getVariants, onePerProduct, parseSku, sizeLabel } from '../../src/lib/sku.js';
 import { catalogue, otherVariants } from '../fixtures.js';
 
 describe('sku', () => {
@@ -40,5 +40,36 @@ describe('sku', () => {
     expect(products).toHaveLength(6);
     expect(products.map((p) => p.sku)).toContain('TSH-WHT-S-001');
     expect(products.map((p) => p.sku)).toContain('MUG-WHT-330ML-001');
+  });
+
+  describe('anyVariantInStock', () => {
+    it('is true when only another colour or size is in stock', () => {
+      const mugs = [
+        { sku: 'MUG-WHT-330ML-001', in_stock: false },
+        { sku: 'MUG-BLK-330ML-001', in_stock: true }
+      ];
+
+      expect(anyVariantInStock(mugs, 'MUG-WHT-330ML-001')).toBe(true);
+    });
+
+    it('is false when no colour or size is in stock, also when another product is', () => {
+      const products = [
+        { sku: 'MUG-WHT-330ML-001', in_stock: false },
+        { sku: 'MUG-BLK-330ML-001', in_stock: false },
+        { sku: 'TSH-WHT-S-001', in_stock: true }
+      ];
+
+      expect(anyVariantInStock(products, 'MUG-WHT-330ML-001')).toBe(false);
+    });
+
+    it('only counts the SKU itself when it has no colour and size', () => {
+      const products = [
+        { sku: 'MUG-001', in_stock: true },
+        { sku: 'TSH-001', in_stock: false }
+      ];
+
+      expect(anyVariantInStock(products, 'MUG-001')).toBe(true);
+      expect(anyVariantInStock(products, 'TSH-001')).toBe(false);
+    });
   });
 });

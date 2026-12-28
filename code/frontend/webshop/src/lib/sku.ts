@@ -69,6 +69,16 @@ export function getVariants<T extends { sku: string }>(products: T[], sku: strin
     .sort((a, b) => compareSkus(parseSku(a.sku)!, parseSku(b.sku)!));
 }
 
+/**
+ * Whether any colour or size of the product with this SKU is in stock, for its card in the overview.
+ * A SKU without colour and size only counts itself.
+ */
+export function anyVariantInStock<T extends { sku: string; in_stock: boolean }>(products: T[], sku: string): boolean {
+  const variants = getVariants(products, sku);
+  const candidates = variants.length > 0 ? variants : products.filter((product) => product.sku === sku);
+  return candidates.some((product) => product.in_stock);
+}
+
 /** One SKU per product, its first colour and size, so the overview has one card per product. */
 export function onePerProduct<T extends { sku: string }>(products: T[]): T[] {
   return products.filter((product) => !parseSku(product.sku) || getVariants(products, product.sku)[0] === product);

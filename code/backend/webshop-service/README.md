@@ -268,4 +268,12 @@ The answer is `201` with the Order resource: `order_id`, `order_number`, `status
 
 Not yet: the simulated payment (US-WS-10, every order is `PAID` for now and `simulate_payment` is ignored), checking the address further (US-WS-08) and the `order.received` message (US-WS-11).
 
+On Windows, [scripts/send-stock.ps1](scripts/send-stock.ps1) does the same in one line, with a new `event_id` every time. Run it from the root of the repository with a SKU and the available stock (`0` makes it out of stock):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File code\backend\webshop-service\scripts\send-stock.ps1 TSH-BLK-L-001 10
+```
+
+It prints `TSH-BLK-L-001 -> 10 available, routed: True`.
+
 ---
