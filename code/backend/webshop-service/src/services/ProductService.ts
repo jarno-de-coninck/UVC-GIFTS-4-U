@@ -4,6 +4,7 @@
  * @module services/ProductService
  */
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { DELIVERY_DAYS_IN_STOCK, DELIVERY_DAYS_OUT_OF_STOCK } from '../lib/delivery.js';
 import { NotFoundError } from '../lib/errors.js';
 import type { PaginationParams } from '../lib/pagination.js';
 import type { Product, ProductList } from '../types/index.js';
@@ -28,7 +29,7 @@ function toProduct(row: ProductRow): Product {
     unit_price: row.unitPrice.toNumber(),
     stock_level: row.cachedStockLevel,
     in_stock: inStock,
-    expected_delivery_days: inStock ? 6 : 14,
+    expected_delivery_days: inStock ? DELIVERY_DAYS_IN_STOCK : DELIVERY_DAYS_OUT_OF_STOCK,
   };
 }
 

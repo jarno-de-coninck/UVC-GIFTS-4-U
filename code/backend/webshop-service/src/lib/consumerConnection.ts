@@ -4,8 +4,6 @@
  * Kept in its own module so the app and server can share it, while tests can construct their own
  * instances instead. Creating it does not connect yet: `server.ts` calls `connect()` on startup.
  *
- * Separate from `lib/rabbitmq.ts`, which only publishes orders to the `orders` exchange (starter code).
- *
  * @module lib/consumerConnection
  */
 import type { ChannelModel } from 'amqplib';

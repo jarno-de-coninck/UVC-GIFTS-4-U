@@ -4,16 +4,45 @@
  * @module types
  */
 
-/** What a customer sends when placing an order. */
-export interface OrderInput {
-  product: string;
-  quantity: number;
+/** `Personalisation` from products/api-message-design.md: `text` for TEXT, `asset_url` for PHOTO and LOGO. */
+export interface Personalisation {
+  type: 'PHOTO' | 'TEXT' | 'LOGO';
+  text?: string;
+  asset_url?: string;
 }
 
-/** An order as published to the message broker. */
-export interface Order extends OrderInput {
-  id: string;
-  createdAt: string;
+/** `OrderLine` from products/api-message-design.md. No personalisation means a blank product. */
+export interface OrderLine {
+  order_item_id: string;
+  sku: string;
+  quantity: number;
+  personalisation?: Personalisation;
+}
+
+/** `Address` from products/api-message-design.md. */
+export interface Address {
+  street: string;
+  postal_code: string;
+  city: string;
+  /** 2-letter code, for example `NL` */
+  country: string;
+}
+
+/** The Order resource of products/api-specification.md, as `POST /orders` returns it (without `history`). */
+export interface Order {
+  order_id: string;
+  order_number: string;
+  status: string;
+  /** True for B2B */
+  is_priority: boolean;
+  payment_status: 'PAID' | 'FAILED';
+  /** Calculated from the items */
+  total: number;
+  promised_delivery_date: string;
+  /** Filled when an item can't be delivered within 6 days */
+  delivery_warning: string | null;
+  delivery_address: Address;
+  items: OrderLine[];
 }
 
 /**
@@ -36,20 +65,4 @@ export interface ProductList {
   page: number;
   page_size: number;
   total: number;
-}
-
-/**
- * Anything that can publish messages to an exchange.
- *
- * Services depend on this interface instead of on RabbitMQ directly, so the
- * broker can be swapped out (or faked in tests) without changing the service.
- */
-export interface MessagePublisher {
-  /**
-   * Publishes a message to an exchange.
-   *
-   * @param exchange - Name of the exchange to publish to.
-   * @param message - Any JSON-serialisable value.
-   */
-  publish(exchange: string, message: unknown): void;
 }
