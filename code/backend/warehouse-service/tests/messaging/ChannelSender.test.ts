@@ -15,7 +15,7 @@ const sampleEvent: WarehouseEvent = {
   correlation_id: RESTOCK_ID,
   data: {
     restock_order_id: RESTOCK_ID,
-    sku: 'MUG-001',
+    sku: 'MUG-WHT-330ML-001',
     quantity_ordered: 50,
     trigger_type: 'AUTOMATIC',
     requested_delivery_date: '2026-12-21T14:00:00Z',

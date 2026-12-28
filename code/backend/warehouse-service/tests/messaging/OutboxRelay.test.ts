@@ -15,7 +15,7 @@ function makeStockLevelChangedEvent(delta: number, overrides: Partial<WarehouseE
     producer: 'WAREHOUSE',
     correlation_id: randomUUID(),
     data: {
-      sku: 'MUG-001',
+      sku: 'MUG-WHT-330ML-001',
       product_name: 'Mug',
       quantity_on_hand: 200 + delta,
       quantity_reserved: 0,

@@ -17,12 +17,15 @@ export const orderReceived: OrderReceived = {
   order_id: ORDER_ID,
   order_number: 'G4U-2026-000123',
   customer_type: 'B2B',
+  is_priority: true,
   // SKU format: <product>-<colour>-<size>-<number>
   items: [
     { order_item_id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', sku: 'TSH-WHT-M-001', quantity: 2 },
     { order_item_id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e', sku: 'TSH-BLK-L-001', quantity: 1 },
   ],
   promised_delivery_date: '2026-12-02T17:00:00Z',
+  // A few minutes before OCCURRED_AT: the webshop sends the event after the payment
+  placed_at: '2026-11-26T14:00:00Z',
 };
 
 type ExceptionInfo = ExceptionEvent['exception'];

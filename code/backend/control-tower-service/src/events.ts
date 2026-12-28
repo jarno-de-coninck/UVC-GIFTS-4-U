@@ -5,7 +5,7 @@
  * @module events
  */
 import { z } from 'zod';
-import { ExceptionType, ReturnReason } from './generated/prisma/enums.js';
+import { ExceptionType, ReturnReason, ReturnResolution } from './generated/prisma/enums.js';
 
 /** The envelope around every message. `data` is checked per event type in handlers.ts. */
 export const envelopeSchema = z.object({
@@ -30,9 +30,12 @@ export const orderReceivedSchema = z.object({
   order_id: z.uuid(),
   order_number: z.string().min(1),
   customer_type: z.enum(['B2B', 'B2C']),
+  is_priority: z.boolean(),
   items: z.array(z.object({ order_item_id: z.uuid(), sku: z.string().min(1), quantity: z.int().min(1) })).min(1),
   /** ISO 8601 timestamp, for example `2026-12-02T17:00:00Z` */
   promised_delivery_date: z.iso.datetime(),
+  /** When the customer placed the order */
+  placed_at: z.iso.datetime(),
 });
 export type OrderReceived = z.infer<typeof orderReceivedSchema>;
 
@@ -63,6 +66,8 @@ export const restockConfirmedSchema = restockOrderedSchema.extend({
 
 /** The parts of a problem event the Control Tower uses: its ExceptionInfo (products/api-message-design.md). */
 export const exceptionEventSchema = z.object({
+  /** The SKU that is short: only stock.out_of_stock sends it */
+  sku: z.string().min(1).optional(),
   exception: z.object({
     // The Prisma enum, so the message and the database accept the same exception types
     exception_type: z.enum(ExceptionType),
@@ -99,6 +104,8 @@ export const shipmentSchema = z.object({
 /** The parts of the `return.resolved` data the Control Tower uses so far. Other fields are allowed and ignored. */
 export const returnResolvedSchema = z.object({
   return_id: z.uuid(),
+  // The Prisma enum, so the message and the database accept the same outcomes
+  resolution: z.enum(ReturnResolution),
 });
 
 /** The parts of the `return.received` data the Control Tower uses so far. Other fields are allowed and ignored. */

@@ -3,6 +3,7 @@
   import ActionDialog from '#lib/components/organisms/ActionDialog.svelte';
   import AffectedOrdersDialog from '#lib/components/organisms/AffectedOrdersDialog.svelte';
   import { requestAction } from '#lib/api.js';
+  import { Cooldown } from '#lib/cooldown.svelte.js';
   import { button, field, label } from '#lib/styles.js';
   import type { StockItem } from '#lib/types.js';
 
@@ -15,6 +16,8 @@
   let status = $state('');
   /** The short SKU whose affected orders are open in a dialog, or '' when none is */
   let shortSku = $state('');
+  /** Disables "Extra restock" for 5 seconds after a request was sent (US-CT-30 AC5) */
+  const cooldown = new Cooldown();
 
   /** Nothing left to sell. Below 0 too: the Warehouse should never send that, but the stock card must still be right. */
   const isOutOfStock = ({ current_stock }: StockItem) => current_stock <= 0;
@@ -85,7 +88,9 @@
     <p class="text-sm opacity-70">No stock levels received yet</p>
   {/each}
   <!-- One action under the list, as the prototype does: buttons in every row don't fit in the sidebar -->
-  <button class="{button} mt-3 bg-page" disabled={stock.length === 0} onclick={openForm}>Extra restock</button>
+  <button class="{button} mt-3 bg-page" disabled={stock.length === 0 || cooldown.active} onclick={openForm}>
+    Extra restock
+  </button>
   {#if status}
     <p role="status" class="mt-3 font-semibold">{status}</p>
   {/if}
@@ -97,6 +102,7 @@
     description="The Warehouse orders it from Hong Kong Novelty Goods through the message broker."
     send={(reason) => requestAction({ action_type: 'EXTRA_RESTOCK', sku, quantity, reason })}
     onsent={() => {
+      cooldown.start();
       formOpen = false;
       status = `Extra restock sent for ${sku}`;
     }}

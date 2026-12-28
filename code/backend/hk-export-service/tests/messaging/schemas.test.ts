@@ -162,6 +162,40 @@ describe('restock.dispatched', () => {
 
     expect(isValid({ ...event, data })).toBe(false);
   });
+
+  describe('problem_dimension (US-HK-08 AC3)', () => {
+    it('accepts a partial delivery with QUANTITY', () => {
+      expect(isValid(restockDispatched())).toBe(true);
+    });
+
+    it('accepts a full dispatch without problem_dimension', () => {
+      const event = restockDispatched();
+      const data: Record<string, unknown> = { ...event.data, quantity_dispatched: 50, is_partial: false };
+      delete data.problem_dimension;
+
+      expect(isValid({ ...event, data })).toBe(true);
+    });
+
+    it('rejects a partial delivery without problem_dimension', () => {
+      const event = restockDispatched();
+      const data: Record<string, unknown> = { ...event.data };
+      delete data.problem_dimension;
+
+      expect(isValid({ ...event, data })).toBe(false);
+    });
+
+    it('rejects a partial delivery with another category than QUANTITY', () => {
+      const event = { ...restockDispatched(), data: { ...restockDispatched().data, problem_dimension: 'TIME' } };
+
+      expect(isValid(event)).toBe(false);
+    });
+
+    it('rejects a full dispatch with problem_dimension', () => {
+      const event = { ...restockDispatched(), data: { ...restockDispatched().data, quantity_dispatched: 50, is_partial: false } };
+
+      expect(isValid(event)).toBe(false);
+    });
+  });
 });
 
 describe('restock.delayed', () => {

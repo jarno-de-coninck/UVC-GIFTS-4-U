@@ -23,3 +23,19 @@ npm test         # Run the Vitest tests in tests/
 npm run lint     # Run ESLint
 npm run check    # Run svelte-check: types and Svelte warnings of every component
 ```
+
+## Browser check
+
+The Control Tower works in the latest Chrome, Edge and Firefox on a screen of 1366×768 (CT-NFR007, US-CT-45). The tests run in jsdom, which has no layout, so check this by hand in every browser after a change to the layout:
+
+1. Start everything with `docker compose up --build -d` in `code/backend` and open http://localhost:8080.
+2. Open the DevTools and set the window to 1366×768: the device toolbar in Chrome and Edge, responsive design mode in Firefox (both `Ctrl+Shift+M`).
+3. Check:
+   - Overview: the orders load, the status filter works and there is no horizontal scrollbar
+   - Live update: change the priority of an order in another window; the overview shows it without a reload
+   - Order detail page: the timeline, the issues and the actions
+   - Insights: the KPIs, the trends and the stock
+   - The fonts (IBM Plex Sans, Archivo Black) and the Material Icons show
+   - The console shows no errors
+
+Firefox does not wrap a line between a hyphen and a digit, so long codes like `G4U-2026-000123` go through the `BreakAtHyphens` atom, which lets them wrap after every hyphen in every browser.

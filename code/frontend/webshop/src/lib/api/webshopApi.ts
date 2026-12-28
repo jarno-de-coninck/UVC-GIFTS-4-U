@@ -34,3 +34,26 @@ export async function fetchProducts(fetchFn: typeof fetch = fetch, baseUrl?: str
   const body = (await response.json()) as ProductListPayload | Product[];
   return Array.isArray(body) ? body : body.data;
 }
+
+/**
+ * Fetches one product, or `null` when the catalogue has no product with this SKU.
+ */
+export async function fetchProduct(
+  sku: string,
+  fetchFn: typeof fetch = fetch,
+  baseUrl?: string
+): Promise<Product | null> {
+  const url = `${getWebshopApiBase(baseUrl)}/products/${encodeURIComponent(sku)}`;
+  const response = await fetchFn(url, {
+    headers: { Accept: 'application/json' }
+  });
+
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new Error(`Webshop API returned ${response.status}`);
+  }
+
+  return (await response.json()) as Product;
+}

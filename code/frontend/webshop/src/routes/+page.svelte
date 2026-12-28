@@ -1,13 +1,19 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import PageHeader from '#lib/components/molecules/PageHeader.svelte';
+  import CategoryFilter from '#lib/components/molecules/CategoryFilter.svelte';
   import ProductGrid from '#lib/components/organisms/ProductGrid.svelte';
   import { fetchProducts } from '#lib/api/webshopApi.js';
+  import { filterByCategory, type Category } from '#lib/productCategories.js';
+  import { onePerProduct } from '#lib/sku.js';
   import type { Product } from '#lib/types/product.js';
 
   let products = $state<Product[]>([]);
   let loading = $state(true);
   let error = $state<string | null>(null);
+  let category = $state<Category | 'all'>('all');
+
+  const visible = $derived(filterByCategory(onePerProduct(products), category));
 
   async function loadProducts() {
     try {
@@ -36,5 +42,6 @@
 {#if loading}
   <p class="text-muted">Loading gifts...</p>
 {:else}
-  <ProductGrid {products} />
+  <CategoryFilter selected={category} onselect={(chosen) => (category = chosen)} />
+  <ProductGrid products={visible} />
 {/if}

@@ -4,7 +4,17 @@
  * @module tests/lib/events
  */
 import { describe, it, expect } from 'vitest';
-import { eventKind } from '../../src/lib/events.js';
+import { eventKind, eventLabel } from '../../src/lib/events.js';
+
+/** Tests for US-CT-25: a flag shows in the timeline with a readable label. */
+describe('eventLabel', () => {
+  it.each([
+    ['order.flagged', 'Order flagged'],
+    ['order.unflagged', 'Flag removed']
+  ])('%s is "%s"', (event_type, label) => {
+    expect(eventLabel({ event_type, payload: {} })).toBe(label);
+  });
+});
 
 /** Tests for US-CT-21 AC5: issue and return events are marked in the timeline. */
 describe('eventKind', () => {

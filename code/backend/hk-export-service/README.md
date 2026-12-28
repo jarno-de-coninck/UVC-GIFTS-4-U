@@ -68,7 +68,7 @@ src/
 │   └── OutboxRelay.ts      # Background job that publishes unpublished outbox events in batches, every half second by default
 ├── restock/
 │   ├── deliveryDate.ts     # Expected delivery date (order date + 14 days) and the revised date after a delay
-│   ├── delayRestockOrder.ts    # Saves a dispatch delay, moves the expected delivery date and writes restock.delayed to the outbox
+│   ├── delayRestockOrder.ts    # Saves a dispatch delay, moves the expected delivery date and writes restock.delayed to the outbox; refuses a dispatched order
 │   ├── dispatchRestockOrder.ts # Dispatches (part of) an order and writes restock.dispatched and transport.requested to the outbox
 │   ├── restockOrderResource.ts # Turns a database row into the SupplierRestockOrder of the API
 │   ├── skuDimensions.ts    # Weight and volume of one item per SKU, and the parcel for a quantity
@@ -84,7 +84,7 @@ tests/
 ├── helpers/
 │   ├── connection.ts       # A fake open stream that records what is written to it
 │   ├── fakeChannel.ts      # A fake RabbitMQ channel: the test delivers messages and checks the acks and nacks
-│   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
+│   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file, and makes outbox writes fail for the rollback tests
 ├── consumers/
 │   └── RestockOrderConsumer.test.ts  # Valid orders saved as CONFIRMED with one restock.confirmed in the outbox and a live update, invalid ones and duplicates not saved, exactly once after a failed save or a redelivery
 ├── lib/
@@ -98,14 +98,14 @@ tests/
 │   ├── schemas.test.ts     # Valid events pass, missing or wrong fields fail
 │   ├── EventPublisher.test.ts  # Invalid events are logged and not sent
 │   ├── ChannelSender.test.ts   # Publishes persistent JSON, resolves on the confirm, rejects on a nack, a close or no channel
-│   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down, confirms 1 and 50 orders within 5 seconds, publishes a delay within 2 seconds
+│   └── OutboxRelay.test.ts     # Publishes and marks outbox events, keeps them while RabbitMQ is down, confirms 1 and 50 orders within 5 seconds, publishes a delay within 2 seconds, dispatch and delay keep working while RabbitMQ is down and their events are published in order afterwards
 ├── restock/
 │   ├── deliveryDate.test.ts    # + 14 days, also across a year boundary and in a leap year, and + delay days
-│   ├── delayRestockOrder.test.ts   # Saved exception, moved date, one valid restock.delayed in the outbox, a second delay, unknown order, live update
-│   ├── dispatchRestockOrder.test.ts  # DISPATCHED with quantity and time, one valid restock.dispatched and transport.requested in the outbox, parcel from the dispatched quantity, partial delivery and its rest, unknown SKU or order, already dispatched order and more than is open refused, live update only after a dispatch
+│   ├── delayRestockOrder.test.ts   # Saved exception, moved date, one valid restock.delayed in the outbox, a second delay, unknown order, live update, dispatched order refused, partly dispatched order delayed, everything rolled back when the outbox write fails
+│   ├── dispatchRestockOrder.test.ts  # DISPATCHED with quantity and time, one valid restock.dispatched and transport.requested in the outbox, parcel from the dispatched quantity, partial delivery and its rest, unknown SKU or order, already dispatched order and more than is open refused, everything rolled back when the outbox write fails, live update only after a dispatch
 │   └── skuDimensions.test.ts   # All 24 SKUs, parcel = unit × quantity rounded to grams, unknown SKU
 └── routes/
-    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404, stream answers as an event stream, dispatch 200 with both messages in the outbox, partial 200, 400 for invalid quantities, 404, 409 and 422, delay 202 with restock.delayed in the outbox and 404
+    └── restockOrders.test.ts   # List (fields, newest first, pages, 400), detail with exceptions, 404, stream answers as an event stream, dispatch 200 with both messages in the outbox, partial 200, 400 for invalid quantities, 404, 409 and 422, delay 202 with restock.delayed in the outbox, 400 for every invalid field, 404 and 409
 
 data/                       # Local SQLite databases (git-ignored)
 entrypoint.sh               # Docker start: runs the migrations, then the server
@@ -227,6 +227,27 @@ docker compose exec rabbitmq rabbitmqadmin delete queue name=try.restock-confirm
 
 The payload is the `restock.confirmed` for your order.
 
+### When RabbitMQ is down
+
+No HK event is lost when RabbitMQ is down (US-HK-10):
+
+- **One transaction (AC1).** A dispatch saves the order, `restock.dispatched` and `transport.requested` together, and a delay saves the exception, the new date and `restock.delayed` together. When writing the outbox fails, everything is rolled back, so there is never a change without its event or the other way around.
+- **HK keeps working (AC2).** The API only writes to the database, never to RabbitMQ, so `POST .../dispatch` and `POST .../scenarios/delay` still answer `200` and `202`. Their events stay pending: `published_at` is empty.
+- **Sent in order afterwards (AC3).** HK reconnects by itself (see [Startup and RabbitMQ](#startup-and-rabbitmq)). The first relay round after that publishes the pending events oldest first and sets `published_at`, which means sent.
+
+The relay only sorts on `created_at`. `restock.dispatched` and `transport.requested` of one dispatch are saved at the same moment, so `transport.requested` gets a `created_at` 1 ms later: otherwise their order would depend on how SQLite happens to read the rows. The time inside the events (`dispatched_at`, `occurred_at`) stays the same.
+
+**Try it yourself.** Stop RabbitMQ, dispatch or delay an order as in [Endpoints](#endpoints), and list the pending events:
+
+```bash
+docker compose stop rabbitmq
+# dispatch or delay a restock order here: HK still answers 200 or 202
+docker compose exec hk-export-service node -e 'const db = new (require("better-sqlite3"))(process.env.DATABASE_URL.replace("file:", "")); console.table(db.prepare("SELECT event_type, created_at, published_at FROM outbox_event WHERE published_at IS NULL ORDER BY created_at").all())'
+docker compose start rabbitmq
+```
+
+Wait until `/health` shows `"broker":"connected"` (up to about 30 seconds) and run the `node -e` line again: the list is empty, because every event was sent. Measured in Docker: a dispatch of 20 items and a delay while RabbitMQ was down left `restock.dispatched`, `transport.requested` and `restock.delayed` pending; 17 seconds after RabbitMQ started, HK was connected and all three were published within 20 ms, in that order.
+
 ### Confirming within 5 seconds
 
 A restock order is confirmed within 5 seconds, also when 50 arrive at once (US-HK-03). With the defaults, a confirmation waits about one relay round of 500 ms, and 50 confirmations fit in one round of 100. A larger interval or a smaller batch size makes HK slower, so keep `OUTBOX_RELAY_INTERVAL_MS` well below 5000 (and at 500 or less for scenarios, see below) and `OUTBOX_RELAY_BATCH_SIZE` at 50 or more.
@@ -294,7 +315,7 @@ After changing `prisma/schema.prisma`, create a new migration with `npm run pris
 | `GET` | `/restock-orders/stream` | Server-Sent Events: `data: restock-orders-changed` every time a restock order was saved, dispatched or delayed. See [Live updates](#live-updates) |
 | `GET` | `/restock-orders/:restockOrderId` | One restock order with its `exceptions`. `404` `NOT_FOUND` for an unknown id |
 | `POST` | `/restock-orders/:restockOrderId/dispatch` | Body `{ "quantity_dispatched": 50 }`. Adds `quantity_dispatched` to the order and sets `dispatched_at`; the order becomes `PARTIALLY_DISPATCHED` while part of it is still open and `DISPATCHED` when all is sent. Writes a `restock.dispatched` and a `transport.requested` to the outbox and returns the order. `400` `VALIDATION_FAILED` for a missing or invalid quantity, `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for an order that is already fully dispatched, `422` `BUSINESS_RULE_VIOLATED` for more than is still open |
-| `POST` | `/restock-orders/:restockOrderId/scenarios/delay` | Body `{ "reason": "Container ship delayed", "problem_dimension": "TIME", "delay_days": 5 }`. Saves a `DISPATCH_DELAY` exception, moves `expected_delivery_date` by `delay_days`, writes a `restock.delayed` to the outbox and returns `202` with the order. `404` `NOT_FOUND` for an unknown id |
+| `POST` | `/restock-orders/:restockOrderId/scenarios/delay` | Body `{ "reason": "Container ship delayed", "problem_dimension": "TIME", "delay_days": 5 }`. Saves a `DISPATCH_DELAY` exception, moves `expected_delivery_date` by `delay_days`, writes a `restock.delayed` to the outbox and returns `202` with the order. `400` `VALIDATION_FAILED` for a missing or invalid field (`delay_days` below 1 included), `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for an order that is already fully dispatched |
 
 The endpoints follow the HK Export section of [products/api-specification.md](../../../products/api-specification.md#hk-export). Each order is a `SupplierRestockOrder`: the `supplier_restock_order` columns in `snake_case` plus `exceptions` with its `dispatch_exception` rows. Dates are ISO 8601 in UTC, and `dispatched_at` is `null` until the order is dispatched:
 
@@ -361,9 +382,12 @@ HK can send less than ordered and the rest later (US-HK-05). The order keeps the
 | Order `quantity_dispatched` | 20 | 50 (the total) |
 | `restock.dispatched` `quantity_dispatched` | 20 | 30 (this shipment) |
 | `restock.dispatched` `is_partial` | `true` | `false`: nothing is open any more |
+| `restock.dispatched` `problem_dimension` | `QUANTITY` | left out |
 | `transport.requested` `parcel` | 20 items | 30 items |
 
 `dispatched_at` is the time of the latest shipment.
+
+A partial delivery is a quantity problem, so its `restock.dispatched` has `problem_dimension: QUANTITY` (US-HK-08 AC3), the same category field a delay has in its `exception`. A shipment that completes the order, also when everything is sent at once, has no problem and leaves the field out. The field is optional in the [API Message Design](../../../products/api-message-design.md#restockdispatched-event), so consumers that don't know it ignore it. The event contract refuses `QUANTITY` on a full dispatch and a partial delivery without it, so HK can't publish the wrong category.
 
 #### Invalid quantities
 
@@ -394,7 +418,25 @@ curl -X POST -H "Content-Type: application/json" \
 
 To see the `restock.delayed` event, catch it in a queue as in [Publishing events](#publishing-events-outbox), with routing key `restock.delayed`.
 
-For now the body is not checked: a missing `reason`, an unknown `problem_dimension`, a `delay_days` lower than 1 and an order that is already dispatched are not refused yet. That follows in CODE-HK-24.
+#### Refused delays
+
+A delay can only move the delivery date later (US-HK-07 AC3). These requests are refused and change nothing: no exception, no new date, nothing in the outbox and no live update.
+
+| Request | Answer |
+| --- | --- |
+| `delay_days` missing, 0, negative (an earlier date), not a whole number or text | `400` `VALIDATION_FAILED` with the zod message; for a number below 1 it says "a delay can only move the delivery date later" |
+| `reason` missing or empty | `400` `VALIDATION_FAILED` |
+| `problem_dimension` missing or not `QUANTITY`, `QUALITY` or `TIME` | `400` `VALIDATION_FAILED` |
+| An order that is already fully `DISPATCHED` | `409` `CONFLICT`: it has left HK, so it can't be delayed any more |
+
+The body is checked in the route before the database is read. A `PARTIALLY_DISPATCHED` order can still be delayed, because the rest has not left yet.
+
+```bash
+# 400: a negative delay_days would make the date earlier
+curl -X POST -H "Content-Type: application/json" \
+  -d '{"reason":"Container ship delayed","problem_dimension":"TIME","delay_days":-3}' \
+  http://127.0.0.1:3000/api/hk-export/restock-orders/aaaaaaaa-1111-4111-8111-111111111111/scenarios/delay
+```
 
 ### Live updates
 

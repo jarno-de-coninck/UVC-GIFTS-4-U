@@ -14,6 +14,42 @@ export interface InventoryItem {
   is_below_reorder_point: boolean;
 }
 
+export type StockMovementType =
+  | 'ORDER_RESERVATION'
+  | 'PHYSICAL_STORE_RESTOCK'
+  | 'RESTOCK_RECEIPT'
+  | 'RETURN_RECEIPT'
+  | 'ADJUSTMENT';
+
+export interface StockMovement {
+  movement_id: string;
+  sku: string;
+  movement_type: StockMovementType;
+  quantity_delta: number;
+  reference_id: string;
+  reason: string;
+  created_at: string;
+}
+
+export interface SeasonalThreshold {
+  threshold_id: string;
+  sku: string;
+  label: string;
+  min_stock_level: number;
+  batch_size: number;
+  start_date: string;
+  end_date: string;
+}
+
+export interface SeasonalThresholdInput {
+  sku: string;
+  label: string;
+  min_stock_level: number;
+  batch_size: number;
+  start_date: string;
+  end_date: string;
+}
+
 /**
  * Derives the display badge status from the API's availability and reorder flag.
  */

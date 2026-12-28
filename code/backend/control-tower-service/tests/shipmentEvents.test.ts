@@ -53,10 +53,13 @@ describe('shipment events', () => {
     expect(await statusOfOrder()).toBe('IN_TRANSIT');
   });
 
-  it('AC1: shipment.picked_up for another leg keeps the status', async () => {
+  it('AC4: a shipment event for the Warehouse → PRINTZ leg is saved in the event log of the order, but keeps the status', async () => {
     // The blank mugs going from the Warehouse to PRINTZ, for the same order
-    await handleEvent(envelope('shipment.picked_up', { ...shipment('WAREHOUSE_TO_PRINTZ'), picked_up_at: '2026-11-27T09:00:00Z' }, 'DHL'));
+    const event = envelope('shipment.picked_up', { ...shipment('WAREHOUSE_TO_PRINTZ'), picked_up_at: '2026-11-27T09:00:00Z' }, 'DHL');
 
+    await handleEvent(event);
+
+    expect(await prisma.orderEvent.findUnique({ where: { eventId: event.event_id } })).toMatchObject({ orderId: ORDER_ID });
     expect(await statusOfOrder()).toBe('READY_TO_SHIP');
   });
 

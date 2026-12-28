@@ -25,6 +25,9 @@ export interface Product {
   name: string;
   description: string;
   unit_price: number;
+  stock_level: number;
+  in_stock: boolean;
+  expected_delivery_days: number;
 }
 
 /** One page of products, in the same shape as every list in the API specification. */

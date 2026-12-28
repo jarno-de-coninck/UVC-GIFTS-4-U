@@ -305,6 +305,16 @@ curl -X POST http://localhost:4005/shipments/DHL-.../advance   # PICKED_UP, then
 curl -X POST http://localhost:4005/shipments/DHL-.../advance   # once more after DELIVERED: 409
 ```
 
+The DHL frontend reaches these endpoints through the API gateway, under `/api/dhl` (for example `GET http://localhost:3000/api/dhl/health`), as US-DHL-17 asks. The gateway removes the `/api/dhl` prefix and also handles CORS, so DHL itself needs no CORS setup.
+
+**Try it yourself.** From `code/backend`:
+
+```bash
+docker compose up --build -d dhl-service
+docker compose up --build -d --no-deps api-gateway-service   # --no-deps: the gateway's other upstreams are not needed for DHL
+curl http://localhost:3000/api/dhl/health
+```
+
 ---
 
 ## Environment Variables

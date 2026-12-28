@@ -8,6 +8,7 @@
 import { describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import { createTestDatabase } from './helpers/testDatabase.js';
 import { orderReceived, OCCURRED_AT } from './helpers/events.js';
+import type { OrderReceived } from '../src/events.js';
 
 createTestDatabase('test-order-received');
 
@@ -83,5 +84,28 @@ describe('handleOrderReceived', () => {
     });
 
     expect(order?.responsiblePartner?.name).toBe('WAREHOUSE');
+  });
+});
+
+/** Tests for US-CT-29: the lead time of an order starts when the customer placed it. */
+describe('handleOrderReceived order date', () => {
+  it('US-CT-29 AC1: saves placed_at as the order date, not the time of the event', async () => {
+    await handleOrderReceived(orderReceived, new Date(OCCURRED_AT));
+
+    expect(await prisma.trackedOrder.findUnique({ where: { orderId: orderReceived.order_id } })).toMatchObject({
+      placedAt: new Date('2026-11-26T14:00:00Z'),
+    });
+  });
+});
+
+/** Tests for US-CT-14: the overview needs the priority of every order. */
+describe('handleOrderReceived priority', () => {
+  it.each<[OrderReceived['customer_type'], boolean]>([
+    ['B2B', true],
+    ['B2C', false],
+  ])('US-CT-14 AC1: saves is_priority of a %s order as %s', async (customerType, isPriority) => {
+    await handleOrderReceived({ ...orderReceived, customer_type: customerType, is_priority: isPriority }, new Date(OCCURRED_AT));
+
+    expect(await prisma.trackedOrder.findUnique({ where: { orderId: orderReceived.order_id } })).toMatchObject({ isPriority });
   });
 });

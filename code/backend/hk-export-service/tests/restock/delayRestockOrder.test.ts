@@ -1,5 +1,5 @@
 /**
- * Tests for {@link delayRestockOrder} (US-HK-07 AC1 and AC2, US-HK-06 AC2).
+ * Tests for {@link delayRestockOrder} (US-HK-07 AC1, AC2 and AC3, US-HK-06 AC2, US-HK-10 AC1).
  *
  * Uses a real, migrated SQLite test database, so the tests prove what ends
  * up in the restock order, its exceptions and the outbox.
@@ -7,7 +7,7 @@
  * @module tests/restock/delayRestockOrder
  */
 import { describe, it, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
-import { createTestDatabase } from '../helpers/testDatabase.js';
+import { createTestDatabase, failOutboxWrites } from '../helpers/testDatabase.js';
 import { fakeConnection } from '../helpers/connection.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { subscribe } from '../../src/lib/live.js';
@@ -128,5 +128,55 @@ describe('delayRestockOrder', () => {
 
     expect(table.write).toHaveBeenCalledWith('data: restock-orders-changed\n\n');
     table.close();
+  });
+
+  it('rolls back the exception and the new date when writing restock.delayed to the outbox fails (US-HK-10 AC1)', async () => {
+    const before = await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } });
+    const table = fakeConnection();
+    subscribe(table.res);
+    // The outbox row is the last write, so the exception and the update were already done
+    const restore = await failOutboxWrites(prisma, 'restock.delayed');
+
+    try {
+      // Prisma replaces the trigger's message with its own, but names the call that failed
+      await expect(delayRestockOrder(prisma, RESTOCK_ORDER_ID, DELAY)).rejects.toThrow('outboxEvent.create()');
+    } finally {
+      await restore();
+    }
+
+    expect(await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } })).toEqual(before);
+    expect(await prisma.dispatchException.count()).toBe(0);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+    expect(table.write).not.toHaveBeenCalled();
+    table.close();
+  });
+
+  describe('an order that has left HK (US-HK-07 AC3)', () => {
+    /** Gives the test order a dispatch status, with 20 or all 50 items sent. */
+    const setStatus = (status: 'PARTIALLY_DISPATCHED' | 'DISPATCHED') =>
+      prisma.supplierRestockOrder.update({
+        where: { restockOrderId: RESTOCK_ORDER_ID },
+        data: { status, quantityDispatched: status === 'DISPATCHED' ? 50 : 20, dispatchedAt: new Date('2026-12-05T10:00:00Z') },
+      });
+
+    it('refuses to delay a fully DISPATCHED order and writes nothing', async () => {
+      const before = await setStatus('DISPATCHED');
+      const table = fakeConnection();
+      subscribe(table.res);
+
+      await expect(delayRestockOrder(prisma, RESTOCK_ORDER_ID, DELAY)).resolves.toEqual({ outcome: 'ALREADY_DISPATCHED' });
+
+      expect(await prisma.supplierRestockOrder.findUniqueOrThrow({ where: { restockOrderId: RESTOCK_ORDER_ID } })).toEqual(before);
+      expect(await prisma.dispatchException.count()).toBe(0);
+      expect(await prisma.outboxEvent.count()).toBe(0);
+      expect(table.write).not.toHaveBeenCalled();
+      table.close();
+    });
+
+    it('still delays a PARTIALLY_DISPATCHED order, because the rest has not left yet', async () => {
+      await setStatus('PARTIALLY_DISPATCHED');
+
+      await expect(delayRestockOrder(prisma, RESTOCK_ORDER_ID, DELAY)).resolves.toMatchObject({ outcome: 'DELAYED' });
+    });
   });
 });

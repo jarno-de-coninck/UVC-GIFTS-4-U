@@ -41,6 +41,20 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
+/** The events of this type in the history of the orders, with the partner that reported them. */
+const historyOf = (eventType: string) => prisma.orderEvent.findMany({ where: { eventType }, include: { partner: true } });
+
+/** The history event the Control Tower saves for the command it sent: same id, time and data as the command. */
+const historyEventFor = (command: { eventId: string; createdAt: Date; payload: unknown }, category: string) =>
+  expect.objectContaining({
+    eventId: command.eventId,
+    orderId: ORDER_ID,
+    category,
+    payload: command.payload,
+    occurredAt: command.createdAt,
+    partner: expect.objectContaining({ name: 'CONTROL_TOWER' }),
+  });
+
 /** Tests for US-CT-30: the employee starts an action at a partner. */
 describe('POST /actions', () => {
   it('AC1: saves a reprint for the Warehouse and answers 202 with the action', async () => {
@@ -77,6 +91,19 @@ describe('POST /actions', () => {
         },
       }),
     ]);
+  });
+
+  it('AC4: adds the reprint to the history of the order, at the time it was sent, by the Control Tower', async () => {
+    await request(app).post('/actions').send(reprint);
+
+    const [command] = await prisma.outboxEvent.findMany();
+    expect(await historyOf('reprint.requested')).toEqual([historyEventFor(command, 'REPRINT')]);
+  });
+
+  it('AC4: adds nothing to the history of the order when the reprint is refused', async () => {
+    await request(app).post('/actions').send({ ...reprint, quantity: 3 });
+
+    expect(await historyOf('reprint.requested')).toEqual([]);
   });
 
   it('answers 400 VALIDATION_FAILED and saves nothing when a field the reprint needs is missing', async () => {
@@ -146,6 +173,12 @@ describe('POST /actions with EXTRA_RESTOCK', () => {
         payload: { action_id: res.body.action_id, sku: 'MUG-WHT-330ML-001', quantity: 300, reason: 'Christmas peak' },
       }),
     ]);
+  });
+
+  it('AC4: adds nothing to an order history, because an extra restock is not about an order', async () => {
+    await request(app).post('/actions').send(extraRestock);
+
+    expect(await historyOf('restock.extra.requested')).toEqual([]);
   });
 
   it('answers 400 VALIDATION_FAILED and saves nothing without a quantity', async () => {
@@ -228,6 +261,15 @@ describe('POST /actions with REDELIVERY', () => {
 
     const [command] = await prisma.outboxEvent.findMany();
     expect(command.payload).toMatchObject({ new_address: newAddress });
+  });
+
+  it('AC4: adds the re-delivery to the history of the order, at the time it was sent, by the Control Tower', async () => {
+    await shipment('shipment.in_transit', 'PRINTZ_TO_CUSTOMER', 'JD014600006281230704', '2026-11-30T09:00:00Z');
+
+    await request(app).post('/actions').send(redelivery);
+
+    const [command] = await prisma.outboxEvent.findMany();
+    expect(await historyOf('shipment.redelivery.requested')).toEqual([historyEventFor(command, 'SHIPMENT')]);
   });
 
   it('answers 409 CONFLICT and saves nothing when there is no parcel to the customer yet', async () => {

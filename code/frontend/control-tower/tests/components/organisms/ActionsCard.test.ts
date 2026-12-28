@@ -6,7 +6,7 @@
  * @module tests/components/organisms/ActionsCard
  */
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, onTestFinished } from 'vitest';
 import ActionsCard from '../../../src/lib/components/organisms/ActionsCard.svelte';
 import { requestAction } from '../../../src/lib/api.js';
 import { ConflictError } from '../../../src/lib/errors.js';
@@ -48,6 +48,52 @@ describe('ActionsCard', () => {
     });
     expect(await screen.findByRole('status')).toHaveTextContent('Request sent');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('AC5: disables "Request reprint" for 5 seconds after the request was sent', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.mocked(requestAction).mockResolvedValueOnce();
+    render(ActionsCard, { props: { order: tshirtOrder } });
+    await fillInReprint();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    // Lets the sent request finish without moving the clock
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Request sent');
+    expect(screen.getByRole('button', { name: 'Request reprint' })).toBeDisabled();
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(screen.getByRole('button', { name: 'Request reprint' })).toBeDisabled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.getByRole('button', { name: 'Request reprint' })).toBeEnabled();
+  });
+
+  it('AC5: disables only the button that sent the request: a re-delivery after a reprint is another request', async () => {
+    vi.mocked(requestAction).mockResolvedValueOnce();
+    render(ActionsCard, { props: { order: { ...tshirtOrder, current_status: 'IN_TRANSIT' } } });
+    await fillInReprint();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+
+    await screen.findByRole('status');
+    expect(screen.getByRole('button', { name: 'Request reprint' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Request re-delivery' })).toBeEnabled();
+  });
+
+  it('AC5: disables "Request re-delivery" after its request was sent', async () => {
+    vi.mocked(requestAction).mockResolvedValueOnce();
+    render(ActionsCard, { props: { order: { ...tshirtOrder, current_status: 'IN_TRANSIT' } } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Request re-delivery' }));
+    await fireEvent.input(screen.getByLabelText('Reason'), { target: { value: 'Customer was not home' } });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+
+    await screen.findByRole('status');
+    expect(screen.getByRole('button', { name: 'Request re-delivery' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Request reprint' })).toBeEnabled();
   });
 
   it('AC1: keeps the form open with an error when the request fails', async () => {

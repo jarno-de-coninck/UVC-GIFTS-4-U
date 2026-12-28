@@ -17,3 +17,9 @@ export const EXCEPTION_LABELS = {
 
 /** The type of an exception, as `exception_type` in the API. */
 export type ExceptionType = keyof typeof EXCEPTION_LABELS;
+
+/** Readable label per follow-up status of an issue (US-CT-31), in the order the employee goes through them. */
+export const FOLLOW_UP_LABELS = { OPEN: 'Open', IN_PROGRESS: 'In progress', RESOLVED: 'Resolved' } as const;
+
+/** How far the follow-up of an issue is, as `follow_up_status` in the API. */
+export type FollowUpStatus = keyof typeof FOLLOW_UP_LABELS;

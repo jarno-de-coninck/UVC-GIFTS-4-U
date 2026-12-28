@@ -18,4 +18,10 @@ describe('GET /health', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ status: 'ok', service: 'webshop-service' });
   });
+
+  it('shows that the service is not connected to RabbitMQ yet, and still responds', async () => {
+    const res = await request(app).get('/health');
+
+    expect(res.body.broker).toBe('disconnected');
+  });
 });

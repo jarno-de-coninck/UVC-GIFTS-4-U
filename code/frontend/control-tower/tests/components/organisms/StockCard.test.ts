@@ -6,7 +6,7 @@
  * @module tests/components/organisms/StockCard
  */
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, onTestFinished } from 'vitest';
 import StockCard from '../../../src/lib/components/organisms/StockCard.svelte';
 import { fetchAffectedOrders, requestAction } from '../../../src/lib/api.js';
 import { order, stockItem } from '../../helpers/testData.js';
@@ -210,6 +210,38 @@ describe('StockCard extra restock', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The request could not be sent. Try again.');
     expect(screen.getByLabelText('Quantity')).toHaveValue(300);
+  });
+
+  it('AC5: disables "Extra restock" for 5 seconds after the request was sent', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.mocked(requestAction).mockResolvedValueOnce();
+    render(StockCard, { props: { stock } });
+    await fillInRestock();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    // Lets the sent request finish without moving the clock
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(screen.getByRole('button', { name: 'Extra restock' })).toBeDisabled();
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(screen.getByRole('button', { name: 'Extra restock' })).toBeDisabled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.getByRole('button', { name: 'Extra restock' })).toBeEnabled();
+  });
+
+  it('keeps "Extra restock" enabled when the request fails, so the employee can try again', async () => {
+    vi.mocked(requestAction).mockRejectedValueOnce(new Error('Could not send the request (500)'));
+    render(StockCard, { props: { stock } });
+    await fillInRestock();
+    await fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await screen.findByRole('alert');
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.getByRole('button', { name: 'Extra restock' })).toBeEnabled();
   });
 
   it('disables the extra restock while no stock levels were received', () => {

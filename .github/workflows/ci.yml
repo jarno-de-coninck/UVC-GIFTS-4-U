@@ -15,7 +15,6 @@ jobs:
       matrix:
         service:
           - api-gateway-service
-          - auth-service
           - control-tower-service
           - dhl-service
           - hk-export-service
@@ -165,6 +164,39 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: code/frontend/hk-export/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check
+        run: npm run check
+
+      - name: Run Vitest tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  printz-frontend:
+    runs-on: ubuntu-latest
+    name: printz-frontend
+    defaults:
+      run:
+        working-directory: code/frontend/printz
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: code/frontend/printz/package-lock.json
 
       - name: Install dependencies
         run: npm ci

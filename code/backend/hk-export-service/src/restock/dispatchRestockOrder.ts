@@ -28,7 +28,8 @@ export type DispatchResult =
  * publishes the events later.
  *
  * When less is sent than is still open, the order becomes
- * `PARTIALLY_DISPATCHED` and the event has `is_partial: true` (US-HK-05); the
+ * `PARTIALLY_DISPATCHED` and the event has `is_partial: true` (US-HK-05) and
+ * `problem_dimension: QUANTITY` (US-HK-08 AC3); the
  * rest can be dispatched later. When the rest is sent, the order becomes
  * `DISPATCHED`. The order keeps the total dispatched so far, while both
  * messages describe only this shipment.
@@ -73,6 +74,8 @@ export async function dispatchRestockOrder(
       quantity_dispatched: quantityDispatched,
       is_partial: isPartial,
       dispatched_at: dispatchedAt.toISOString(),
+      // A partial delivery is a quantity problem (US-HK-08 AC3); a full dispatch has no problem
+      ...(isPartial && { problem_dimension: 'QUANTITY' }),
     },
   } as const;
   const transport = transportRequestedEvent(restockOrderId, order.sku, quantityDispatched, dispatchedAt);
@@ -102,7 +105,8 @@ export async function dispatchRestockOrder(
         eventType: transport.event_type,
         correlationId: transport.correlation_id,
         payload: JSON.stringify(transport),
-        createdAt: dispatchedAt,
+        // 1 ms after restock.dispatched: the relay sorts on createdAt only, so this fixes which one goes first
+        createdAt: new Date(dispatchedAt.getTime() + 1),
       },
     }),
   ]);

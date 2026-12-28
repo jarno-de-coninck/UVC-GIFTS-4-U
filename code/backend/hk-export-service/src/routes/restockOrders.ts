@@ -7,6 +7,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { subscribe } from '../lib/live.js';
+import { ProblemDimension } from '../messaging/schemas.js';
 import { delayRestockOrder } from '../restock/delayRestockOrder.js';
 import { dispatchRestockOrder } from '../restock/dispatchRestockOrder.js';
 import { toRestockOrderResource } from '../restock/restockOrderResource.js';
@@ -20,6 +21,16 @@ const ListQuery = z.object({
 /** The body of a dispatch: a whole number of at least 1 (API specification). */
 const DispatchBody = z.object({
   quantity_dispatched: z.int().min(1),
+});
+
+/**
+ * The body of a delay (API specification). `delay_days` of at least 1, so the
+ * new date is always later than the current expected date (US-HK-07 AC3).
+ */
+const DelayBody = z.object({
+  reason: z.string().trim().min(1),
+  problem_dimension: ProblemDimension,
+  delay_days: z.int().min(1, { error: 'delay_days must be 1 or more: a delay can only move the delivery date later' }),
 });
 
 /**
@@ -131,17 +142,30 @@ export function createRestockOrdersRouter(db: PrismaClient): Router {
   /**
    * `POST /restock-orders/:restockOrderId/scenarios/delay` with `reason`,
    * `problem_dimension` and `delay_days` - saves the delay and returns `202`
-   * with the order, or `404` for an unknown order.
+   * with the order. `400` for a missing or invalid field, `404` for an
+   * unknown order and `409` for an order that is already fully dispatched.
    */
   router.post('/restock-orders/:restockOrderId/scenarios/delay', async (req, res, next) => {
     const { restockOrderId } = req.params;
-    const { reason, problem_dimension: problemDimension, delay_days: delayDays } = req.body;
+
+    const body = DelayBody.safeParse(req.body);
+    if (!body.success) {
+      res.status(400).json({ error: { code: 'VALIDATION_FAILED', message: z.prettifyError(body.error) } });
+      return;
+    }
+    const { reason, problem_dimension: problemDimension, delay_days: delayDays } = body.data;
 
     try {
       const result = await delayRestockOrder(db, restockOrderId, { reason, problemDimension, delayDays });
 
       if (result.outcome === 'NOT_FOUND') {
         res.status(404).json({ error: { code: 'NOT_FOUND', message: `Restock order ${restockOrderId} does not exist` } });
+        return;
+      }
+      if (result.outcome === 'ALREADY_DISPATCHED') {
+        res.status(409).json({
+          error: { code: 'CONFLICT', message: `Restock order ${restockOrderId} is already fully dispatched and cannot be delayed` },
+        });
         return;
       }
 
