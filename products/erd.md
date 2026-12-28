@@ -36,7 +36,7 @@ Manages the B2B-prioritised print queue, Control Tower reprint requests, daily p
 
 ![DHL ERD](/products/images/erd-dhl.png)
 
-Tracks all three supply chain legs, return shipments, and re-deliveries by `tracking_number`. `request_id` links a shipment to the `transport.requested` it came from; a re-delivery keeps the `request_id` of the original shipment. Van estimates are calculated from `weight_kg` and `volume_cm3` with the `VAN_CAPACITY` table (max weight and volume per van type), international customs checks use `origin_country` and `destination_country`, and delays and failures are logged on `SHIPMENT_EVENT` with their `exception_type`, problem dimension, reason and revised delivery date.
+Tracks all three supply chain legs, return shipments, and re-deliveries by `tracking_number`. `request_id` links a shipment to the `transport.requested` it came from; a re-delivery keeps the `request_id` of the original shipment. `correlation_id` is copied from that request, so every shipment event carries the order or restock order it belongs to, also for a return, where `reference_id` is the `return_id`. Van estimates are calculated from `weight_kg` and `volume_cm3` with the `VAN_CAPACITY` table (max weight and volume per van type), international customs checks use `origin_country` and `destination_country`, and delays and failures are logged on `SHIPMENT_EVENT` with their `exception_type`, problem dimension, reason and revised delivery date.
 
 ## Hong Kong Novelty Goods
 
