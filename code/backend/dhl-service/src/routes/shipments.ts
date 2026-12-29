@@ -6,6 +6,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { type PrismaClient, ShipmentStatus, TransportLeg } from '../generated/prisma/client.js';
+import { subscribe } from '../lib/live.js';
 import { advanceShipment } from '../shipments/advanceShipment.js';
 import { toShipmentResource, WITH_HISTORY } from '../shipments/shipmentResource.js';
 import { loadVanTypes } from '../shipments/vanEstimate.js';
@@ -76,7 +77,13 @@ export function createShipmentsRouter(db: PrismaClient): Router {
     }
   });
 
-  /** `GET /shipments/:trackingNumber` - one shipment with its van estimate and history, or `404`. */
+  /** `GET /shipments/stream` - Server-Sent Events: one message every time a shipment changed (US-DHL-05 AC2). */
+  router.get('/shipments/stream', (_req, res) => subscribe(res));
+
+  /**
+   * `GET /shipments/:trackingNumber` - one shipment with its van estimate and history, or `404`.
+   * Must stay below `/stream`, or "stream" is read as a tracking number.
+   */
   router.get('/shipments/:trackingNumber', async (req, res, next) => {
     const { trackingNumber } = req.params;
 

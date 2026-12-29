@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma, type PrismaClient, type Shipment } from '../generated/prisma/client.js';
+import { notifyShipmentsChanged } from '../lib/live.js';
 import { type ShipmentRegisteredEvent, TransportRequestedEvent } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
 import { formatAddress } from '../shipments/address.js';
@@ -50,7 +51,8 @@ export class TransportRequestConsumer {
    * with status `REGISTERED`, a unique tracking number (US-DHL-02 AC1) and a
    * link to its order, restock order or return through `reference_type` and
    * `reference_id` (US-DHL-02 AC2). The van estimate is calculated from the
-   * van capacity table (US-DHL-03) and sent in `shipment.registered`.
+   * van capacity table (US-DHL-03) and sent in `shipment.registered`. Every
+   * open table hears about the new shipment (US-DHL-05 AC2).
    *
    * An invalid message, for example one without `weight_kg` or `volume_cm3`,
    * is logged and nothing is saved (US-DHL-01 AC4). It resolves normally, so
@@ -77,6 +79,7 @@ export class TransportRequestConsumer {
     console.log(
       `Shipment ${shipment.trackingNumber} registered for ${data.leg} (${data.reference_type} ${data.reference_id}), ${vans.vanCount} × ${vans.vanType}, expected ${shipment.expectedDeliveryDate.toISOString()}`,
     );
+    notifyShipmentsChanged();
     return shipment;
   }
 
