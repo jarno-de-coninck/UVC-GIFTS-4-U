@@ -2,7 +2,9 @@
 
 The DHL frontend for GIFTS-4-U (DHL-TR001). It is a SvelteKit (Svelte 5, TypeScript) single-page app, styled with Tailwind CSS v4, with the same setup as the other frontends. It is kept simple on purpose: it is an internal tool to follow and move shipments. It only talks to `dhl-service` through the API gateway (`/api/dhl`).
 
-For now it only shows the start page. The shipments table, the status buttons and the scenario buttons are added in later issues.
+The Shipments page shows the newest 100 shipments from `GET /shipments`: tracking number, leg, the order, restock order or return it belongs to, status, van estimate and expected delivery date (US-DHL-05 AC1).
+
+The table updates itself (US-DHL-05 AC2): the page listens to `GET /shipments/stream` and reloads the list every time a shipment was saved or changed. When a reload fails, the table keeps the last list. The status buttons and the scenario buttons are added in later issues.
 
 ## Quick Start
 
@@ -44,7 +46,10 @@ npm run dev
 src/
 ├── app.html, app.css       # HTML shell, Tailwind and the DHL colours
 ├── lib/
-│   ├── api/dhlApi.ts       # Calls to the DHL API
+│   ├── api/dhlApi.ts       # Calls to the DHL API and the live stream
+│   ├── status.ts           # Readable labels for the status, leg and reference type
+│   ├── format.ts           # Date formatting
+│   ├── types.ts            # The Shipment type of the API
 │   └── components/         # atoms, molecules and organisms
 └── routes/                 # The Shipments page and the layout around it
 tests/                      # Vitest tests, mirroring src/

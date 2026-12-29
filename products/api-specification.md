@@ -275,9 +275,16 @@ The stock itself can't be changed through the API. It only changes through messa
 | Method | Path | Description | Success | Priority |
 |---|---|---|---|---|
 | GET | `/shipments` | All shipments, filter on `leg` and `status` | 200 Shipment[] | Must Have |
+| GET | `/shipments/stream` | Live updates of the shipments table (Server-Sent Events) | 200 `text/event-stream` | Must Have |
 | GET | `/shipments/{tracking_number}` | One shipment with its history | 200 Shipment | Must Have |
 | POST | `/shipments/{tracking_number}/advance` | Move to the next status and send the event | 200 Shipment | Must Have |
 | POST | `/shipments/{tracking_number}/scenarios` | Simulate an exception | 202 Shipment | Must Have |
+
+`GET /shipments/stream` works like the stream of HK Export: every time a shipment is saved or changed, it sends one message that only says something changed. The frontend then reloads `GET /shipments` (US-DHL-05 AC2).
+
+```text
+data: shipments-changed
+```
 
 ### Resources
 
