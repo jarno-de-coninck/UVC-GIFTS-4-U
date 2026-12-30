@@ -16,6 +16,7 @@ import type {
 } from '../messaging/incomingSchemas.js';
 import type { WarehouseEvent } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
+import { reserveWaitingOrders } from './priorityReservationService.js';
 
 export type RestockReceivedEventPayload = Extract<
   WarehouseEvent,
@@ -123,7 +124,7 @@ export async function handleRestockShipmentDelivered(
   const idempotencyKey = `restock-delivery:${event.data.shipment_id}`;
   const deliveredAt = new Date(event.data.delivered_at);
 
-  return db.$transaction(async (tx): Promise<RestockDeliveryResult> => {
+  const result = await db.$transaction(async (tx): Promise<RestockDeliveryResult> => {
     const duplicate = await tx.stockMovement.findUnique({ where: { idempotencyKey } });
     if (duplicate) {
       return { status: 'DUPLICATE' };
@@ -252,4 +253,10 @@ export async function handleRestockShipmentDelivered(
       event: restockReceivedEvent,
     };
   });
+
+  if (result.status === 'BOOKED') {
+    await reserveWaitingOrders(db);
+  }
+
+  return result;
 }

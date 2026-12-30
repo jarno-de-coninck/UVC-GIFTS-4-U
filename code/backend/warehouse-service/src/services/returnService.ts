@@ -12,6 +12,7 @@ import type {
 } from '../messaging/returnSchemas.js';
 import type { WarehouseEvent } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
+import { reserveWaitingOrders } from './priorityReservationService.js';
 
 export type ReturnReceivedEventPayload = Extract<
   WarehouseEvent,
@@ -93,7 +94,7 @@ export async function processReturnDelivery(
 
   const idempotencyKey = `return-delivery:${shipmentId}`;
 
-  return db.$transaction(async (tx): Promise<ProcessReturnDeliveryResult> => {
+  const result = await db.$transaction(async (tx): Promise<ProcessReturnDeliveryResult> => {
     const pending = await tx.pendingReturn.findUnique({ where: { returnId } });
     if (!pending) {
       return { status: 'NOT_FOUND' };
@@ -198,4 +199,10 @@ export async function processReturnDelivery(
 
     return { status: 'PROCESSED', restocked, event: returnReceivedEvent };
   });
+
+  if (result.status === 'PROCESSED' && result.restocked) {
+    await reserveWaitingOrders(db);
+  }
+
+  return result;
 }
