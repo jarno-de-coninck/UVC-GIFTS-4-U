@@ -1,6 +1,6 @@
 import type { OrderStatus } from './status.js';
 import type { Partner } from './partners.js';
-import type { ExceptionType } from './exceptions.js';
+import type { ExceptionType, FollowUpStatus } from './exceptions.js';
 import type { ReturnOutcome, ReturnReason, ReturnStep } from './returns.js';
 
 /** The OrderException resource of the Control Tower API: a problem a partner reported on an order. */
@@ -18,6 +18,21 @@ export type OrderException = {
   /** The partner that reported it and has to solve it (US-CT-10); null when the sender is not a supply chain partner */
   responsible_partner: Partner | null;
 };
+
+/** An OrderException in the list of all issues: with its order and how far its follow-up is (US-CT-31). */
+export type ListedException = OrderException & {
+  /** The order it is about */
+  order_id: string;
+  order_number: string;
+  /** What went wrong, in the words of the partner */
+  reason: string;
+  follow_up_status: FollowUpStatus;
+  /** Who solves it: a person or a partner; null when nobody is assigned */
+  assigned_to: string | null;
+};
+
+/** The body of `PATCH /exceptions/{exception_id}`: a field that is left out stays the same. */
+export type ExceptionChange = Partial<Pick<ListedException, 'assigned_to' | 'follow_up_status'>>;
 
 /** The newest return of an order, as part of a TrackedOrder. */
 export type OrderReturn = {
@@ -165,6 +180,31 @@ export type Kpi = {
   value: number | null;
   /** Null together with the value */
   status: KpiStatus | null;
+};
+
+/** The PartnerPerformance resource of the Control Tower API: how many problems one company reported in a period (US-CT-36). */
+export type PartnerPerformance = {
+  partner: Partner;
+  /** The delays it reported: in printing, in a shipment or in a restock */
+  delays: number;
+  /** The other problems it reported, for example a lost package */
+  errors: number;
+};
+
+/** The PartnerProblem resource of the Control Tower API: one of the delays or errors of a company (US-CT-36 AC4). */
+export type PartnerProblem = {
+  event_id: string;
+  kind: 'DELAY' | 'ERROR';
+  exception_type: ExceptionType;
+  /** The reason text from the partner */
+  reason: string;
+  /** ISO 8601 timestamp of when the partner reported it */
+  occurred_at: string;
+  /** Null for a problem of a restock, and for an order the Control Tower doesn't know */
+  order_id: string | null;
+  order_number: string | null;
+  /** The SKU that is short or restocked; null when the problem is not about one SKU */
+  sku: string | null;
 };
 
 /** The StockItem resource of the Control Tower API: the last known stock of one SKU. */

@@ -1,8 +1,8 @@
 # webshop
 
-The webshop frontend for GIFTS-4-U, where customers browse the six products. It is a SvelteKit (Svelte 5, TypeScript) single-page app that follows the prototype style, styled with Tailwind CSS v4 like the other frontends. It only talks to `webshop-service` through the API gateway (`/api/webshop`); the gateway route is added with US-WS-04, until then set `VITE_WEBSHOP_API_URL=http://localhost:4002` to reach the service directly.
+The webshop frontend for GIFTS-4-U, where customers browse the six products. It is a SvelteKit (Svelte 5, TypeScript) single-page app that follows the prototype style, styled with Tailwind CSS v4 like the other frontends. It only talks to `webshop-service` through the API gateway (`/api/webshop`).
 
-For now it has the product overview and a page per product, with a category filter. Stock and delivery times follow with US-WS-02. The cart, checkout and personalisation follow in other epics. The image of a product is a Material icon on a coloured tile until there are product photos.
+For now it has the product overview and a page per product, with a category filter. The page of a product shows "In stock" and the delivery time of 6 days, or "Out of stock" and the longer delivery time (US-WS-02 AC1-2). Every card shows "In stock" when any colour or size of the product is in stock, and "Out of stock" when none is (US-WS-02). The cart, checkout and personalisation follow in other epics. The image of a product is a Material icon on a coloured tile until there are product photos.
 
 ## Quick Start
 
@@ -32,8 +32,8 @@ cp .env.example .env
 
 | Route | What |
 | --- | --- |
-| `/` | All gifts: a card per product with its image, name and price, and a category filter (US-WS-01) |
-| `/products/[sku]` | One gift with its description |
+| `/` | All gifts: a card per product with its image, name, price and stock status, and a category filter (US-WS-01, US-WS-02). The API has a row per SKU; a product with several colours and sizes gets one card |
+| `/products/[sku]` | One gift with its description, "In stock" or "Out of stock" and the delivery time (US-WS-02), and the choice of colour and size. Each choice is its own SKU, so it links to the page of that SKU |
 
 ## Structure (Atomic Design)
 
@@ -45,14 +45,17 @@ src/
 │   ├── api/webshopApi.ts   # fetchProducts(), fetchProduct() and getWebshopApiBase(): the webshop API through the gateway
 │   ├── assets/favicon.svg
 │   ├── components/
+│   │   ├── atoms/StockBadge.svelte           # "In stock" or "Out of stock"
 │   │   ├── molecules/CategoryFilter.svelte   # The buttons to filter the products by category
 │   │   ├── molecules/PageHeader.svelte       # Page title with an optional subtitle
 │   │   ├── molecules/ProductCard.svelte      # One product in the overview
+│   │   ├── molecules/VariantPicker.svelte    # The colours and sizes of one product
 │   │   ├── organisms/AppHeader.svelte        # GIFTS 4 U logo and the navigation
 │   │   ├── organisms/ProductGrid.svelte      # The cards of all products
 │   │   └── organisms/ProductDetail.svelte    # The page content of one product
-│   ├── productCategories.ts # The category of each SKU and the filter on it (US-WS-01 AC2)
-│   ├── productVisuals.ts   # The icon and colour tile of each SKU, until there are product photos
+│   ├── productCategories.ts # The category of each product and the filter on it (US-WS-01 AC2)
+│   ├── productVisuals.ts   # The icon and colour tile of each product, until there are product photos
+│   ├── sku.ts              # Reads the product, colour and size from a SKU, and groups SKUs per product, and whether any SKU of a product is in stock
 │   ├── types/product.ts    # The Product type of the API and the formatting of the price
 │   └── index.ts            # Exports of src/lib, imported as #lib
 └── routes/

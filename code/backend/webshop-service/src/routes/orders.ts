@@ -1,8 +1,7 @@
 /**
- * Order routes for the webshop-service.
+ * Order routes for the webshop-service (products/api-specification.md, Webshop).
  *
- * Routes only translate HTTP to service calls; the logic lives in
- * {@link OrderService}.
+ * Routes only translate HTTP to service calls; the logic lives in {@link OrderService}.
  *
  * @module routes/orders
  */
@@ -13,18 +12,22 @@ import { orderService } from '../services/index.js';
 export const ordersRouter = Router();
 
 /**
- * `POST /orders` - places an order.
- *
- * Responds with `202 Accepted` and the published order: the order has been
- * handed to RabbitMQ, but subscribers (e.g. the warehouse) process it later.
+ * `POST /orders` - places an order of a guest and saves it with its items and their personalisation.
+ * Responds `201` with the Order resource, or `400 VALIDATION_FAILED` for an invalid body or an unknown SKU.
  *
  * @example
  * // Request
- * POST /orders  { "product": "Printed mug", "quantity": 2 }
- * // Response 202
- * { "id": "c1d6…", "product": "Printed mug", "quantity": 2, "createdAt": "2026-11-18T15:39:18.011Z" }
+ * POST /orders
+ * { "items": [{ "sku": "MUG-WHT-330ML-001", "quantity": 2, "personalisation": { "type": "TEXT", "text": "Happy birthday" } }],
+ *   "delivery_address": { "street": "Edisonweg 4", "postal_code": "4382 NW", "city": "Vlissingen", "country": "NL" },
+ *   "payment_method": "IDEAL", "guest": { "email": "sam@example.com", "full_name": "Sam de Vries" } }
+ * // Response 201
+ * { "order_id": "…", "order_number": "G4U-2026-000001", "status": "ORDER_RECEIVED", "total": 29.9, … }
  */
-ordersRouter.post('/', (req, res) => {
-  const order = orderService.placeOrder(req.body);
-  res.status(202).json(order);
+ordersRouter.post('/', async (req, res, next) => {
+  try {
+    res.status(201).json(await orderService.placeOrder(req.body));
+  } catch (err) {
+    next(err);
+  }
 });

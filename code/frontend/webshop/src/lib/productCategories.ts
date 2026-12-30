@@ -1,3 +1,5 @@
+import { parseSku } from './sku.js';
+
 /** The categories a customer can filter the products on. */
 export type Category = 'clothing' | 'drinkware' | 'home' | 'accessories';
 
@@ -9,19 +11,19 @@ export const CATEGORIES: { id: Category; label: string }[] = [
   { id: 'accessories', label: 'Accessories' }
 ];
 
-/** The category of each product of the fixed catalogue (WS-FR001), by SKU. */
-const CATEGORY_BY_SKU: Record<string, Category> = {
-  'TSH-001': 'clothing',
-  'MUG-001': 'drinkware',
-  'STF-001': 'home',
-  'CSH-001': 'home',
-  'DUV-001': 'home',
-  'PHC-001': 'accessories'
+/** The category of each product of the fixed catalogue (WS-FR001), by the type in its SKU. */
+const CATEGORY_BY_TYPE: Record<string, Category> = {
+  TSH: 'clothing',
+  MUG: 'drinkware',
+  STF: 'home',
+  CSH: 'home',
+  DUV: 'home',
+  PHC: 'accessories'
 };
 
 /** The category of a SKU, `undefined` for a SKU that is not in the catalogue. */
 export function getCategory(sku: string): Category | undefined {
-  return CATEGORY_BY_SKU[sku];
+  return CATEGORY_BY_TYPE[parseSku(sku)?.type ?? ''];
 }
 
 /** Keeps the products of one category, or all products for `'all'`. */

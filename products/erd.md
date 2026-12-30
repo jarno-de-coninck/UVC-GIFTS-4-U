@@ -12,7 +12,7 @@ Editable draw.io source: [`products/images/erd.drawio`](/products/images/erd.dra
 
 ![Control Tower ERD](/products/images/erd-control-tower.png)
 
-Stores live order and stock read-models built from partner events, a 12-month event timeline (`event_id` prevents duplicate processing), normalized `PARTNER` and `USER` tables for traceability and exception assignment, plus partner actions and messages. `ORDER_EXCEPTION` links optionally (`0..1`) to `ORDER_EVENT`, and `NOTIFICATION` references its `TRACKED_ORDER` and optionally (`0..1`) the `ORDER_EXCEPTION` it is about: a lead time alert has no exception (FR028). A flag of the employee is not an exception: it sets `is_flagged` on `TRACKED_ORDER`, and its issue and responsible partner are in the `payload` of its `ORDER_EVENT` (FR017). `ORDER_RETURN` follows each return of an order from request to agreed outcome (FR007), keyed by the `return_id` of the return events. Derived flags like stock risk are calculated from `current_stock` and `reorder_point` instead of stored.
+Stores live order and stock read-models built from partner events, a 12-month event timeline (`event_id` prevents duplicate processing), normalized `PARTNER` and `USER` tables for traceability, plus partner actions and messages. `assigned_to` on `ORDER_EXCEPTION` is text, not a link to `USER`: the employee types a person or a partner, and there are no user accounts (FR023, FR031). `ORDER_EXCEPTION` links optionally (`0..1`) to `ORDER_EVENT`, and `NOTIFICATION` references its `TRACKED_ORDER` and optionally (`0..1`) the `ORDER_EXCEPTION` it is about: a lead time alert has no exception (FR028). A flag of the employee is not an exception: it sets `is_flagged` on `TRACKED_ORDER`, and its issue and responsible partner are in the `payload` of its `ORDER_EVENT` (FR017). `ORDER_RETURN` follows each return of an order from request to agreed outcome (FR007), keyed by the `return_id` of the return events. Derived flags like stock risk are calculated from `current_stock` and `reorder_point` instead of stored.
 
 ## Webshop
 
@@ -36,7 +36,7 @@ Manages the B2B-prioritised print queue, Control Tower reprint requests, daily p
 
 ![DHL ERD](/products/images/erd-dhl.png)
 
-Tracks all three supply chain legs, return shipments, and re-deliveries by `tracking_number`. `request_id` links a shipment to the `transport.requested` it came from; a re-delivery keeps the `request_id` of the original shipment. Van estimates are calculated from `weight_kg` and `volume_cm3` with the `VAN_CAPACITY` table (max weight and volume per van type), international customs checks use `origin_country` and `destination_country`, and delays and failures are logged on `SHIPMENT_EVENT` with their `exception_type`, problem dimension, reason and revised delivery date.
+Tracks all three supply chain legs, return shipments, and re-deliveries by `tracking_number`. `request_id` links a shipment to the `transport.requested` it came from; a re-delivery keeps the `request_id` of the original shipment. `correlation_id` is copied from that request, so every shipment event carries the order or restock order it belongs to, also for a return, where `reference_id` is the `return_id`. Van estimates are calculated from `weight_kg` and `volume_cm3` with the `VAN_CAPACITY` table (max weight and volume per van type), international customs checks use `origin_country` and `destination_country`, and delays and failures are logged on `SHIPMENT_EVENT` with their `exception_type`, problem dimension, reason and revised delivery date.
 
 ## Hong Kong Novelty Goods
 

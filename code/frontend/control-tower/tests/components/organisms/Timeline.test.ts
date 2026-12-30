@@ -148,6 +148,28 @@ describe('Timeline with a priority change', () => {
   });
 });
 
+/** Tests for US-CT-32 AC3: a message to a partner shows in the timeline. */
+describe('Timeline with a message to a partner', () => {
+  it('AC3: shows the partner, the text and the time of the message, as a normal event', () => {
+    const message = orderEvent({
+      event_type: 'partner.message.sent',
+      producer: 'CONTROL_TOWER',
+      occurred_at: '2026-12-01T09:00:00.000Z',
+      payload: { recipient: 'HK_EXPORT', body: 'When do the mugs arrive?' }
+    });
+
+    render(Timeline, { props: { events: [message] } });
+
+    const item = screen.getByRole('listitem');
+    // The readable name of the partner, not its code
+    expect(item).toHaveTextContent('Message sent to Hong Kong Novelty Goods');
+    expect(item).toHaveTextContent('1 Dec, 10:00');
+    expect(item).toHaveTextContent('Control Tower');
+    expect(screen.getByText('When do the mugs arrive?')).toBeInTheDocument();
+    expect(screen.queryByText('Issue')).not.toBeInTheDocument();
+  });
+});
+
 /** Tests for US-CT-25: a flag shows in the timeline with the issue the employee described. */
 describe('Timeline with a flag', () => {
   const FLAG = { issue: 'Wrong logo on the mugs', responsible_partner: 'PRINTZ' };

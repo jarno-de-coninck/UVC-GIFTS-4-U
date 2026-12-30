@@ -106,7 +106,7 @@ export type TransportRequestedEvent = z.infer<typeof TransportRequestedEvent>;
 // Outgoing
 
 /** The fields every shipment event has (ShipmentBase); they link the tracking number to its order (US-DHL-02 AC3). */
-const ShipmentBase = z.object({
+export const ShipmentBase = z.object({
   shipment_id: uuid,
   tracking_number: z.string().regex(TRACKING_NUMBER_PATTERN),
   request_id: uuid,
@@ -116,6 +116,8 @@ const ShipmentBase = z.object({
   reference_id: uuid,
   is_redelivery: z.boolean(),
 });
+
+export type ShipmentBase = z.infer<typeof ShipmentBase>;
 
 export const ShipmentRegisteredData = ShipmentBase.extend({
   expected_delivery_date: timestamp,
@@ -128,7 +130,40 @@ export const ShipmentRegisteredEvent = envelope(RoutingKey.SHIPMENT_REGISTERED, 
 
 export type ShipmentRegisteredEvent = z.infer<typeof ShipmentRegisteredEvent>;
 
+export const ShipmentPickedUpData = ShipmentBase.extend({
+  picked_up_at: timestamp,
+});
+
+/** `shipment.picked_up`: the shipment was collected at the origin (US-DHL-04 AC1). */
+export const ShipmentPickedUpEvent = envelope(RoutingKey.SHIPMENT_PICKED_UP, ShipmentPickedUpData, z.literal('DHL'));
+
+export type ShipmentPickedUpEvent = z.infer<typeof ShipmentPickedUpEvent>;
+
+export const ShipmentInTransitData = ShipmentBase.extend({
+  /** Optional in the API Message Design; DHL does not track locations yet. */
+  location: nonEmpty.optional(),
+});
+
+/** `shipment.in_transit`: the shipment is on its way (US-DHL-04 AC2). */
+export const ShipmentInTransitEvent = envelope(RoutingKey.SHIPMENT_IN_TRANSIT, ShipmentInTransitData, z.literal('DHL'));
+
+export type ShipmentInTransitEvent = z.infer<typeof ShipmentInTransitEvent>;
+
+export const ShipmentDeliveredData = ShipmentBase.extend({
+  delivered_at: timestamp,
+});
+
+/** `shipment.delivered`: the shipment arrived at its destination (US-DHL-04 AC3). */
+export const ShipmentDeliveredEvent = envelope(RoutingKey.SHIPMENT_DELIVERED, ShipmentDeliveredData, z.literal('DHL'));
+
+export type ShipmentDeliveredEvent = z.infer<typeof ShipmentDeliveredEvent>;
+
 /** Any event DHL may publish; `event_type` picks the schema to check against. */
-export const DhlEvent = z.discriminatedUnion('event_type', [ShipmentRegisteredEvent]);
+export const DhlEvent = z.discriminatedUnion('event_type', [
+  ShipmentRegisteredEvent,
+  ShipmentPickedUpEvent,
+  ShipmentInTransitEvent,
+  ShipmentDeliveredEvent,
+]);
 
 export type DhlEvent = z.infer<typeof DhlEvent>;

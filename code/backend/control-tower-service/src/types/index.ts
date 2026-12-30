@@ -3,7 +3,7 @@
  *
  * @module types
  */
-import type { ActionStatus, ActionType, ExceptionType, OrderStatus, RestockStatus, ReturnReason, ReturnResolution, ReturnStep } from '../generated/prisma/enums.js';
+import type { ActionStatus, ActionType, ExceptionType, FollowUpStatus, OrderStatus, RestockStatus, ReturnReason, ReturnResolution, ReturnStep } from '../generated/prisma/enums.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 /** The OrderException resource: a problem a partner reported on an order. More fields are added per acceptance criterion. */
@@ -24,6 +24,27 @@ export interface OrderException {
   created_at: string;
   /** The partner that reported it and has to solve it, for example `DHL` (US-CT-10); null when the sender is not a supply chain partner */
   responsible_partner: string | null;
+}
+
+/** An OrderException in `GET /exceptions`: with its order and how far its follow-up is (US-CT-31). */
+export interface ListedException extends OrderException {
+  /** The order it is about */
+  order_id: string;
+  order_number: string;
+  /** The reason text from the partner */
+  reason: string;
+  /** OPEN for a new issue (US-CT-31 AC2) */
+  follow_up_status: FollowUpStatus;
+  /** Who solves it: a person or a partner, as the employee typed it (US-CT-31 AC1); null when nobody is assigned */
+  assigned_to: string | null;
+}
+
+/** The filters of `GET /exceptions`; a filter that is left out filters nothing. */
+export interface ExceptionFilters {
+  /** Only the issues with one of these follow-up statuses */
+  followUpStatuses?: FollowUpStatus[];
+  /** True: only the issues of the open orders of the overview, so not those of a delivered order that needs nothing anymore */
+  openOrdersOnly?: boolean;
 }
 
 /** One item of a TrackedOrder, from TRACKED_ORDER_ITEM. */
@@ -186,6 +207,34 @@ export interface Kpi {
   value: number | null;
   /** Null together with the value: no data, so no colour */
   status: KpiStatus | null;
+}
+
+/** The PartnerPerformance resource: how many problems one company reported in a period (US-CT-36). */
+export interface PartnerPerformance {
+  /** The Partner, for example `DHL` */
+  partner: string;
+  /** The delays it reported: in printing, in a shipment or in a restock */
+  delays: number;
+  /** The other problems it reported, for example a lost package */
+  errors: number;
+}
+
+/** The PartnerProblem resource: one of the delays or errors a PartnerPerformance counts (US-CT-36 AC4). */
+export interface PartnerProblem {
+  /** The event that reported it */
+  event_id: string;
+  kind: 'DELAY' | 'ERROR';
+  /** ExceptionType from products/api-message-design.md, for example `LOST_PACKAGE` */
+  exception_type: ExceptionType;
+  /** The reason text from the partner */
+  reason: string;
+  /** ISO 8601 timestamp of when the partner reported it */
+  occurred_at: string;
+  /** The order it is about; null for a problem of a restock, and for an order the Control Tower doesn't know */
+  order_id: string | null;
+  order_number: string | null;
+  /** The SKU that is short or restocked; null when the problem is not about one SKU */
+  sku: string | null;
 }
 
 /** The days the insights are about, as dates in Amsterdam; both days are included. */

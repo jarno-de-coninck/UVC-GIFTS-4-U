@@ -22,7 +22,7 @@ describe('webshopApi', () => {
       headers: { Accept: 'application/json' }
     });
     expect(products).toHaveLength(6);
-    expect(products[2].sku).toBe('MUG-001');
+    expect(products[2].sku).toBe('MUG-WHT-330ML-001');
   });
 
   it('throws when the webshop API responds with an error status', async () => {
@@ -36,9 +36,9 @@ describe('webshopApi', () => {
   it('fetches one product by SKU', async () => {
     const mockFetch = vi.fn().mockResolvedValue(jsonResponse(mug));
 
-    const product = await fetchProduct('MUG-001', mockFetch as unknown as typeof fetch, '/api/webshop');
+    const product = await fetchProduct('MUG-WHT-330ML-001', mockFetch as unknown as typeof fetch, '/api/webshop');
 
-    expect(mockFetch).toHaveBeenCalledWith('/api/webshop/products/MUG-001', {
+    expect(mockFetch).toHaveBeenCalledWith('/api/webshop/products/MUG-WHT-330ML-001', {
       headers: { Accept: 'application/json' }
     });
     expect(product).toEqual(mug);
@@ -53,7 +53,7 @@ describe('webshopApi', () => {
   it('throws when fetching one product fails', async () => {
     const mockFetch = vi.fn().mockResolvedValue(jsonResponse({}, 502));
 
-    await expect(fetchProduct('MUG-001', mockFetch as unknown as typeof fetch)).rejects.toThrow(
+    await expect(fetchProduct('MUG-WHT-330ML-001', mockFetch as unknown as typeof fetch)).rejects.toThrow(
       'Webshop API returned 502'
     );
   });

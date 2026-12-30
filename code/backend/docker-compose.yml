@@ -116,6 +116,10 @@ services:
       SMTP_URL: smtp://mailpit:1025
       B2B_EMAIL_TO: supply-chain@gifts4u.local
       FLAG_EMAIL_TO: supply-chain@gifts4u.local
+      PARTNER_EMAIL_WAREHOUSE: warehouse@partners.gifts4u.local
+      PARTNER_EMAIL_PRINTZ: printz@partners.gifts4u.local
+      PARTNER_EMAIL_DHL: dhl@partners.gifts4u.local
+      PARTNER_EMAIL_HK_EXPORT: hk_export@partners.gifts4u.local
     volumes:
       - control-tower-data:/data
     depends_on:
