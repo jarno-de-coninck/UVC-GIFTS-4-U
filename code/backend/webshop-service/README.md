@@ -82,10 +82,11 @@ prisma/
 └── migrations/             # SQL migrations, applied with prisma migrate. They also insert the 24 SKUs of the catalogue
 tests/
 ├── app.test.ts             # Jest + supertest tests for the app
+├── noHttpClients.test.ts   # Fails when an HTTP client is added to package.json (WS-TR003)
 ├── helpers/testDatabase.ts # Creates a fresh, migrated SQLite file per test file
 ├── consumers/              # Stock saved, unknown SKUs and invalid messages
 ├── integration/            # Stock within 30 seconds through a real RabbitMQ, only with RABBITMQ_TEST_URL
-├── lib/                    # Retry and reconnect with a fake broker, the migrations, the six products and the order tables
+├── lib/                    # Retry and reconnect with a fake broker, the migrations, the six products, the order tables and the own-database check
 ├── messaging/              # Topology, consume and schema tests, and a valid example event in fixtures.ts
 ├── routes/                 # HTTP layer of /products and /orders with a fake service
 └── services/               # The catalogue and placing orders, against a test database
@@ -94,7 +95,7 @@ data/                       # Local SQLite databases (git-ignored)
 prisma.config.ts            # Prisma config: schema, migrations and DATABASE_URL
 tsconfig.json               # TypeScript config (ESM, NodeNext, src/ → dist/)
 jest.config.js              # Jest config for ESM + TypeScript
-eslint.config.js            # ESLint config, the shared rules
+eslint.config.js            # ESLint config, the shared rules plus a webshop-only block that blocks HTTP clients
 .env.example                # Template for your local .env
 ```
 
@@ -134,6 +135,12 @@ The catalogue is fixed at six products (WS-FR001). Every colour and size is its 
 ## Communication with other services
 
 The webshop only talks to other services through RabbitMQ, and keeps what it receives in its own database: it never calls another service directly and never reads another service's database (WS-TR003). This keeps the webshop independent: it starts and keeps showing the stock it has when the warehouse or RabbitMQ is down.
+
+This is not only an agreement: lint and tests enforce it, so CI fails when someone breaks it (US-WS-04 AC3).
+
+- `npm run lint` fails on importing `axios`, `node-fetch`, `undici`, `got`, `http`, `https`, `node:http` or `node:https`, and on using `fetch`. The rules are in the webshop-only block at the end of `eslint.config.js`.
+- `tests/noHttpClients.test.ts` fails when one of those HTTP clients is added to `package.json`, before anyone imports it.
+- `tests/lib/ownDatabase.test.ts` fails when code other than `src/lib/prisma.ts` opens a database or reads `DATABASE_URL`, when the source contains a connection string, when a driver for another database is added to `package.json`, or when `docker-compose.yml` gives the webshop another volume or lets another service mount `webshop-data` (WS-TR002).
 
 ### The API gateway
 
