@@ -4,6 +4,7 @@
  * @module services/ProductService
  */
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { DELIVERY_DAYS_IN_STOCK, DELIVERY_DAYS_OUT_OF_STOCK } from '../lib/delivery.js';
 import { NotFoundError } from '../lib/errors.js';
 import type { PaginationParams } from '../lib/pagination.js';
 import type { Product, ProductList } from '../types/index.js';
@@ -14,20 +15,26 @@ interface ProductRow {
   name: string;
   description: string;
   unitPrice: { toNumber(): number };
+  cachedStockLevel: number;
 }
 
 /** Translates a database row into the Product resource of the API (snake_case). */
 function toProduct(row: ProductRow): Product {
+  const inStock = row.cachedStockLevel > 0;
+
   return {
     sku: row.sku,
     name: row.name,
     description: row.description,
     unit_price: row.unitPrice.toNumber(),
+    stock_level: row.cachedStockLevel,
+    in_stock: inStock,
+    expected_delivery_days: inStock ? DELIVERY_DAYS_IN_STOCK : DELIVERY_DAYS_OUT_OF_STOCK,
   };
 }
 
 /**
- * Reads the catalogue of the six products from the webshop's own database (WS-TR002).
+ * Reads the catalogue, one product per SKU, from the webshop's own database (WS-TR002).
  * The database is injected so tests can use their own test database.
  */
 export class ProductService {
@@ -51,7 +58,7 @@ export class ProductService {
   /**
    * One product.
    *
-   * @param sku - The SKU of the product, for example `MUG-001`.
+   * @param sku - The SKU of the product, for example `MUG-WHT-330ML-001`.
    * @throws {NotFoundError} When the catalogue has no product with this SKU.
    */
   async getProduct(sku: string): Promise<Product> {

@@ -1,42 +1,151 @@
 /**
- * Business logic for placing orders.
+ * Business logic for placing orders (US-WS-05 AC4).
  *
  * @module services/OrderService
  */
-import { randomUUID } from 'node:crypto';
-import type { MessagePublisher, Order, OrderInput } from '../types/index.js';
+import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
+import { DELIVERY_DAYS_IN_STOCK, DELIVERY_DAYS_OUT_OF_STOCK } from '../lib/delivery.js';
+import { ValidationError } from '../lib/errors.js';
+import { parsePlaceOrderRequest, type PersonalisationInput } from '../lib/orderRequest.js';
+import type { Order, OrderLine } from '../types/index.js';
 
-/** Exchange that order messages are published to. */
-export const ORDERS_EXCHANGE = 'orders';
+/** The transaction client Prisma passes to `$transaction`. */
+type Transaction = Prisma.TransactionClient;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The `personalisation_*` columns of `ORDER_ITEM` for one item: only the field that belongs to its type. */
+function personalisationColumns(personalisation: PersonalisationInput | null | undefined) {
+  if (!personalisation) return {};
+  return personalisation.type === 'TEXT'
+    ? { personalisationType: personalisation.type, personalisationText: personalisation.text }
+    : { personalisationType: personalisation.type, personalisationAssetUrl: personalisation.asset_url };
+}
+
+/** The next order number of this year, for example `G4U-2026-000123`. */
+async function nextOrderNumber(tx: Transaction, year: number): Promise<string> {
+  const prefix = `G4U-${year}-`;
+  const last = await tx.order.findFirst({
+    where: { orderNumber: { startsWith: prefix } },
+    orderBy: { orderNumber: 'desc' },
+    select: { orderNumber: true },
+  });
+  const next = last ? Number(last.orderNumber.slice(prefix.length)) + 1 : 1;
+  return `${prefix}${String(next).padStart(6, '0')}`;
+}
 
 /**
- * Places orders by publishing them to the orders exchange.
+ * Places orders in the webshop database.
  *
- * The publisher is injected through the constructor (dependency injection),
- * so the service doesn't know or care that RabbitMQ is behind it, and tests
- * can pass in a fake publisher.
- *
- * @example
- * const service = new OrderService(rabbitMQPublisher);
- * const order = service.placeOrder({ product: 'Printed mug', quantity: 2 });
+ * Saves the customer, the order and its items with their personalisation in one transaction, so an order is never
+ * saved half. Payment (US-WS-10) and the `order.received` message (US-WS-11) follow later: until then every order is
+ * `PAID` and no message is sent.
  */
 export class OrderService {
-  /** @param publisher - Where placed orders are published to. */
-  constructor(private readonly publisher: MessagePublisher) {}
+  /**
+   * @param db - Prisma client of the webshop database.
+   * @param now - The current time, replaceable in tests.
+   */
+  constructor(
+    private readonly db: PrismaClient,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
 
   /**
-   * Creates an order from the customer's input and publishes it.
+   * Places an order from the body of `POST /orders`.
    *
-   * Proof of concept: the input is not validated and nothing is saved to a
-   * database. An `id` and `createdAt` are added before publishing.
-   *
-   * @param input - The customer's order.
-   * @returns The order exactly as it was published.
+   * @param body - The request body, checked against {@link parsePlaceOrderRequest}.
+   * @returns The saved order as the Order resource of the API specification.
+   * @throws {ValidationError} When the body is not valid or contains a SKU that is not in the catalogue.
    */
-  placeOrder(input: OrderInput): Order {
-    const order: Order = { ...input, id: randomUUID(), createdAt: new Date().toISOString() };
-    this.publisher.publish(ORDERS_EXCHANGE, order);
-    console.log(`Published order ${order.id} to exchange "${ORDERS_EXCHANGE}"`);
-    return order;
+  async placeOrder(body: unknown): Promise<Order> {
+    const request = parsePlaceOrderRequest(body);
+    const createdAt = this.now();
+
+    return this.db.$transaction(async (tx) => {
+      const skus = [...new Set(request.items.map((item) => item.sku))];
+      const products = new Map(
+        (await tx.product.findMany({ where: { sku: { in: skus } } })).map((product) => [product.sku, product]),
+      );
+      const unknown = skus.filter((sku) => !products.has(sku));
+      if (unknown.length > 0) throw new ValidationError(`Unknown SKU: ${unknown.join(', ')}.`);
+
+      // An item waits for a restock when the order needs more than the cached stock of its SKU (WS-FR005)
+      const ordered = new Map<string, number>();
+      for (const item of request.items) ordered.set(item.sku, (ordered.get(item.sku) ?? 0) + item.quantity);
+      const delayed = [...ordered].some(([sku, quantity]) => quantity > products.get(sku)!.cachedStockLevel);
+      const deliveryDays = delayed ? DELIVERY_DAYS_OUT_OF_STOCK : DELIVERY_DAYS_IN_STOCK;
+
+      const { email, full_name: fullName } = request.guest;
+      const customer = await tx.customer.upsert({
+        where: { email },
+        update: {},
+        create: { email, fullName, customerType: 'B2C' },
+      });
+
+      const address = request.delivery_address;
+      const order = await tx.order.create({
+        data: {
+          orderNumber: await nextOrderNumber(tx, createdAt.getUTCFullYear()),
+          customerId: customer.customerId,
+          paymentMethod: request.payment_method,
+          paymentStatus: 'PAID',
+          deliveryStreet: address.street,
+          deliveryPostalCode: address.postal_code,
+          deliveryCity: address.city,
+          deliveryCountry: address.country,
+          estimatedDeliveryDate: new Date(createdAt.getTime() + deliveryDays * DAY_MS),
+          createdAt,
+        },
+      });
+
+      // One by one, so the items keep the order of the request
+      const items = [];
+      for (const item of request.items) {
+        items.push(
+          await tx.orderItem.create({
+            data: {
+              orderId: order.orderId,
+              sku: item.sku,
+              quantity: item.quantity,
+              unitPrice: products.get(item.sku)!.unitPrice,
+              ...personalisationColumns(item.personalisation),
+            },
+          }),
+        );
+      }
+
+      const total = items.reduce((sum, item) => sum.add(item.unitPrice.mul(item.quantity)), new Prisma.Decimal(0));
+
+      return {
+        order_id: order.orderId,
+        order_number: order.orderNumber,
+        status: order.status,
+        is_priority: customer.customerType === 'B2B',
+        payment_status: order.paymentStatus,
+        total: total.toNumber(),
+        promised_delivery_date: order.estimatedDeliveryDate.toISOString(),
+        delivery_warning: delayed
+          ? `Can't be delivered within ${DELIVERY_DAYS_IN_STOCK} days. Expected in about ${DELIVERY_DAYS_OUT_OF_STOCK} days.`
+          : null,
+        delivery_address: {
+          street: order.deliveryStreet,
+          postal_code: order.deliveryPostalCode,
+          city: order.deliveryCity,
+          country: order.deliveryCountry,
+        },
+        items: items.map((item): OrderLine => {
+          const line: OrderLine = { order_item_id: item.orderItemId, sku: item.sku, quantity: item.quantity };
+          if (item.personalisationType) {
+            line.personalisation = {
+              type: item.personalisationType,
+              ...(item.personalisationText !== null && { text: item.personalisationText }),
+              ...(item.personalisationAssetUrl !== null && { asset_url: item.personalisationAssetUrl }),
+            };
+          }
+          return line;
+        }),
+      };
+    });
   }
 }

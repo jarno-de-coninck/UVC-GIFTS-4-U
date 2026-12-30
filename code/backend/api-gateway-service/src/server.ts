@@ -1,48 +1,14 @@
 // Load .env before the route modules are evaluated: they read the *_SERVICE_URL variables at import time
 import 'dotenv/config';
-import express from 'express';
-import cors from 'cors';
-import { warehouseProxy, WAREHOUSE_PATHS } from './routes/warehouse.js';
-import { controlTowerProxy, CONTROL_TOWER_PATHS } from './routes/controlTower.js';
-import { hkExportProxy, HK_EXPORT_PATHS } from './routes/hkExport.js';
-import { dhlProxy, DHL_PATHS } from './routes/dhl.js';
-import { errorHandler } from './middleware/errorHandling.js';
-import { webshopProxy, WEBSHOP_PATHS } from './routes/webshop.js';
+import { app } from './app.js';
+import { WAREHOUSE_PATHS } from './routes/warehouse.js';
+import { CONTROL_TOWER_PATHS } from './routes/controlTower.js';
+import { HK_EXPORT_PATHS } from './routes/hkExport.js';
+import { DHL_PATHS } from './routes/dhl.js';
+import { WEBSHOP_PATHS } from './routes/webshop.js';
 
 const PORT = process.env.PORT || 3000;
 const NODE_ENV = process.env.NODE_ENV || 'development';
-
-const app = express();
-
-app.use(express.json());
-app.use(cors());
-
-app.get('/health', (_req, res) => {
-  res.json({
-    status: 'ok',
-    service: 'api-gateway-service',
-    environment: NODE_ENV,
-    upstreams: {
-      warehouseService: process.env.WAREHOUSE_SERVICE_URL || 'http://localhost:4003',
-      controlTowerService: process.env.CONTROL_TOWER_SERVICE_URL || 'http://localhost:4007',
-      webshopService: process.env.WEBSHOP_SERVICE_URL || 'http://localhost:4002',
-      hkExportService: process.env.HK_EXPORT_SERVICE_URL || 'http://localhost:4006',
-      dhlService: process.env.DHL_SERVICE_URL || 'http://localhost:4005',
-    },
-  });
-});
-
-app.use(warehouseProxy);
-app.use(controlTowerProxy);
-app.use(hkExportProxy);
-app.use(dhlProxy);
-app.use(webshopProxy)
-
-app.use((_req, res) => {
-  res.status(404).json({ error: 'Not found' });
-});
-
-app.use(errorHandler);
 
 app.listen(PORT, () => {
   const warehouseUrl = process.env.WAREHOUSE_SERVICE_URL || 'http://localhost:4003';

@@ -5,9 +5,6 @@
  * `event_type` as routing key. Every service declares its own queues and binds only the messages it
  * needs. Keep all names here, so no exchange, queue or routing key is hard-coded anywhere else.
  *
- * The order flow of the webshop still uses the `orders` fanout exchange from the starter code
- * (see `lib/RabbitMQPublisher.ts`); it is not part of this topology.
- *
  * @module messaging/topology
  */
 import type { ChannelModel } from 'amqplib';

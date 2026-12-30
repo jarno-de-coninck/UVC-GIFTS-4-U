@@ -13,8 +13,8 @@ export const validStockLevelChanged = {
   producer: 'WAREHOUSE' as const,
   correlation_id: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
   data: {
-    sku: 'MUG-001',
-    product_name: 'Mug',
+    sku: 'MUG-WHT-330ML-001',
+    product_name: 'Mug White 330ml',
     quantity_on_hand: 200,
     quantity_reserved: 20,
     quantity_available: 180,

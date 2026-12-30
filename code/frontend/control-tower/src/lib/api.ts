@@ -3,9 +3,11 @@ import { ConflictError } from './errors';
 import type { Partner } from './partners';
 import type { ActionRequest, OrderEvent, Page, RestockOverview, StockItem, StockTrend, TrackedOrder } from './types';
 // Its own line, so it doesn't touch the import above that other branches also change
-import type { Kpi } from './types';
+import type { Kpi, PartnerPerformance, PartnerProblem } from './types';
 import type { Notification } from './types';
 import type { Period } from './types';
+import type { ExceptionChange, ListedException } from './types';
+import type { FollowUpStatus } from './exceptions';
 
 const API_URL = `${import.meta.env.VITE_API_URL ?? 'http://localhost:3000'}/api/control-tower`;
 
@@ -191,6 +193,20 @@ export async function unflagOrder(orderId: string): Promise<TrackedOrder> {
 }
 
 /**
+ * Emails a message about an order to a partner (US-CT-32).
+ *
+ * @throws When the message is not sent, e.g. because the mail server is down.
+ */
+export async function sendMessage(orderId: string, recipient: Partner, message: string): Promise<void> {
+  const res = await fetch(`${API_URL}/orders/${orderId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recipient, body: message })
+  });
+  if (!res.ok) throw new Error(`Could not send the message (${res.status})`);
+}
+
+/**
  * The numbers per week of a period, oldest first, for the Insights page.
  *
  * @param period - The weeks to show (US-CT-34 AC3).
@@ -207,6 +223,20 @@ export async function fetchTrends(period: Period, sku = ''): Promise<StockTrend[
 export async function fetchKpis(period: Period): Promise<Kpi[]> {
   const res = await fetch(`${API_URL}/kpis?${new URLSearchParams(period)}`);
   if (!res.ok) throw new Error(`Could not load the KPIs (${res.status})`);
+  return (await res.json()).data;
+}
+
+/** The delays and errors per company in a period, for the Insights page (US-CT-36). */
+export async function fetchPartnerPerformance(period: Period): Promise<PartnerPerformance[]> {
+  const res = await fetch(`${API_URL}/partner-performance?${new URLSearchParams(period)}`);
+  if (!res.ok) throw new Error(`Could not load the delays and errors per company (${res.status})`);
+  return (await res.json()).data;
+}
+
+/** The delays and errors of one company in a period, newest first (US-CT-36 AC4). */
+export async function fetchPartnerProblems(partner: Partner, period: Period): Promise<PartnerProblem[]> {
+  const res = await fetch(`${API_URL}/partner-performance/${partner}/problems?${new URLSearchParams(period)}`);
+  if (!res.ok) throw new Error(`Could not load the delays and errors of ${partner} (${res.status})`);
   return (await res.json()).data;
 }
 
@@ -241,6 +271,40 @@ export async function markNotificationRead(notificationId: string): Promise<void
     body: JSON.stringify({ is_read: true })
   });
   if (!res.ok) throw new Error(`Could not mark the notification as read (${res.status})`);
+}
+
+/**
+ * One page of the issues of all orders, newest first, for the Issues page (US-CT-31 AC5).
+ *
+ * @param followUp - Only the issues with this follow-up status; '' for all active issues: every issue that is not resolved.
+ * @param page - The page number, counted from 1.
+ * @param pageSize - How many issues one page has.
+ */
+export async function fetchExceptions(followUp: FollowUpStatus | '' = '', page = 1, pageSize = 25): Promise<Page<ListedException>> {
+  const query = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+    follow_up_status: followUp || 'OPEN,IN_PROGRESS'
+  });
+  // The issues of a delivered order that needs nothing anymore are not active, as in the KPI of open issues
+  if (followUp !== 'RESOLVED') query.set('open_orders', 'true');
+  const res = await fetch(`${API_URL}/exceptions?${query}`);
+  if (!res.ok) throw new Error(`Could not load the issues (${res.status})`);
+  return res.json();
+}
+
+/**
+ * Assigns an issue or changes its follow-up status (US-CT-31). The API tells every open page about it.
+ *
+ * @throws When the API refuses the change, e.g. the issue is not known.
+ */
+export async function updateException(exceptionId: string, change: ExceptionChange): Promise<void> {
+  const res = await fetch(`${API_URL}/exceptions/${exceptionId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change)
+  });
+  if (!res.ok) throw new Error(`Could not change the issue (${res.status})`);
 }
 
 /** The page size of {@link fetchStock}: more than the 24 SKUs there are, so every SKU is in one page. */

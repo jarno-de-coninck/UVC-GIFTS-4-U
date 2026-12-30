@@ -1,13 +1,16 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import StockBadge from '../atoms/StockBadge.svelte';
   import { getProductVisual } from '#lib/productVisuals.js';
   import { formatPrice, type Product } from '#lib/types/product.js';
 
   interface Props {
     product: Product;
+    /** Whether any colour or size of the product is in stock. Defaults to the stock of this SKU. */
+    inStock?: boolean;
   }
 
-  let { product }: Props = $props();
+  let { product, inStock = product.in_stock }: Props = $props();
 
   const visual = $derived(getProductVisual(product.sku));
 </script>
@@ -21,6 +24,7 @@
       <h2 class="text-lg">{product.name}</h2>
       <span class="font-semibold tabular-nums">{formatPrice(product.unit_price)}</span>
     </div>
+    <div><StockBadge {inStock} /></div>
       <a
     href={resolve('/products/[sku]', { sku: product.sku })}
     class="mt-auto inline-block border-2 border-ink bg-yellow px-4 py-2 text-center font-semibold shadow-[3px_3px_0_var(--color-ink)]"

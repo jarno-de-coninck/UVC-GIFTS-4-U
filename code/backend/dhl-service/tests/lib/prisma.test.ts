@@ -15,6 +15,7 @@ let prisma: PrismaClient;
 const shipment = {
   trackingNumber: 'DHL-TEST-0001',
   requestId: 'a3b1e6d0-1f4c-4d55-8a8e-0e8c6b2f9d21',
+  correlationId: 'b7d2c1e4-3a5f-4c6d-9e8f-1a2b3c4d5e6f',
   referenceType: 'ORDER',
   referenceId: 'b7d2c1e4-3a5f-4c6d-9e8f-1a2b3c4d5e6f',
   leg: 'PRINTZ_TO_CUSTOMER',

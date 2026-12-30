@@ -22,6 +22,12 @@ describe('AppHeader', () => {
     expect(screen.getByRole('link', { name: 'Notifications' })).toHaveAttribute('href', '/notifications');
   });
 
+  it('US-CT-31 AC5: links to the Issues page', () => {
+    render(AppHeader, { props: { path: '/' } });
+
+    expect(screen.getByRole('link', { name: 'Issues' })).toHaveAttribute('href', '/issues');
+  });
+
   it('US-CT-27 AC5: shows the number of unread notifications next to Notifications only', () => {
     render(AppHeader, { props: { path: '/', unread: 3 } });
 
@@ -38,6 +44,7 @@ describe('AppHeader', () => {
   it.each([
     ['/', 'Orders'],
     ['/orders/abc', 'Orders'],
+    ['/issues', 'Issues'],
     ['/insights', 'Insights'],
     ['/notifications', 'Notifications']
   ])('marks the link of the current page %s as %s', (path, current) => {

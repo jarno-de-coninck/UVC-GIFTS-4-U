@@ -8,7 +8,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Page from '../../../src/routes/orders/[orderId]/+page.svelte';
-import { fetchOrder, fetchOrderEvents, flagOrder, setPriority, unflagOrder } from '../../../src/lib/api.js';
+import { fetchOrder, fetchOrderEvents, flagOrder, sendMessage, setPriority, unflagOrder } from '../../../src/lib/api.js';
 import { order, orderEvent, orderException, orderReturn } from '../../helpers/testData.js';
 import type { OrderEvent, TrackedOrder } from '../../../src/lib/types.js';
 
@@ -24,6 +24,7 @@ vi.mock('../../../src/lib/api.js', () => ({
   }),
   setPriority: vi.fn(),
   saveNotes: vi.fn(),
+  sendMessage: vi.fn(),
   flagOrder: vi.fn(),
   unflagOrder: vi.fn()
 }));
@@ -46,6 +47,16 @@ describe('order detail page', () => {
     render(Page, { props: { data: { orderId: '1' } } });
 
     expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue('Customer called about the colour');
+  });
+
+  it('US-CT-32 AC1: sends a message about this order to a partner', async () => {
+    vi.mocked(fetchOrder).mockResolvedValue(order({ order_id: '1', responsible_partner: 'DHL' }));
+    render(Page, { props: { data: { orderId: '1' } } });
+
+    await fireEvent.input(await screen.findByLabelText('Message'), { target: { value: 'Can you deliver before Friday?' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(sendMessage).toHaveBeenCalledWith('1', 'DHL', 'Can you deliver before Friday?');
   });
 
   it('US-CT-21 AC2: shows the timeline of the order it loaded from the API', async () => {
