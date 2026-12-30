@@ -34,6 +34,13 @@ cp .env.example .env
 | --- | --- |
 | `/` | All gifts: a card per product with its image, name, price and stock status, and a category filter (US-WS-01, US-WS-02). The API has a row per SKU; a product with several colours and sizes gets one card |
 | `/products/[sku]` | One gift with its description, "In stock" or "Out of stock" and the delivery time (US-WS-02), and the choice of colour and size. Each choice is its own SKU, so it links to the page of that SKU |
+| `/products` | Opens `/`, where all gifts are |
+| `/cart` | Your cart. Only the title for now, follows in US-WS-07 |
+| `/checkout` | Checkout. Only the title for now, follows in US-WS-07, US-WS-08 and US-WS-10 |
+| `/orders` | Order lookup, "Where is my order?". Only the title for now, follows in US-WS-17 |
+| `/account` | My account. Only the title for now, follows in US-WS-16 |
+| `/login` | Log in. Only the title for now, follows in US-WS-16 |
+| `/register` | Create an account. Only the title for now, follows in US-WS-15 |
 
 ## Structure (Atomic Design)
 
@@ -62,12 +69,14 @@ src/
     ├── +layout.svelte      # AppHeader around every page
     ├── +layout.ts          # Browser only, no server-side rendering
     ├── +page.svelte        # The overview of all gifts
-    └── products/[sku]/+page.svelte   # One gift
+    ├── products/+page.ts  # Opens the overview
+    ├── products/[sku]/+page.svelte   # One gift
+    └── cart, checkout, orders, account, login, register   # A +page.svelte each, only the title for now
 tests/
 ├── fixtures.ts             # Example products and API responses
 ├── components/             # The components, mirroring src/lib/components
 ├── lib/                    # The API client and the formatting
-└── routes/                 # Both pages with a fake API
+└── routes/                 # The pages, with a fake API
 ```
 
 Style components with Tailwind classes, not `<style>` blocks. The prototype colours and fonts from `@theme` in `app.css` are available as classes such as `bg-page`, `text-ink`, `text-muted`, `bg-yellow` and `font-display`.
