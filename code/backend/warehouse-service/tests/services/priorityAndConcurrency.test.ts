@@ -236,9 +236,11 @@ describe('priority reservations and concurrency (US-WH-09 & US-WH-10)', () => {
         data: {
           shipment_id: randomUUID(),
           tracking_number: 'DHL-RESTOCK-1',
+          request_id: randomUUID(),
           leg: 'SUPPLIER_TO_WAREHOUSE',
           reference_type: 'RESTOCK_ORDER',
           reference_id: restockOrderId,
+          is_redelivery: false,
           delivered_at: '2026-12-16T09:00:00Z',
         },
       },
