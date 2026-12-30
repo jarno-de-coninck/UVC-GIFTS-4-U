@@ -15,7 +15,13 @@ const placedOrder = { order_id: 'b7c1…', order_number: 'G4U-2026-000001', stat
 const orderService = { placeOrder: jest.fn(async (_body: unknown): Promise<unknown> => placedOrder) };
 /** The products router imports this too, so the fake module must export it; these tests never call it. */
 const productService = {};
-jest.unstable_mockModule('../../src/services/index.js', () => ({ orderService, productService }));
+jest.unstable_mockModule('../../src/services/index.js', () => ({
+  orderService,
+  productService,
+  // Imported by the uploads router; these tests never call it
+  uploadService: {},
+  UPLOADS_DIR: './data/uploads',
+}));
 
 // ESM mocks only apply to modules imported after the mock is registered
 const { app } = await import('../../src/app.js');

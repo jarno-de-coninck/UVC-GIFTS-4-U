@@ -36,6 +36,8 @@ services:
     environment:
       # Its own SQLite file in its own volume: no other service mounts it (WS-TR002)
       DATABASE_URL: file:/data/database.sqlite
+      # Uploaded photos and logos, in the same volume so they survive a restart
+      UPLOADS_DIR: /data/uploads
       PORT: 4002
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
     volumes:

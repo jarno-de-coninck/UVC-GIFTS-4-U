@@ -13,27 +13,32 @@
     products?: Product[];
     /** The cart to add to; the browser's cart when left out. */
     cart?: Cart;
+    /** Uploads a photo or logo; to the webshop API when left out. */
+    upload?: (file: File) => Promise<string>;
   }
 
-  let { product, products = [], cart = defaultCart }: Props = $props();
+  let { product, products = [], cart = defaultCart, upload }: Props = $props();
 
   const visual = $derived(getProductVisual(product.sku));
 
   let choice = $state<PersonalisationChoice>('NONE');
   let text = $state('');
+  let assetUrl = $state('');
   let quantity = $state(1);
   /** Confirmation after adding, read out by screen readers. */
   let added = $state('');
 
   const missingText = $derived(choice === 'TEXT' && text.trim() === '');
+  const missingImage = $derived((choice === 'PHOTO' || choice === 'LOGO') && assetUrl === '');
   const validQuantity = $derived(Number.isInteger(quantity) && quantity >= 1);
 
   function addToCart() {
-    if (missingText || !validQuantity) return;
+    if (missingText || missingImage || !validQuantity) return;
     cart.add({
       sku: product.sku,
       quantity,
-      ...(choice === 'TEXT' && { personalisation: { type: 'TEXT', text: text.trim() } })
+      ...(choice === 'TEXT' && { personalisation: { type: choice, text: text.trim() } }),
+      ...((choice === 'PHOTO' || choice === 'LOGO') && { personalisation: { type: choice, asset_url: assetUrl } })
     });
     added = `Added ${quantity} × ${product.name} to your cart.`;
   }
@@ -72,7 +77,7 @@
 
     <VariantPicker sku={product.sku} {products} />
 
-    <PersonalisationPicker productName={product.name} bind:choice bind:text />
+    <PersonalisationPicker productName={product.name} bind:choice bind:text bind:assetUrl {upload} />
 
     <div class="flex flex-wrap items-end gap-3">
       <div>
@@ -109,7 +114,7 @@
       <button
         type="button"
         class="border-2 border-ink bg-yellow px-5 py-2 font-semibold shadow-[4px_4px_0_var(--color-ink)] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
-        disabled={missingText || !validQuantity}
+        disabled={missingText || missingImage || !validQuantity}
         onclick={addToCart}
       >
         <span class="material-icons" aria-hidden="true">shopping_cart</span>
@@ -119,6 +124,8 @@
 
     {#if missingText}
       <p class="text-sm text-muted">Type the text you want on your {product.name.toLowerCase()}, or choose None.</p>
+    {:else if missingImage}
+      <p class="text-sm text-muted">Upload the {choice.toLowerCase()} you want on your {product.name.toLowerCase()}, or choose None.</p>
     {:else if !validQuantity}
       <p class="text-sm text-muted">Choose a quantity of at least 1.</p>
     {/if}

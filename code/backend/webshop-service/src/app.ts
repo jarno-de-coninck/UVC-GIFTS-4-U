@@ -10,6 +10,7 @@ import express from 'express';
 import cors from 'cors';
 import { ordersRouter } from './routes/orders.js';
 import { productsRouter } from './routes/products.js';
+import { uploadsRouter } from './routes/uploads.js';
 import { errorHandler } from './middleware/errorHandling.js';
 import { rabbitMQConnection } from './lib/consumerConnection.js';
 
@@ -36,6 +37,7 @@ app.get('/health', (_req, res) => {
 
 app.use('/orders', ordersRouter);
 app.use('/products', productsRouter);
+app.use('/uploads', uploadsRouter);
 
 // Last, so it catches the errors of every route above
 app.use(errorHandler);

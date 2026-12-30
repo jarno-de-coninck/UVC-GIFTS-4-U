@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ImageUpload from './ImageUpload.svelte';
+  import { uploadImage } from '#lib/api/webshopApi.js';
   import { MAX_TEXT_LENGTH, type PersonalisationChoice } from '#lib/types/personalisation.js';
 
   interface Props {
@@ -6,13 +8,24 @@
     productName: string;
     choice?: PersonalisationChoice;
     text?: string;
+    /** The uploaded photo or logo; empty until the upload is done. */
+    assetUrl?: string;
+    upload?: (file: File) => Promise<string>;
   }
 
-  let { productName, choice = $bindable('NONE'), text = $bindable('') }: Props = $props();
+  let {
+    productName,
+    choice = $bindable('NONE'),
+    text = $bindable(''),
+    assetUrl = $bindable(''),
+    upload = uploadImage
+  }: Props = $props();
 
   const options: { value: PersonalisationChoice; label: string; icon: string }[] = [
     { value: 'NONE', label: 'None', icon: 'block' },
-    { value: 'TEXT', label: 'Text', icon: 'title' }
+    { value: 'TEXT', label: 'Text', icon: 'title' },
+    { value: 'PHOTO', label: 'Photo', icon: 'add_photo_alternate' },
+    { value: 'LOGO', label: 'Logo', icon: 'image' }
   ];
 </script>
 
@@ -27,7 +40,14 @@
           ? 'bg-yellow shadow-[3px_3px_0_var(--color-ink)]'
           : 'bg-white'}"
       >
-        <input type="radio" name="personalisation" value={option.value} bind:group={choice} class="sr-only" />
+        <input
+          type="radio"
+          name="personalisation"
+          value={option.value}
+          bind:group={choice}
+          onchange={() => (assetUrl = '')}
+          class="sr-only"
+        />
         <span class="material-icons" aria-hidden="true">{option.icon}</span>
         {option.label}
       </label>
@@ -47,5 +67,10 @@
       />
     </label>
     <p id="personalisation-text-count" class="mt-1 text-sm text-muted">{text.length}/{MAX_TEXT_LENGTH} characters</p>
+  {:else if choice === 'PHOTO' || choice === 'LOGO'}
+    <!-- A photo and a logo are separate uploads: choosing the other one starts again -->
+    {#key choice}
+      <ImageUpload label={choice === 'PHOTO' ? 'Your photo' : 'Your logo'} bind:assetUrl {upload} />
+    {/key}
   {/if}
 </fieldset>

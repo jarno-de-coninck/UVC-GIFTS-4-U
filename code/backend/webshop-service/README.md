@@ -41,7 +41,7 @@ docker compose up --build webshop-frontend   # also starts the API gateway; the 
 
 The `Dockerfile` is a multi-stage build on `node:24-bookworm-slim`, the same as the other services; the final image only contains the compiled `dist/` and production `node_modules`. In Docker Compose, `RABBITMQ_URL` points to the `rabbitmq` service name instead of `localhost`, because inside a container `localhost` is the container itself.
 
-On every start the container runs `prisma migrate deploy` before the server starts. The database lives in the named volume `webshop-data`, so it survives restarts; `docker compose down -v` removes it.
+On every start the container runs `prisma migrate deploy` before the server starts. The database and the uploads live in the named volume `webshop-data`, so they survive restarts; `docker compose down -v` removes it.
 
 ---
 
@@ -71,10 +71,12 @@ src/
 │   └── errorHandling.ts    # Turns errors into the error format of the API specification
 ├── routes/
 │   ├── orders.ts           # POST /orders
-│   └── products.ts         # GET /products and GET /products/:sku
+│   ├── products.ts         # GET /products and GET /products/:sku
+│   └── uploads.ts          # POST /uploads and GET /uploads/:name
 ├── services/
 │   ├── OrderService.ts     # Saves an order with its customer and items in one transaction
 │   ├── ProductService.ts   # Reads the catalogue from the database
+│   ├── UploadService.ts    # Saves uploaded photos and logos
 │   └── index.ts            # The service instances, wired to their real dependencies
 └── types/index.ts          # Shared types
 prisma/
@@ -88,10 +90,10 @@ tests/
 ├── integration/            # Stock within 30 seconds through a real RabbitMQ, only with RABBITMQ_TEST_URL
 ├── lib/                    # Retry and reconnect with a fake broker, the migrations, the six products, the order tables and the own-database check
 ├── messaging/              # Topology, consume and schema tests, and a valid example event in fixtures.ts
-├── routes/                 # HTTP layer of /products and /orders with a fake service
+├── routes/                 # HTTP layer of /products and /orders with a fake service, and /uploads with a temporary directory
 └── services/               # The catalogue and placing orders, against a test database
 
-data/                       # Local SQLite databases (git-ignored)
+data/                       # Local SQLite databases and uploads (git-ignored)
 prisma.config.ts            # Prisma config: schema, migrations and DATABASE_URL
 tsconfig.json               # TypeScript config (ESM, NodeNext, src/ → dist/)
 jest.config.js              # Jest config for ESM + TypeScript
@@ -220,6 +222,8 @@ Through the gateway, with the prefix `/api/webshop`. Lists have `page` (default 
 | GET | `/products` | The catalogue: the 24 SKUs of the six products |
 | GET | `/products/{sku}` | One product |
 | POST | `/orders` | Places the order of a guest (`201`), see [Placing an order](#placing-an-order-us-ws-05-ac4) |
+| POST | `/uploads` | Saves a photo or logo (`201`), see [Uploading a photo or logo](#uploading-a-photo-or-logo-us-ws-05-ac2) |
+| GET | `/uploads/{name}` | An uploaded image |
 
 ```json
 {
@@ -243,6 +247,22 @@ docker compose logs webshop-service
 ```
 
 The log shows `Stock of MUG-WHT-330ML-001 saved: 180 available, ... s after it changed`. Publish a message for a SKU that is not in the catalogue to see it ignored. You can also publish from the RabbitMQ management UI (<http://localhost:15672>, `guest` / `guest`): **Exchanges > gifts4u.events > Publish message**, routing key `stock.level_changed`.
+
+---
+
+## Uploading a photo or logo (US-WS-05 AC2)
+
+`POST /uploads` takes a `multipart/form-data` form with the image in the field `file` and answers `201` with its `asset_url`. The frontend puts that in the `personalisation` of the cart item, and it goes into the order from there.
+
+```powershell
+curl.exe -F "file=@photo.png" http://localhost:3000/api/webshop/uploads
+# {"asset_url":"/api/webshop/uploads/2f1c0c5e-....png"}
+```
+
+- **Where:** in `UPLOADS_DIR` (default `./data/uploads`; in Docker `/data/uploads` in the volume `webshop-data`), under a new random name. The name of the customer's file is never used.
+- **asset_url:** a path on the API gateway, so it does not depend on the host. `GET /uploads/{name}` returns the image.
+
+An image that is uploaded but not ordered stays in the directory; nothing cleans it up yet.
 
 ---
 

@@ -73,6 +73,7 @@ The gateway forwards every request to the right service and checks the login tok
 | GET | `/products` | | All products with stock and delivery time | 200 Product[] | Must Have |
 | GET | `/products/{sku}` | | One product | 200 Product | Must Have |
 | POST | `/uploads` | | Upload a photo or logo | 201 Upload | Must Have |
+| GET | `/uploads/{name}` | | An uploaded image | 200 image | Must Have |
 | POST | `/orders` | JWT or guest | Place an order | 201 Order | Must Have |
 | GET | `/orders` | JWT | My orders | 200 Order[] | Should Have |
 | GET | `/orders/{order_id}` | JWT | One order with status and history | 200 Order | Should Have |
@@ -85,7 +86,7 @@ The gateway forwards every request to the right service and checks the login tok
 | Customer | `CUSTOMER` | Without `password_hash` |
 | Login | | `token` (string, JWT) and `customer` (Customer) |
 | Product | `PRODUCT` | `cached_stock_level` is returned as `stock_level`. Adds `in_stock` and `expected_delivery_days` (6 when in stock, more when out of stock). |
-| Upload | | `asset_url` (string), used in `personalisation.asset_url` |
+| Upload | | `asset_url` (string), used in `personalisation.asset_url`. A path on the gateway, for example `/api/webshop/uploads/2f1c0c5e-….png` |
 | Order | `ORDER`, `ORDER_ITEM` | See below |
 | Return | `RETURN_REQUEST` | |
 
@@ -155,6 +156,7 @@ The gateway forwards every request to the right service and checks the login tok
 |---|---|---|
 | `POST /customers` | 409 | Email already in use |
 | `POST /customers/login` | 401 | Wrong email or password |
+| `POST /uploads` | 400 | No file |
 | `POST /orders` | 400 | Address incomplete, unknown SKU, or a personalisation without its `text` (TEXT) or `asset_url` (PHOTO, LOGO) |
 | `POST /orders` | 402 | Payment failed. The order is saved with `payment_status` `FAILED` and no message is sent. |
 | `POST /orders/{order_id}/returns` | 409 | Order is not delivered yet |

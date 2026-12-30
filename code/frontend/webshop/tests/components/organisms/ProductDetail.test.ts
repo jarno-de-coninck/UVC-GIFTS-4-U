@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import ProductDetail from '../../../src/lib/components/organisms/ProductDetail.svelte';
 import { Cart } from '../../../src/lib/cart.svelte.js';
 import { mug } from '../../fixtures.js';
@@ -83,6 +83,44 @@ describe('ProductDetail', () => {
       expect(screen.getByText(/Type the text you want on your photo mug/)).toBeInTheDocument();
       await fireEvent.click(addButton());
       expect(cart.items).toEqual([]);
+    });
+
+    describe('with a photo or logo', () => {
+      const file = new File(['image'], 'photo.png', { type: 'image/png' });
+      const chooseFile = (label: string) => fireEvent.change(screen.getByLabelText(label), { target: { files: [file] } });
+
+      it.each([
+        ['Photo', 'Your photo', 'PHOTO'],
+        ['Logo', 'Your logo', 'LOGO']
+      ])('links the uploaded %s to the cart item (US-WS-05 AC2)', async (option, label, type) => {
+        const upload = vi.fn().mockResolvedValue('/api/webshop/uploads/a.png');
+        render(ProductDetail, { product: mug, cart, upload });
+
+        await fireEvent.click(screen.getByRole('radio', { name: option }));
+        expect(addButton()).toBeDisabled();
+        await chooseFile(label);
+        await vi.waitFor(() => expect(addButton()).toBeEnabled());
+        await fireEvent.click(addButton());
+
+        expect(upload).toHaveBeenCalledWith(file);
+        expect(cart.items).toEqual([
+          { sku: 'MUG-WHT-330ML-001', quantity: 1, personalisation: { type, asset_url: '/api/webshop/uploads/a.png' } }
+        ]);
+      });
+
+      it('does not use the photo as a logo, or for a blank product', async () => {
+        render(ProductDetail, { product: mug, cart, upload: vi.fn().mockResolvedValue('/api/webshop/uploads/a.png') });
+
+        await fireEvent.click(screen.getByRole('radio', { name: 'Photo' }));
+        await chooseFile('Your photo');
+        await vi.waitFor(() => expect(addButton()).toBeEnabled());
+
+        await fireEvent.click(screen.getByRole('radio', { name: 'Logo' }));
+        expect(addButton()).toBeDisabled();
+        await fireEvent.click(screen.getByRole('radio', { name: 'None' }));
+        await fireEvent.click(addButton());
+        expect(cart.items).toEqual([{ sku: 'MUG-WHT-330ML-001', quantity: 1 }]);
+      });
     });
 
     it('can not add a quantity of 0', async () => {
