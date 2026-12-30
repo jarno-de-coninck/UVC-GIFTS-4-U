@@ -88,7 +88,7 @@ tests/
 ├── noHttpClients.test.ts   # Fails when an HTTP client is added to package.json (WS-TR003)
 ├── helpers/testDatabase.ts # Creates a fresh, migrated SQLite file per test file
 ├── consumers/              # Stock saved, unknown SKUs and invalid messages
-├── integration/            # Stock within 30 seconds through a real RabbitMQ, only with RABBITMQ_TEST_URL
+├── integration/            # Orders while RabbitMQ is down, and stock and orders through a real RabbitMQ (only with RABBITMQ_TEST_URL)
 ├── lib/                    # Retry and reconnect with a fake broker, the migrations, the six products, the order tables and the own-database check
 ├── messaging/              # Topology, consume, schema and outbox relay tests, and valid example events in fixtures.ts
 ├── routes/                 # HTTP layer of /products and /orders with a fake service
@@ -256,7 +256,7 @@ The log shows `Stock of MUG-WHT-330ML-001 saved: 180 available, ... s after it c
 
 `OutboxRelay` looks for messages without `published_at` every 500 ms. It puts them in the envelope of the API Message Design with `producer` `WEBSHOP` and the `order_id` as `correlation_id`, checks them against `OrderReceivedEvent` in [src/messaging/schemas.ts](src/messaging/schemas.ts) and publishes them on `gifts4u.events`, oldest first. `published_at` is filled only after RabbitMQ has confirmed the message.
 
-- **RabbitMQ is down:** the messages stay in the outbox and are sent in a later round. Only the first failed round is logged.
+- **RabbitMQ is down:** see [Orders while RabbitMQ is down](#orders-while-rabbitmq-is-down-us-ws-12).
 - **The webshop stops between sending and marking:** the message is sent again with the same `event_id`, so receivers can skip the duplicate.
 - **A message that breaks the contract** can only be a bug in the webshop. It is logged once per start, stays in the outbox and does not hold up the others.
 
@@ -265,6 +265,22 @@ Published order.received (event_id 0e9b1c44-..., correlation_id a3b1e6d0-...)
 ```
 
 `OUTBOX_RELAY_INTERVAL_MS` and `OUTBOX_RELAY_BATCH_SIZE` in `.env` change the time between rounds and the most messages per round (default 500 and 100).
+
+### Orders while RabbitMQ is down (US-WS-12)
+
+No order is lost while RabbitMQ is down, and the customer does not notice it:
+
+| Moment | What happens |
+| --- | --- |
+| An order is placed | The customer gets `201` with the order number as always. The message is saved with an empty `published_at`: "Pending" |
+| Every round of the relay | Sending fails, so the message stays pending. Only the first failed round is logged |
+| RabbitMQ is back | The webshop reconnects by itself, at most about 30 seconds later because of the backoff |
+| The next round | The waiting messages are sent, oldest first, and get their `published_at`: "Sent" |
+| RabbitMQ drops again halfway | The rest stays pending, in the same order. What was confirmed is not sent again |
+
+The messages are in the database of the webshop, so they also survive a restart of the webshop.
+
+`tests/integration/ordersWhileBrokerIsDown.test.ts` checks this with a fake RabbitMQ, also in CI. `tests/integration/ordersThroughBroker.test.ts` does it with a real one, on its own temporary exchange, and only runs with `RABBITMQ_TEST_URL`, see [How fast the stock follows](#how-fast-the-stock-follows-ws-nfr001).
 
 ---
 
