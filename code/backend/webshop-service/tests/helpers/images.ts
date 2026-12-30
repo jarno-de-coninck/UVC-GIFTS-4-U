@@ -6,3 +6,6 @@ export const png = Buffer.from(
 
 /** The start of a JPG, enough to recognise the type. */
 export const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('JFIF')]);
+
+/** A PNG of exactly `size` bytes. */
+export const pngOfSize = (size: number): Buffer => Buffer.concat([png, Buffer.alloc(size - png.length)]);

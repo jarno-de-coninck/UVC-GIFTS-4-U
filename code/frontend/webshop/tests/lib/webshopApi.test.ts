@@ -74,6 +74,15 @@ describe('webshopApi', () => {
     expect((init.body as FormData).get('file')).toMatchObject({ name: 'photo.png' });
   });
 
+  it('throws the message of the API when an upload is refused (US-WS-05 AC3)', async () => {
+    const refused = jsonResponse({ error: { code: 'FILE_TOO_LARGE', message: 'This file is too large.' } }, 413);
+
+    await expect(uploadImage(new File([''], 'a.png'), vi.fn().mockResolvedValue(refused))).rejects.toThrow('This file is too large.');
+    await expect(uploadImage(new File([''], 'a.png'), vi.fn().mockResolvedValue(jsonResponse({}, 502)))).rejects.toThrow(
+      'Webshop API returned 502'
+    );
+  });
+
   it('finds an uploaded image through the same API as the products', () => {
     expect(getAssetSrc('/api/webshop/uploads/a.png')).toBe('http://localhost:3000/api/webshop/uploads/a.png');
     expect(getAssetSrc('/api/webshop/uploads/a.png', 'http://127.0.0.1:4012')).toBe('http://127.0.0.1:4012/uploads/a.png');

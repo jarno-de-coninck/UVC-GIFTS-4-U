@@ -9,3 +9,6 @@ export type PersonalisationChoice = 'NONE' | Personalisation['type'];
 
 /** The longest text a customer can have printed (US-WS-05 AC1): fits a name or a short wish. */
 export const MAX_TEXT_LENGTH = 50;
+
+/** The largest photo or logo a customer can upload (US-WS-05 AC3), the same as in webshop-service. */
+export const MAX_UPLOAD_MB = 5;

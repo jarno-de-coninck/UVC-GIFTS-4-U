@@ -47,7 +47,7 @@ src/
 │   ├── components/
 │   │   ├── atoms/StockBadge.svelte           # "In stock" or "Out of stock"
 │   │   ├── molecules/CategoryFilter.svelte   # The buttons to filter the products by category
-│   │   ├── molecules/ImageUpload.svelte      # Uploads a photo or logo and shows it
+│   │   ├── molecules/ImageUpload.svelte      # Uploads a photo or logo and shows it, or why it is refused
 │   │   ├── molecules/PageHeader.svelte       # Page title with an optional subtitle
 │   │   ├── molecules/PersonalisationPicker.svelte   # None, Text, Photo or Logo
 │   │   ├── molecules/ProductCard.svelte      # One product in the overview

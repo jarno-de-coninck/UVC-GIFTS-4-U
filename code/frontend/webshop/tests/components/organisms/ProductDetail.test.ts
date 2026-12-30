@@ -108,6 +108,19 @@ describe('ProductDetail', () => {
         ]);
       });
 
+      it('can not be added when the upload is refused (US-WS-05 AC3)', async () => {
+        const upload = vi.fn().mockRejectedValue(new Error('This file is not an image we can print. Upload a PNG or JPG.'));
+        render(ProductDetail, { product: mug, cart, upload });
+
+        await fireEvent.click(screen.getByRole('radio', { name: 'Photo' }));
+        await chooseFile('Your photo');
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('not an image we can print');
+        expect(addButton()).toBeDisabled();
+        await fireEvent.click(addButton());
+        expect(cart.items).toEqual([]);
+      });
+
       it('does not use the photo as a logo, or for a blank product', async () => {
         render(ProductDetail, { product: mug, cart, upload: vi.fn().mockResolvedValue('/api/webshop/uploads/a.png') });
 

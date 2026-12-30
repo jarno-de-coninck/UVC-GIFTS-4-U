@@ -129,7 +129,7 @@ The gateway forwards every request to the right service and checks the login tok
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `file` | file | yes | `multipart/form-data`, PNG or JPG |
+| `file` | file | yes | `multipart/form-data`, PNG or JPG, at most 5 MB |
 
 **POST /orders**
 
@@ -156,7 +156,8 @@ The gateway forwards every request to the right service and checks the login tok
 |---|---|---|
 | `POST /customers` | 409 | Email already in use |
 | `POST /customers/login` | 401 | Wrong email or password |
-| `POST /uploads` | 400 | No file |
+| `POST /uploads` | 400 | No file, or the file is not a PNG or JPG |
+| `POST /uploads` | 413 | The file is larger than 5 MB, with code `FILE_TOO_LARGE` |
 | `POST /orders` | 400 | Address incomplete, unknown SKU, or a personalisation without its `text` (TEXT) or `asset_url` (PHOTO, LOGO) |
 | `POST /orders` | 402 | Payment failed. The order is saved with `payment_status` `FAILED` and no message is sent. |
 | `POST /orders/{order_id}/returns` | 409 | Order is not delivered yet |

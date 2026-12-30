@@ -62,7 +62,7 @@ src/
 │   ├── pagination.ts           # page and page_size from the query string
 │   ├── orderRequest.ts         # zod schema of the body of POST /orders
 │   ├── delivery.ts             # The delivery times: 6 days, or 14 when a product has to be restocked first
-│   └── errors.ts               # NotFoundError and ValidationError
+│   └── errors.ts               # NotFoundError, ValidationError and FileTooLargeError
 ├── messaging/
 │   ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
 │   ├── consume.ts          # Reads a queue and acks each message only after it is handled
@@ -76,7 +76,7 @@ src/
 ├── services/
 │   ├── OrderService.ts     # Saves an order with its customer and items in one transaction
 │   ├── ProductService.ts   # Reads the catalogue from the database
-│   ├── UploadService.ts    # Saves uploaded photos and logos
+│   ├── UploadService.ts    # Checks and saves uploaded photos and logos
 │   └── index.ts            # The service instances, wired to their real dependencies
 └── types/index.ts          # Shared types
 prisma/
@@ -222,7 +222,7 @@ Through the gateway, with the prefix `/api/webshop`. Lists have `page` (default 
 | GET | `/products` | The catalogue: the 24 SKUs of the six products |
 | GET | `/products/{sku}` | One product |
 | POST | `/orders` | Places the order of a guest (`201`), see [Placing an order](#placing-an-order-us-ws-05-ac4) |
-| POST | `/uploads` | Saves a photo or logo (`201`), see [Uploading a photo or logo](#uploading-a-photo-or-logo-us-ws-05-ac2) |
+| POST | `/uploads` | Saves a photo or logo (`201`), see [Uploading a photo or logo](#uploading-a-photo-or-logo-us-ws-05-ac2-3) |
 | GET | `/uploads/{name}` | An uploaded image |
 
 ```json
@@ -250,7 +250,7 @@ The log shows `Stock of MUG-WHT-330ML-001 saved: 180 available, ... s after it c
 
 ---
 
-## Uploading a photo or logo (US-WS-05 AC2)
+## Uploading a photo or logo (US-WS-05 AC2-3)
 
 `POST /uploads` takes a `multipart/form-data` form with the image in the field `file` and answers `201` with its `asset_url`. The frontend puts that in the `personalisation` of the cart item, and it goes into the order from there.
 
@@ -260,9 +260,11 @@ curl.exe -F "file=@photo.png" http://localhost:3000/api/webshop/uploads
 ```
 
 - **Where:** in `UPLOADS_DIR` (default `./data/uploads`; in Docker `/data/uploads` in the volume `webshop-data`), under a new random name. The name of the customer's file is never used.
+- **Type:** only PNG and JPG, checked by the first bytes of the file and not by its name. Anything else is `400 VALIDATION_FAILED`.
+- **Size:** at most 5 MB, otherwise `413 FILE_TOO_LARGE`.
 - **asset_url:** a path on the API gateway, so it does not depend on the host. `GET /uploads/{name}` returns the image.
 
-An image that is uploaded but not ordered stays in the directory; nothing cleans it up yet.
+A refused file is never saved. An image that is uploaded but not ordered stays in the directory; nothing cleans it up yet.
 
 ---
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { getAssetSrc } from '#lib/api/webshopApi.js';
+  import { MAX_UPLOAD_MB } from '#lib/types/personalisation.js';
 
   interface Props {
     /** For example "Your photo". */
@@ -27,6 +28,16 @@
     error = '';
     uploading = false;
     if (!file) return;
+
+    // Tells it right away, without sending the file. The webshop-service checks it again, by its content
+    if (!TYPES.includes(file.type)) {
+      error = 'This file is not an image we can print. Upload a PNG or JPG.';
+      return;
+    }
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      error = `This file is too large. The maximum is ${MAX_UPLOAD_MB} MB.`;
+      return;
+    }
 
     uploading = true;
     try {
@@ -56,7 +67,7 @@
       class="w-full border-2 border-dashed border-ink bg-white p-4 file:mr-3 file:border-2 file:border-solid file:border-ink file:bg-yellow file:px-3 file:py-1 file:font-semibold"
     />
   </label>
-  <p id="upload-hint" class="mt-1 text-sm text-muted">PNG or JPG</p>
+  <p id="upload-hint" class="mt-1 text-sm text-muted">PNG or JPG, at most {MAX_UPLOAD_MB} MB</p>
 
   {#if uploading}
     <p class="mt-2 font-semibold" role="status">Uploading...</p>

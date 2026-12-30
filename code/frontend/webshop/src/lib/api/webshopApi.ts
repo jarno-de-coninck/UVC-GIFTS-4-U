@@ -66,7 +66,7 @@ export async function fetchProduct(
 /**
  * Uploads a photo or logo and returns its `asset_url`, for the personalisation of a cart item.
  *
- * @throws With the message of the API when the upload fails.
+ * @throws With the message of the API when the file is refused, for example because it is not an image.
  */
 export async function uploadImage(file: File, fetchFn: typeof fetch = fetch, baseUrl?: string): Promise<string> {
   const form = new FormData();

@@ -10,7 +10,7 @@ describe('ImageUpload', () => {
     render(ImageUpload, { label: 'Your photo', upload: vi.fn() });
 
     expect(screen.getByLabelText('Your photo')).toHaveAttribute('accept', 'image/png,image/jpeg');
-    expect(screen.getByText('PNG or JPG')).toBeInTheDocument();
+    expect(screen.getByText('PNG or JPG, at most 5 MB')).toBeInTheDocument();
   });
 
   it('shows the image after the upload, and that it is busy before', async () => {
@@ -28,12 +28,26 @@ describe('ImageUpload', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  it('shows why the upload failed, and can try another one', async () => {
-    const upload = vi.fn().mockRejectedValueOnce(new Error('The webshop is down')).mockResolvedValue('/api/webshop/uploads/b.png');
+  it('refuses another type and a file above 5 MB without uploading it (US-WS-05 AC3)', async () => {
+    const upload = vi.fn();
+    render(ImageUpload, { label: 'Your photo', upload });
+
+    await choose(image('document.pdf', 'application/pdf'));
+    expect(screen.getByRole('alert')).toHaveTextContent('This file is not an image we can print. Upload a PNG or JPG.');
+
+    const large = image();
+    Object.defineProperty(large, 'size', { value: 5 * 1024 * 1024 + 1 });
+    await choose(large);
+    expect(screen.getByRole('alert')).toHaveTextContent('This file is too large. The maximum is 5 MB.');
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('shows why the webshop refused the file, and can try another one', async () => {
+    const upload = vi.fn().mockRejectedValueOnce(new Error('Refused by the webshop')).mockResolvedValue('/api/webshop/uploads/b.png');
     render(ImageUpload, { label: 'Your photo', upload });
 
     await choose(image());
-    expect(await screen.findByRole('alert')).toHaveTextContent('The webshop is down');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refused by the webshop');
     await choose(image());
 
     expect(await screen.findByRole('img')).toBeInTheDocument();
