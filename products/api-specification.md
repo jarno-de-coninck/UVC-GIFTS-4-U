@@ -176,7 +176,7 @@ The gateway forwards every request to the right service and checks the login tok
 | DELETE | `/seasonal-thresholds/{threshold_id}` | Delete a seasonal minimum stock level | 204 | Should Have |
 | GET | `/restock-orders` | Restock orders to Hong Kong | 200 RestockOrder[] | Should Have |
 
-The stock itself can't be changed through the API. It only changes through messages (orders, restocks and returns).
+Warehouse stock normally only changes through messages (orders, restocks and returns). The only API endpoint that changes stock is `POST /inventory/physical-store/simulate`, which simulates physical store sales and tops up store stock from the warehouse.
 
 ### Resources
 
@@ -186,6 +186,7 @@ The stock itself can't be changed through the API. It only changes through messa
 | SeasonalThreshold | `SEASONAL_THRESHOLD` | |
 | RestockOrder | `RESTOCK_ORDER` | |
 | StockMovement | `STOCK_MOVEMENT` | Adds `reason` |
+| PhysicalStoreSimulationResult | — | `{ sales, transfers }`: `sales` maps each affected SKU to its new `physical_store_stock`, and `transfers` lists `{ sku, moved, physicalStoreStock, warehouseQuantityOnHand }` for each SKU topped up from the warehouse |
 
 ### Request bodies
 
