@@ -1,5 +1,5 @@
 /**
- * Business logic for placing orders (US-WS-05 AC4).
+ * Business logic for placing orders (US-WS-05 AC4, US-WS-11).
  *
  * @module services/OrderService
  */
@@ -7,7 +7,9 @@ import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
 import { DELIVERY_DAYS_IN_STOCK, DELIVERY_DAYS_OUT_OF_STOCK } from '../lib/delivery.js';
 import { ValidationError } from '../lib/errors.js';
 import { parsePlaceOrderRequest, type PersonalisationInput } from '../lib/orderRequest.js';
-import type { Order, OrderLine } from '../types/index.js';
+import type { OrderReceivedData } from '../messaging/schemas.js';
+import { RoutingKey } from '../messaging/topology.js';
+import type { Address, Order, OrderLine } from '../types/index.js';
 
 /** The transaction client Prisma passes to `$transaction`. */
 type Transaction = Prisma.TransactionClient;
@@ -37,9 +39,9 @@ async function nextOrderNumber(tx: Transaction, year: number): Promise<string> {
 /**
  * Places orders in the webshop database.
  *
- * Saves the customer, the order and its items with their personalisation in one transaction, so an order is never
- * saved half. Payment (US-WS-10) and the `order.received` message (US-WS-11) follow later: until then every order is
- * `PAID` and no message is sent.
+ * Saves the customer, the order, its items with their personalisation and the `order.received` message in one
+ * transaction, so an order is never saved half or without its message. The outbox relay sends the message.
+ * Payment (US-WS-10) follows later: until then every order is `PAID`.
  */
 export class OrderService {
   /**
@@ -117,34 +119,59 @@ export class OrderService {
 
       const total = items.reduce((sum, item) => sum.add(item.unitPrice.mul(item.quantity)), new Prisma.Decimal(0));
 
+      const isPriority = customer.customerType === 'B2B';
+      const deliveryAddress: Address = {
+        street: order.deliveryStreet,
+        postal_code: order.deliveryPostalCode,
+        city: order.deliveryCity,
+        country: order.deliveryCountry,
+      };
+      const lines = items.map((item): OrderLine => {
+        const line: OrderLine = { order_item_id: item.orderItemId, sku: item.sku, quantity: item.quantity };
+        if (item.personalisationType) {
+          line.personalisation = {
+            type: item.personalisationType,
+            ...(item.personalisationText !== null && { text: item.personalisationText }),
+            ...(item.personalisationAssetUrl !== null && { asset_url: item.personalisationAssetUrl }),
+          };
+        }
+        return line;
+      });
+
+      const message: OrderReceivedData = {
+        order_id: order.orderId,
+        order_number: order.orderNumber,
+        customer_id: customer.customerId,
+        customer_type: customer.customerType,
+        ...(customer.companyName !== null && { company_name: customer.companyName }),
+        is_priority: isPriority,
+        items: lines,
+        delivery_address: deliveryAddress,
+        promised_delivery_date: order.estimatedDeliveryDate.toISOString(),
+        placed_at: order.createdAt.toISOString(),
+      };
+      await tx.outboxEvent.create({
+        data: {
+          eventType: RoutingKey.ORDER_RECEIVED,
+          correlationId: order.orderId,
+          payload: message as unknown as Prisma.InputJsonObject,
+          createdAt,
+        },
+      });
+
       return {
         order_id: order.orderId,
         order_number: order.orderNumber,
         status: order.status,
-        is_priority: customer.customerType === 'B2B',
+        is_priority: isPriority,
         payment_status: order.paymentStatus,
         total: total.toNumber(),
         promised_delivery_date: order.estimatedDeliveryDate.toISOString(),
         delivery_warning: delayed
           ? `Can't be delivered within ${DELIVERY_DAYS_IN_STOCK} days. Expected in about ${DELIVERY_DAYS_OUT_OF_STOCK} days.`
           : null,
-        delivery_address: {
-          street: order.deliveryStreet,
-          postal_code: order.deliveryPostalCode,
-          city: order.deliveryCity,
-          country: order.deliveryCountry,
-        },
-        items: items.map((item): OrderLine => {
-          const line: OrderLine = { order_item_id: item.orderItemId, sku: item.sku, quantity: item.quantity };
-          if (item.personalisationType) {
-            line.personalisation = {
-              type: item.personalisationType,
-              ...(item.personalisationText !== null && { text: item.personalisationText }),
-              ...(item.personalisationAssetUrl !== null && { asset_url: item.personalisationAssetUrl }),
-            };
-          }
-          return line;
-        }),
+        delivery_address: deliveryAddress,
+        items: lines,
       };
     });
   }

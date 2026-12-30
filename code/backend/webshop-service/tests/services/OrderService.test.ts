@@ -3,6 +3,7 @@ import { createTestDatabase } from '../helpers/testDatabase.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { OrderService } from '../../src/services/OrderService.js';
 import { ValidationError } from '../../src/lib/errors.js';
+import { OrderReceivedData } from '../../src/messaging/schemas.js';
 
 const MUG = 'MUG-WHT-330ML-001'; // €14.95
 const TSHIRT = 'TSH-BLK-M-001'; // €24.95
@@ -30,6 +31,7 @@ describe('OrderService', () => {
 
   // Every test starts without orders and with enough stock, so test order does not matter
   beforeEach(async () => {
+    await prisma.outboxEvent.deleteMany();
     await prisma.orderItem.deleteMany();
     await prisma.order.deleteMany();
     await prisma.customer.deleteMany();
@@ -140,12 +142,52 @@ describe('OrderService', () => {
     });
   });
 
+  describe('placeOrder saves the order.received message (US-WS-11 AC1, US-WS-12 AC1)', () => {
+    it('saves one unsent message with the order, its items and the delivery address', async () => {
+      const order = await service.placeOrder(
+        orderBody({ items: [{ sku: MUG, quantity: 2, personalisation: { type: 'TEXT', text: 'Happy birthday' } }, { sku: TSHIRT, quantity: 1 }] }),
+      );
+
+      const customer = await prisma.customer.findFirstOrThrow();
+      const messages = await prisma.outboxEvent.findMany();
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({ eventType: 'order.received', correlationId: order.order_id, publishedAt: null, createdAt: NOW });
+      expect(messages[0].payload).toEqual({
+        order_id: order.order_id,
+        order_number: 'G4U-2026-000001',
+        customer_id: customer.customerId,
+        customer_type: 'B2C',
+        is_priority: false,
+        items: order.items,
+        delivery_address: { street: 'Edisonweg 4', postal_code: '4382 NW', city: 'Vlissingen', country: 'NL' },
+        promised_delivery_date: '2026-12-29T10:00:00.000Z',
+        placed_at: '2026-12-23T10:00:00.000Z',
+      });
+      expect(OrderReceivedData.safeParse(messages[0].payload).success).toBe(true);
+    });
+
+    it('does not save the order when its message can not be saved', async () => {
+      await prisma.$executeRawUnsafe(
+        "CREATE TRIGGER refuse_outbox BEFORE INSERT ON outbox_event BEGIN SELECT RAISE(ABORT, 'refused by the test'); END",
+      );
+      try {
+        await expect(service.placeOrder(orderBody())).rejects.toThrow();
+      } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER refuse_outbox');
+      }
+
+      expect(await prisma.order.count()).toBe(0);
+      expect(await prisma.customer.count()).toBe(0);
+    });
+  });
+
   describe('placeOrder refuses an invalid order and saves nothing', () => {
     const refused = async (body: unknown, message: RegExp) => {
       await expect(service.placeOrder(body)).rejects.toThrow(ValidationError);
       await expect(service.placeOrder(body)).rejects.toThrow(message);
       expect(await prisma.order.count()).toBe(0);
       expect(await prisma.orderItem.count()).toBe(0);
+      expect(await prisma.outboxEvent.count()).toBe(0);
     };
 
     it('refuses a TEXT personalisation without text', () =>

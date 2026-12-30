@@ -1,5 +1,5 @@
 /**
- * Names of everything the webshop uses to receive stock in RabbitMQ, and the function that declares them.
+ * Names of everything the webshop uses in RabbitMQ, and the function that declares them.
  *
  * Follows the RabbitMQ setup in the API Message Design: one topic exchange for all services, with the
  * `event_type` as routing key. Every service declares its own queues and binds only the messages it
@@ -12,10 +12,12 @@ import type { ChannelModel } from 'amqplib';
 /** The shared topic exchange every service publishes to. */
 export const EXCHANGE = 'gifts4u.events';
 
-/** Routing keys (= `event_type`) of the messages the webshop receives. */
+/** Routing keys (= `event_type`) of the messages the webshop receives and publishes. */
 export const RoutingKey = {
   /** Received from the warehouse: the stock of one SKU changed. */
   STOCK_LEVEL_CHANGED: 'stock.level_changed',
+  /** Published by the webshop: a paid order was saved. */
+  ORDER_RECEIVED: 'order.received',
 } as const;
 
 /** The webshop's own queue for stock changes from the warehouse. */
