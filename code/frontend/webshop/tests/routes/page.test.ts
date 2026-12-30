@@ -20,6 +20,7 @@ describe('products page', () => {
     expect(await screen.findByRole('heading', { name: 'Photo mug' })).toBeInTheDocument();
     expect(screen.getAllByRole('article')).toHaveLength(6);
     expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/api/webshop/products', {
+      cache: 'no-store',
       headers: { Accept: 'application/json' }
     });
   });
