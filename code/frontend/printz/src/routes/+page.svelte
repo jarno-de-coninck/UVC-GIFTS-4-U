@@ -1,10 +1,19 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import PageHeader from '#lib/components/molecules/PageHeader.svelte';
+  import MachineBreakdownForm from '#lib/components/molecules/MachineBreakdownForm.svelte';
   import PrintFailedForm from '#lib/components/molecules/PrintFailedForm.svelte';
   import PrintQueueTable from '#lib/components/organisms/PrintQueueTable.svelte';
-  import { advancePrintJob, fetchPrintQueue, printAgain, reportPrintFailed, subscribeToPrintJobs } from '#lib/api/printzApi.js';
+  import {
+    advancePrintJob,
+    fetchPrintQueue,
+    printAgain,
+    reportPrintFailed,
+    simulateMachineBreakdown,
+    subscribeToPrintJobs
+  } from '#lib/api/printzApi.js';
   import { RefusedError } from '#lib/errors.js';
+  import { formatTime } from '#lib/format.js';
   import type { PrintJob } from '#lib/types.js';
 
   // null while loading, so the empty state only shows once the API answered with no jobs
@@ -17,7 +26,10 @@
   let failingId: string | null = $state(null);
   // Taken from the list, so a live update also updates the job in the form
   const failing = $derived.by(() => jobs?.find((row) => row.print_job_id === failingId) ?? null);
-  /** The button that opened the form, so the focus goes back there when it closes. */
+  let breakdownOpen = $state(false);
+  /** The confirmation of the last scenario, with the time it was sent (US-PZ-12 AC3). */
+  let notice: string | null = $state(null);
+  /** The button that opened a form, so the focus goes back there when it closes. */
   let formOpener: HTMLElement | null = null;
 
   /** Counts the loads, so only the newest one shows its result. */
@@ -48,6 +60,7 @@
   async function act(job: PrintJob, request: (printJobId: string) => Promise<PrintJob>, failure: string) {
     busy = job.print_job_id;
     actionError = null;
+    notice = null;
     try {
       replaceJob(await request(job.print_job_id));
     } catch (error) {
@@ -60,19 +73,38 @@
   const advance = (job: PrintJob) => act(job, advancePrintJob, 'The print job could not be moved to its next step.');
   const again = (job: PrintJob) => act(job, printAgain, 'The print job could not be printed again.');
 
-  function openFailForm(job: PrintJob) {
+  /** Opens one form at a time, and remembers the button that opened it. */
+  function openForm(open: () => void) {
     formOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    failingId = job.print_job_id;
+    failingId = null;
+    breakdownOpen = false;
+    open();
   }
 
-  function closeFailForm() {
+  function closeForm() {
     failingId = null;
+    breakdownOpen = false;
     formOpener?.focus();
   }
 
+  const openFailForm = (job: PrintJob) => openForm(() => (failingId = job.print_job_id));
+  const openBreakdownForm = () => openForm(() => (breakdownOpen = true));
+
   /** Saves the failed print (US-PZ-10 AC1). The API answers with the order, not the job, so the queue is loaded again. */
-  async function saveFailed(printJobId: string, reason: string) {
-    await reportPrintFailed(printJobId, reason);
+  async function saveFailed(job: PrintJob, reason: string) {
+    await reportPrintFailed(job.print_job_id, reason);
+    notice = `Failed print of ${job.order_number} sent at ${formatTime(new Date())}.`;
+    await load();
+  }
+
+  /** Saves the machine breakdown (US-PZ-09 AC1) and says how many orders got later. */
+  async function saveBreakdown(reason: string, delayHours: number) {
+    const { affected_order_ids: orders } = await simulateMachineBreakdown(reason, delayHours);
+    const delayed =
+      orders.length === 0
+        ? 'No order was delayed, because no job was queued or printing.'
+        : `${orders.length} ${orders.length === 1 ? 'order is' : 'orders are'} delayed by ${delayHours} ${delayHours === 1 ? 'hour' : 'hours'}.`;
+    notice = `Machine breakdown sent at ${formatTime(new Date())}. ${delayed}`;
     await load();
   }
 
@@ -95,14 +127,29 @@
 {:else if jobs?.length === 0}
   <p class="text-muted">No print jobs yet. They appear here as soon as the warehouse sends a print order.</p>
 {:else if jobs}
+  <div class="mb-4">
+    <button
+      type="button"
+      class="border-2 border-ink bg-white px-3 py-1 font-semibold shadow-[3px_3px_0_var(--color-ink)]"
+      onclick={openBreakdownForm}
+    >
+      Machine breakdown
+    </button>
+  </div>
+  {#if notice}
+    <p role="status" class="mb-3 border-2 border-ink bg-white p-3 font-semibold">{notice}</p>
+  {/if}
   {#if actionError}
     <p role="alert" class="mb-3 border-2 border-ink bg-yellow p-3 font-semibold">{actionError}</p>
   {/if}
   {#if failing}
     <!-- A new form per job, so a form opened for another job doesn't keep the old reason -->
     {#key failing.print_job_id}
-      <PrintFailedForm job={failing} send={(reason) => saveFailed(failing.print_job_id, reason)} onclose={closeFailForm} />
+      <PrintFailedForm job={failing} send={(reason) => saveFailed(failing, reason)} onclose={closeForm} />
     {/key}
+  {/if}
+  {#if breakdownOpen}
+    <MachineBreakdownForm send={saveBreakdown} onclose={closeForm} />
   {/if}
   <PrintQueueTable {jobs} {busy} onadvance={advance} onfail={openFailForm} onprintagain={again} />
 {/if}

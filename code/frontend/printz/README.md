@@ -27,6 +27,12 @@ The Action column has the buttons that fit the status of a job:
 - **Print again** (US-PZ-10 AC3) puts the job back in the queue as a new attempt.
 - While a request is on its way every action button is disabled. When PRINTZ refuses (404 or 409) the page shows the API's message; when the API cannot be reached it shows a plain message.
 
+## Machine breakdown
+
+The **Machine breakdown** button above the table (US-PZ-09 AC1) opens a form with a reason and the expected repair time in whole hours. The reason is picked from the time reasons in `src/lib/reasons.ts` (US-PZ-11 AC1). It sends `POST /scenarios/machine-breakdown`: every queued and printing job is delayed by the repair time, and the table shows the new expected ready dates.
+
+After a breakdown or a failed print the page shows a confirmation with the time it was sent, for example "Machine breakdown sent at 14:05:32. 3 orders are delayed by 24 hours." (US-PZ-12 AC3).
+
 ## Quick Start
 
 Needs Node.js 24.15 or newer (required by `jsdom`; `.npmrc` sets `engine-strict`, so `npm install` refuses older versions).
@@ -64,12 +70,13 @@ src/
 │   ├── components/
 │   │   ├── atoms/PriorityBadge.svelte        # "B2B" label, or plain "B2C"
 │   │   ├── atoms/StatusBadge.svelte          # Print job status as a readable label
+│   │   ├── molecules/MachineBreakdownForm.svelte  # Machine breakdown with a time reason and a repair time
 │   │   ├── molecules/PageHeader.svelte       # Page title with an optional subtitle
 │   │   ├── molecules/PrintFailedForm.svelte  # Print failed with a quality reason
 │   │   ├── organisms/AppHeader.svelte        # GIFTS-4-U PRINTZ logo and the navigation
 │   │   └── organisms/PrintQueueTable.svelte  # The print queue table
 │   ├── errors.ts           # RefusedError: PRINTZ refused a request (404, 409)
-│   ├── format.ts           # formatDate(): "16 Dec 2026", in Europe/Amsterdam
+│   ├── format.ts           # formatDate() "16 Dec 2026" and formatTime() "14:05:32", in Europe/Amsterdam
 │   ├── index.ts            # Exports of src/lib, imported as #lib
 │   ├── reasons.ts          # The reasons of a print problem, per category
 │   ├── status.ts           # Label per print job status
@@ -82,13 +89,15 @@ tests/
 ├── components/
 │   ├── atoms/PriorityBadge.test.ts           # B2B and B2C label
 │   ├── atoms/StatusBadge.test.ts             # Label of every status
+│   ├── molecules/MachineBreakdownForm.test.ts  # Time reasons only, a whole repair time of at least 1 hour
 │   ├── molecules/PageHeader.test.ts          # Title as heading, optional subtitle
 │   ├── molecules/PrintFailedForm.test.ts     # Quality reasons only, a reason is required, refusals
 │   ├── organisms/AppHeader.test.ts           # Brand and the current page in the navigation
 │   └── organisms/PrintQueueTable.test.ts     # Columns, values, queue order, B2B, the buttons per status
 ├── helpers/testData.ts     # printJob(): a PrintJob as the API returns it
-├── lib/printzApi.test.ts   # Base URL, loading the queue, the live stream and the job actions
-└── routes/page.test.ts     # Table, empty state, error, live updates, advance, print failed and print again
+├── lib/format.test.ts      # Date and time in the Dutch time zone
+├── lib/printzApi.test.ts   # Base URL, loading the queue, the live stream, the job actions and the breakdown
+└── routes/page.test.ts     # Table, empty state, error, live updates, the job actions, the breakdown and the confirmations
 ```
 
 Style components with Tailwind classes, not `<style>` blocks. The prototype colours and fonts from `@theme` in `app.css` are available as classes such as `bg-page`, `text-ink`, `text-muted`, `bg-yellow` and `font-display`.
