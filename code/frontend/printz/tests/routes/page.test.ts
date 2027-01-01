@@ -5,10 +5,11 @@
  *
  * @module tests/routes/page
  */
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
-import { fetchPrintQueue } from '../../src/lib/api/printzApi.js';
+import { advancePrintJob, fetchPrintQueue, printAgain, reportPrintFailed } from '../../src/lib/api/printzApi.js';
+import { RefusedError } from '../../src/lib/errors.js';
 import { printJob } from '../helpers/testData.js';
 import type { PrintJob } from '../../src/lib/types.js';
 
@@ -17,6 +18,9 @@ const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
 
 vi.mock('../../src/lib/api/printzApi.js', () => ({
   fetchPrintQueue: vi.fn(),
+  advancePrintJob: vi.fn(),
+  reportPrintFailed: vi.fn(),
+  printAgain: vi.fn(),
   subscribeToPrintJobs: vi.fn((onChange: () => void) => {
     live.sendUpdate = onChange;
     return live.close;
@@ -28,6 +32,9 @@ describe('print queue page', () => {
   beforeEach(() => {
     // Every test sets its own answers of the API, without calls left over from the test before
     vi.mocked(fetchPrintQueue).mockReset();
+    vi.mocked(advancePrintJob).mockReset();
+    vi.mocked(reportPrintFailed).mockReset();
+    vi.mocked(printAgain).mockReset();
     live.close.mockClear();
   });
 
@@ -122,5 +129,95 @@ describe('print queue page', () => {
     unmount();
 
     expect(live.close).toHaveBeenCalled();
+  });
+
+  describe('advance (US-PZ-02)', () => {
+    it('moves a queued job to printing and shows the new status right away', async () => {
+      vi.mocked(fetchPrintQueue).mockResolvedValue([printJob()]);
+      vi.mocked(advancePrintJob).mockResolvedValue(printJob({ status: 'PRINTING' }));
+      render(Page);
+
+      await fireEvent.click(await screen.findByRole('button', { name: /^Start printing/ }));
+
+      expect(advancePrintJob).toHaveBeenCalledWith('aaaaaaaa-1111-4111-8111-111111111111');
+      expect(await screen.findByText('Printing')).toBeInTheDocument();
+    });
+
+    it("shows the API's message when PRINTZ refuses", async () => {
+      const message = 'Print job aaaaaaaa-1111-4111-8111-111111111111 is WAITING_FOR_BLANKS, so it cannot be advanced yet';
+      vi.mocked(fetchPrintQueue).mockResolvedValue([printJob()]);
+      vi.mocked(advancePrintJob).mockRejectedValue(new RefusedError(message));
+      render(Page);
+
+      await fireEvent.click(await screen.findByRole('button', { name: /^Start printing/ }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    });
+
+    it('shows a plain message when the API cannot be reached', async () => {
+      vi.mocked(fetchPrintQueue).mockResolvedValue([printJob()]);
+      vi.mocked(advancePrintJob).mockRejectedValue(new TypeError('Failed to fetch'));
+      render(Page);
+
+      await fireEvent.click(await screen.findByRole('button', { name: /^Start printing/ }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('could not be moved to its next step. Check that the PRINTZ API is running');
+    });
+
+    it('removes an old refusal once a live update shows the latest state', async () => {
+      vi.mocked(fetchPrintQueue).mockResolvedValue([printJob()]);
+      vi.mocked(advancePrintJob).mockRejectedValue(new RefusedError('Refused'));
+      render(Page);
+      await fireEvent.click(await screen.findByRole('button', { name: /^Start printing/ }));
+      await screen.findByRole('alert');
+
+      live.sendUpdate();
+
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    });
+  });
+
+  describe('print failed (US-PZ-10 AC1)', () => {
+    it('saves the chosen reason, closes the form and shows the job as failed', async () => {
+      vi.mocked(fetchPrintQueue)
+        .mockResolvedValueOnce([printJob({ status: 'PRINTING' })])
+        .mockResolvedValue([printJob({ status: 'FAILED' })]);
+      vi.mocked(reportPrintFailed).mockResolvedValue({ affected_order_ids: ['8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e'] });
+      render(Page);
+
+      await fireEvent.click(await screen.findByRole('button', { name: /^Print failed/ }));
+      await fireEvent.change(screen.getByRole('combobox', { name: 'Reason' }), { target: { value: 'The colours are wrong' } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Mark as failed' }));
+
+      expect(reportPrintFailed).toHaveBeenCalledWith('aaaaaaaa-1111-4111-8111-111111111111', 'The colours are wrong');
+      expect(await screen.findByText('Failed')).toBeInTheDocument();
+      expect(screen.queryByRole('form')).not.toBeInTheDocument();
+    });
+
+    it('closes the form on Cancel and puts the focus back on the button that opened it', async () => {
+      vi.mocked(fetchPrintQueue).mockResolvedValue([printJob({ status: 'PRINTING' })]);
+      render(Page);
+      const opener = await screen.findByRole('button', { name: /^Print failed/ });
+      opener.focus();
+
+      await fireEvent.click(opener);
+      await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByRole('form')).not.toBeInTheDocument();
+      expect(opener).toHaveFocus();
+    });
+  });
+
+  describe('print again (US-PZ-10 AC3)', () => {
+    it('puts a failed job back in the queue and shows it as queued', async () => {
+      vi.mocked(fetchPrintQueue).mockResolvedValue([printJob({ status: 'FAILED' })]);
+      vi.mocked(printAgain).mockResolvedValue(printJob({ status: 'QUEUED', is_reprint: true }));
+      render(Page);
+
+      await fireEvent.click(await screen.findByRole('button', { name: /^Print again/ }));
+
+      expect(printAgain).toHaveBeenCalledWith('aaaaaaaa-1111-4111-8111-111111111111');
+      expect(await screen.findByText('Queued')).toBeInTheDocument();
+    });
   });
 });

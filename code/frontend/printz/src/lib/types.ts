@@ -28,3 +28,6 @@ export type PrintJob = {
   completed_at: string | null;
   items: PrintJobItem[];
 };
+
+/** The ScenarioResult of the API: the orders that got an exception. */
+export type ScenarioResult = { affected_order_ids: string[] };

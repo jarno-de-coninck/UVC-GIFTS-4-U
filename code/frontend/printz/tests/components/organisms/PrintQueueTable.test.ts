@@ -1,10 +1,10 @@
 /**
- * Component tests for the PrintQueueTable organism (US-PZ-08 AC1 and AC2).
+ * Component tests for the PrintQueueTable organism (US-PZ-08 AC1 and AC2, US-PZ-10 AC1 and AC3).
  *
  * @module tests/components/organisms/PrintQueueTable
  */
-import { render, screen, within } from '@testing-library/svelte';
-import { describe, it, expect } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { describe, it, expect, vi } from 'vitest';
 import PrintQueueTable from '../../../src/lib/components/organisms/PrintQueueTable.svelte';
 import { printJob } from '../../helpers/testData.js';
 
@@ -15,18 +15,19 @@ const dataRows = () => screen.getAllByRole('row').slice(1);
 
 /** Tests for the PrintQueueTable organism. */
 describe('PrintQueueTable', () => {
-  it('has the columns order, SKU, quantity, priority, status and expected ready', () => {
+  it('has the columns order, SKU, quantity, priority, status, expected ready and action', () => {
     render(PrintQueueTable, { props: { jobs: [printJob()] } });
 
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
-    expect(headers).toEqual(['Order', 'SKU', 'Quantity', 'Priority', 'Status', 'Expected ready']);
+    expect(headers).toEqual(['Order', 'SKU', 'Quantity', 'Priority', 'Status', 'Expected ready', 'Action']);
   });
 
   it('US-PZ-08 AC1: shows the order_id, SKU, quantity, priority, status and expected ready date of a job', () => {
     render(PrintQueueTable, { props: { jobs: [printJob()] } });
 
     const row = dataRows()[0]!;
-    expect(within(row).getByText('G4U-2026-000123')).toBeInTheDocument();
+    // A cell, because the action buttons also carry the order number for screen readers
+    expect(within(row).getByRole('cell', { name: /^G4U-2026-000123/ })).toBeInTheDocument();
     expect(within(row).getByText('8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e')).toBeInTheDocument();
     expect(within(row).getByText('MUG-WHT-330ML-001')).toBeInTheDocument();
     expect(within(row).getByText('2')).toBeInTheDocument();
@@ -73,5 +74,56 @@ describe('PrintQueueTable', () => {
     render(PrintQueueTable, { props: { jobs: [printJob({ is_reprint: true })] } });
 
     expect(within(dataRows()[0]!).getByText('(reprint)')).toBeInTheDocument();
+  });
+
+  describe('actions', () => {
+    /** The names of the buttons in the row of one job, without the order number for screen readers. */
+    const buttonsFor = (job: ReturnType<typeof printJob>) => {
+      render(PrintQueueTable, { props: { jobs: [job] } });
+      return within(dataRows()[0]!)
+        .queryAllByRole('button')
+        .map((button) => button.textContent!.replace(job.order_number, '').trim());
+    };
+
+    it.each([
+      ['WAITING_FOR_BLANKS', []],
+      ['QUEUED', ['Start printing']],
+      ['PRINTING', ['Mark printed', 'Print failed']],
+      ['PRINTED', ['Ready to ship']],
+      ['READY_TO_SHIP', []],
+      ['FAILED', ['Print again']]
+    ] as const)('shows the right buttons on a %s job', (status, buttons) => {
+      expect(buttonsFor(printJob({ status }))).toEqual(buttons);
+    });
+
+    it('names every button after its order, for screen readers', () => {
+      render(PrintQueueTable, { props: { jobs: [printJob({ status: 'PRINTING' })] } });
+
+      expect(screen.getByRole('button', { name: 'Print failed G4U-2026-000123' })).toBeInTheDocument();
+    });
+
+    it.each([
+      ['QUEUED', 'Start printing', 'onadvance'],
+      ['PRINTING', 'Print failed', 'onfail'],
+      ['FAILED', 'Print again', 'onprintagain']
+    ] as const)('passes the %s job to %s', async (status, button, handler) => {
+      const job = printJob({ status });
+      const onclick = vi.fn();
+      render(PrintQueueTable, { props: { jobs: [job], [handler]: onclick } });
+
+      await fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${button}`) }));
+
+      expect(onclick).toHaveBeenCalledWith(job);
+    });
+
+    it('disables every action while a request is on its way and says which job is saving', () => {
+      const jobs = [printJob({ status: 'PRINTING' }), printJob({ print_job_id: SECOND_ID, order_number: 'G4U-2026-000200', status: 'FAILED' })];
+
+      render(PrintQueueTable, { props: { jobs, busy: jobs[0]!.print_job_id } });
+
+      for (const button of screen.getAllByRole('button')) expect(button).toBeDisabled();
+      expect(within(dataRows()[0]!).getByText('Saving...')).toBeInTheDocument();
+      expect(within(dataRows()[1]!).getByText('Print again')).toBeInTheDocument();
+    });
   });
 });

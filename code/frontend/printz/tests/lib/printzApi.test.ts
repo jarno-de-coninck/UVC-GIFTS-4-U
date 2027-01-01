@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchPrintQueue, getPrintzApiBase, subscribeToPrintJobs } from '../../src/lib/api/printzApi.js';
+import {
+  advancePrintJob,
+  fetchPrintQueue,
+  getPrintzApiBase,
+  printAgain,
+  reportPrintFailed,
+  subscribeToPrintJobs
+} from '../../src/lib/api/printzApi.js';
+import { RefusedError } from '../../src/lib/errors.js';
 import { printJob } from '../helpers/testData.js';
 
 afterEach(() => {
@@ -74,5 +82,60 @@ describe('subscribeToPrintJobs', () => {
     close();
 
     expect(FakeEventSource.last.close).toHaveBeenCalled();
+  });
+});
+
+describe('the print job actions', () => {
+  const ID = 'aaaaaaaa-1111-4111-8111-111111111111';
+  const BASE = 'http://localhost:3000/api/printz';
+
+  it('advancePrintJob sends POST /print-jobs/{id}/advance and returns the job', async () => {
+    const printing = printJob({ status: 'PRINTING' });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(printing)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(advancePrintJob(ID, BASE)).resolves.toEqual(printing);
+    expect(fetchMock).toHaveBeenCalledWith(`${BASE}/print-jobs/${ID}/advance`, { method: 'POST' });
+  });
+
+  it('US-PZ-10 AC1: reportPrintFailed sends the reason to POST /print-jobs/{id}/scenarios/print-failed', async () => {
+    const result = { affected_order_ids: ['8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e'] };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(result), { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(reportPrintFailed(ID, 'The print is blurry', BASE)).resolves.toEqual(result);
+    expect(fetchMock).toHaveBeenCalledWith(`${BASE}/print-jobs/${ID}/scenarios/print-failed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'The print is blurry' })
+    });
+  });
+
+  it('US-PZ-10 AC3: printAgain sends POST /print-jobs/{id}/print-again and returns the job', async () => {
+    const queued = printJob({ status: 'QUEUED' });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(queued)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(printAgain(ID, BASE)).resolves.toEqual(queued);
+    expect(fetchMock).toHaveBeenCalledWith(`${BASE}/print-jobs/${ID}/print-again`, { method: 'POST' });
+  });
+
+  it.each([
+    [404, 'NOT_FOUND', `Print job ${ID} does not exist`],
+    [409, 'CONFLICT', `Print job ${ID} is QUEUED, so it did not fail and cannot be printed again`]
+  ])("throws a RefusedError with the API's message when PRINTZ refuses with %i", async (status, code, message) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { code, message } }), { status })));
+
+    await expect(printAgain(ID)).rejects.toEqual(new RefusedError(message));
+  });
+
+  it("throws a plain error, not the gateway's technical message, when PRINTZ is down", async () => {
+    const unavailable = { error: { code: 'UNAVAILABLE', message: 'printz-service is unavailable' } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(unavailable), { status: 502 })));
+
+    const error = await advancePrintJob(ID).catch((caught: unknown) => caught);
+
+    expect(error).not.toBeInstanceOf(RefusedError);
+    expect(error).toEqual(new Error('Could not advance the print job (502)'));
   });
 });
