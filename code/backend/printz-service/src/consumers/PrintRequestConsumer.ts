@@ -3,9 +3,11 @@
  *
  * @module consumers/PrintRequestConsumer
  */
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
 import { PrintRequestedEvent } from '../messaging/incomingSchemas.js';
+import { RoutingKey } from '../messaging/topology.js';
 
 /**
  * Best-effort IDs of a message that failed validation, for the log.
@@ -16,6 +18,45 @@ const describeMessage = (message: unknown): string => {
   const { event_id: eventId, data } = (message ?? {}) as { event_id?: unknown; data?: { print_job_id?: unknown } };
   return `event_id ${String(eventId ?? 'unknown')}, print_job_id ${String(data?.print_job_id ?? 'unknown')}`;
 };
+
+/**
+ * Refuses a reprint of an order PRINTZ never printed (US-PZ-05 AC3): it is
+ * not saved, and a `print.failed` goes to the outbox, so the Control Tower
+ * sees on the order why the reprint is not printed.
+ *
+ * @param tx - The transaction that would have saved the reprint.
+ * @param data - The refused reprint.
+ * @param now - When it was refused.
+ */
+async function refuseReprint(tx: Prisma.TransactionClient, data: PrintRequestedEvent['data'], now = new Date()): Promise<void> {
+  const failed = {
+    event_id: randomUUID(),
+    event_type: RoutingKey.PRINT_FAILED,
+    event_version: 1,
+    occurred_at: now.toISOString(),
+    producer: 'PRINTZ',
+    correlation_id: data.order_id,
+    data: {
+      print_job_id: data.print_job_id,
+      order_id: data.order_id,
+      is_reprint: true,
+      exception: {
+        exception_type: 'PRINT_FAILED',
+        problem_dimension: 'QUALITY',
+        reason: `Reprint refused: PRINTZ has no print job of order ${data.order_number}`,
+      },
+    },
+  } as const;
+  await tx.outboxEvent.create({
+    data: {
+      eventId: failed.event_id,
+      eventType: failed.event_type,
+      correlationId: failed.correlation_id,
+      payload: JSON.stringify(failed),
+      createdAt: now,
+    },
+  });
+}
 
 /**
  * Saves every valid incoming print order as a print job that waits for its
@@ -61,11 +102,20 @@ export class PrintRequestConsumer {
    * The job, its items and the link to a delivery that waited for it are
    * written in one transaction, so a delivery is never used for two jobs and
    * there is never a print job without its order lines.
+   *
+   * A reprint of an order without any print job in PRINTZ is refused (US-PZ-05
+   * AC3): a reprint is only asked after the order was delivered, so its
+   * original job must be here. It is checked in the same transaction.
    */
   private async save({ data }: PrintRequestedEvent): Promise<void> {
-    let status: 'WAITING_FOR_BLANKS' | 'QUEUED';
+    let status: 'WAITING_FOR_BLANKS' | 'QUEUED' | 'REFUSED';
     try {
       status = await this.db.$transaction(async (tx) => {
+        if (data.is_reprint && !(await tx.printJob.findFirst({ where: { orderId: data.order_id } }))) {
+          await refuseReprint(tx, data);
+          return 'REFUSED';
+        }
+
         // Blanks of this order that arrived before their print order (see ShipmentConsumer)
         const delivery = await tx.blanksDelivery.findFirst({
           where: { orderId: data.order_id, printJobId: null },
@@ -116,6 +166,10 @@ export class PrintRequestConsumer {
       throw error;
     }
 
+    if (status === 'REFUSED') {
+      console.error(`Refused reprint ${data.print_job_id}: PRINTZ has no print job of order ${data.order_number}, print.failed written to the outbox`);
+      return;
+    }
     console.log(
       `Print job ${data.print_job_id} saved as ${status} (order ${data.order_number}, ${data.items.length} item(s)${data.is_reprint ? ', reprint' : ''})`,
     );

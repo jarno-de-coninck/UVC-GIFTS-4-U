@@ -1,5 +1,5 @@
 /**
- * Tests for {@link PrintRequestConsumer} (US-PZ-01 AC1 + AC2 + AC3).
+ * Tests for {@link PrintRequestConsumer} (US-PZ-01 AC1 + AC2 + AC3, US-PZ-05 AC3).
  *
  * Uses a real, migrated SQLite test database, so the tests prove the print
  * job really ends up in the PRINTZ database.
@@ -14,8 +14,11 @@ import { consume } from '../../src/messaging/consume.js';
 import { fakeChannel, message } from '../helpers/fakeChannel.js';
 import { EVENT_ID, ORDER_ID, PRINT_JOB_ID, printRequested, shipmentDelivered } from '../messaging/fixtures.js';
 import { ShipmentConsumer } from '../../src/consumers/ShipmentConsumer.js';
+import { PrintzEvent } from '../../src/messaging/schemas.js';
 
 const ACTION_ID = 'c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f';
+/** A reprint of the order of printRequested(). */
+const REPRINT_JOB_ID = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
 
 let prisma: PrismaClient;
 let consumer: PrintRequestConsumer;
@@ -38,6 +41,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  await prisma.outboxEvent.deleteMany();
   await prisma.blanksDelivery.deleteMany();
   await prisma.printJobItem.deleteMany();
   await prisma.printJob.deleteMany();
@@ -97,14 +101,15 @@ describe('PrintRequestConsumer (US-PZ-01 AC1)', () => {
   });
 
   it('stores a reprint with the Control Tower action that asked for it', async () => {
-    await consumer.handle(withData({ is_reprint: true, action_id: ACTION_ID }));
+    await consumer.handle(printRequested());
 
-    expect(await findPrintJob()).toMatchObject({ isReprint: true, actionId: ACTION_ID });
+    await consumer.handle(withData({ print_job_id: REPRINT_JOB_ID, is_reprint: true, action_id: ACTION_ID }));
+
+    expect(await findPrintJob(REPRINT_JOB_ID)).toMatchObject({ isReprint: true, actionId: ACTION_ID });
   });
 });
 
 describe('PrintRequestConsumer when the blanks arrived first', () => {
-  const REPRINT_JOB_ID = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
   const delivered = (trackingNumber = 'JVGL0612345678901234') => {
     const event = shipmentDelivered();
     return new ShipmentConsumer(prisma).handle({ ...event, data: { ...event.data, tracking_number: trackingNumber } });
@@ -168,6 +173,82 @@ describe('PrintRequestConsumer with a duplicate (US-PZ-01 AC3)', () => {
     await consumer.handle(printRequested());
 
     expect(log).toHaveBeenLastCalledWith(expect.stringContaining(`Print job ${PRINT_JOB_ID} was already saved`));
+  });
+});
+
+describe('PrintRequestConsumer with a reprint of an order PRINTZ does not know (US-PZ-05 AC3)', () => {
+  const reprint = () => withData({ print_job_id: REPRINT_JOB_ID, is_reprint: true, action_id: ACTION_ID });
+  /** Every print.failed in the outbox, as it will be published. */
+  const printFailedEvents = async () =>
+    (await prisma.outboxEvent.findMany({ where: { eventType: 'print.failed' } })).map((row) => JSON.parse(row.payload));
+
+  let errorLog: ReturnType<typeof jest.spyOn>;
+
+  beforeEach(() => {
+    errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('does not save the reprint', async () => {
+    await consumer.handle(reprint());
+
+    expect(await prisma.printJob.count()).toBe(0);
+    expect(await prisma.printJobItem.count()).toBe(0);
+  });
+
+  it('writes a print.failed with the reason to the outbox, matching the event contract', async () => {
+    await consumer.handle(reprint());
+
+    const events = await printFailedEvents();
+    expect(events).toHaveLength(1);
+    expect(PrintzEvent.safeParse(events[0]).success).toBe(true);
+    expect(events[0]).toMatchObject({
+      producer: 'PRINTZ',
+      correlation_id: ORDER_ID,
+      data: {
+        print_job_id: REPRINT_JOB_ID,
+        order_id: ORDER_ID,
+        is_reprint: true,
+        exception: {
+          exception_type: 'PRINT_FAILED',
+          problem_dimension: 'QUALITY',
+          reason: 'Reprint refused: PRINTZ has no print job of order G4U-2026-000123',
+        },
+      },
+    });
+  });
+
+  it('logs why the reprint is refused', async () => {
+    await consumer.handle(reprint());
+
+    expect(String(errorLog.mock.calls[0]?.[0])).toContain(`Refused reprint ${REPRINT_JOB_ID}: PRINTZ has no print job of order G4U-2026-000123`);
+  });
+
+  it('does not count a print job of another order', async () => {
+    const otherOrderId = '0f1e2d3c-4b5a-4968-8776-655443322110';
+    const otherJobId = '9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b';
+    await consumer.handle({ ...withData({ print_job_id: otherJobId, order_id: otherOrderId }), correlation_id: otherOrderId });
+    expect(await findPrintJob(otherJobId)).not.toBeNull();
+
+    await consumer.handle(reprint());
+
+    expect(await findPrintJob(REPRINT_JOB_ID)).toBeNull();
+    expect(await printFailedEvents()).toHaveLength(1);
+  });
+
+  it('saves a reprint of an order PRINTZ printed before, without a print.failed', async () => {
+    await consumer.handle(printRequested());
+
+    await consumer.handle(reprint());
+
+    expect(await findPrintJob(REPRINT_JOB_ID)).not.toBeNull();
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('still saves the first print order of a new order', async () => {
+    await consumer.handle(printRequested());
+
+    expect(await findPrintJob()).not.toBeNull();
+    expect(await prisma.outboxEvent.count()).toBe(0);
   });
 });
 
