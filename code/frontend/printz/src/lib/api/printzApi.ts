@@ -1,4 +1,5 @@
-import type { PrintJob } from '../types.js';
+import { RefusedError } from '../errors.js';
+import type { PrintJob, ScenarioResult } from '../types.js';
 
 /** Gateway prefix of printz-service (products/api-specification.md). */
 export const DEFAULT_PRINTZ_API_BASE = '/api/printz';
@@ -40,4 +41,41 @@ export function subscribeToPrintJobs(onChange: () => void, base = getPrintzApiBa
   const stream = new EventSource(`${base}/print-jobs/stream`);
   stream.onmessage = onChange;
   return () => stream.close();
+}
+
+/**
+ * Sends a POST and returns the response when it is ok.
+ *
+ * @throws {RefusedError} With the API's message when the job does not exist (404) or its status does not allow it (409).
+ * @throws {Error} With `failure` and the status for every other error, such as an API that is down.
+ */
+async function post(url: string, failure: string, body?: unknown): Promise<Response> {
+  const res = await fetch(url, {
+    method: 'POST',
+    ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  });
+  if (res.ok) return res;
+  if (res.status === 404 || res.status === 409) throw new RefusedError((await res.json()).error.message);
+  throw new Error(`${failure} (${res.status})`);
+}
+
+/** Moves a print job to its next status, for example from "Queued" to "Printing" (`POST /print-jobs/{id}/advance`). */
+export async function advancePrintJob(printJobId: string, base = getPrintzApiBase()): Promise<PrintJob> {
+  const res = await post(`${base}/print-jobs/${printJobId}/advance`, 'Could not advance the print job');
+  return res.json();
+}
+
+/**
+ * Marks a printing job as failed with a reason (US-PZ-10 AC1, `POST /print-jobs/{id}/scenarios/print-failed`).
+ * PRINTZ saves a print exception and publishes a 'print failed' event.
+ */
+export async function reportPrintFailed(printJobId: string, reason: string, base = getPrintzApiBase()): Promise<ScenarioResult> {
+  const res = await post(`${base}/print-jobs/${printJobId}/scenarios/print-failed`, 'Could not save the failed print', { reason });
+  return res.json();
+}
+
+/** Puts a failed job back in the queue as a new attempt (US-PZ-10 AC3, `POST /print-jobs/{id}/print-again`). */
+export async function printAgain(printJobId: string, base = getPrintzApiBase()): Promise<PrintJob> {
+  const res = await post(`${base}/print-jobs/${printJobId}/print-again`, 'Could not print the job again');
+  return res.json();
 }

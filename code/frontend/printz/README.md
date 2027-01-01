@@ -11,6 +11,22 @@ The app has one page, "Print queue" (US-PZ-08). It shows every print job in a ta
 - Live updates (US-PZ-08 AC3): `subscribeToPrintJobs()` listens to `GET /print-jobs/stream` (Server-Sent Events). After every message the page loads the queue again. When a reload fails, the last queue stays on screen; when several loads overlap, only the newest one is shown.
 - The page shows an empty state when there are no jobs and an error message when the first load fails.
 
+## Actions per print job
+
+The Action column has the buttons that fit the status of a job:
+
+| Status | Buttons | Request |
+| --- | --- | --- |
+| Queued | Start printing | `POST /print-jobs/{id}/advance` |
+| Printing | Mark printed, Print failed | `POST /print-jobs/{id}/advance`, `POST /print-jobs/{id}/scenarios/print-failed` |
+| Printed | Ready to ship | `POST /print-jobs/{id}/advance` |
+| Failed | Print again | `POST /print-jobs/{id}/print-again` |
+| Waiting for blanks, Ready to ship | none | |
+
+- **Print failed** (US-PZ-10 AC1) opens a form with a reason. The reason is picked from the quality reasons in `src/lib/reasons.ts` (US-PZ-11 AC1), so every simulated problem belongs to a category.
+- **Print again** (US-PZ-10 AC3) puts the job back in the queue as a new attempt.
+- While a request is on its way every action button is disabled. When PRINTZ refuses (404 or 409) the page shows the API's message; when the API cannot be reached it shows a plain message.
+
 ## Quick Start
 
 Needs Node.js 24.15 or newer (required by `jsdom`; `.npmrc` sets `engine-strict`, so `npm install` refuses older versions).
@@ -43,32 +59,36 @@ src/
 ├── app.html                # HTML shell with the fonts
 ├── app.css                 # Tailwind import, the prototype colours and fonts (@theme) and base styles
 ├── lib/
-│   ├── api/printzApi.ts    # Base URL, fetchPrintQueue() and subscribeToPrintJobs()
+│   ├── api/printzApi.ts    # Base URL, the print queue, the live stream and the job actions
 │   ├── assets/favicon.svg
 │   ├── components/
 │   │   ├── atoms/PriorityBadge.svelte        # "B2B" label, or plain "B2C"
 │   │   ├── atoms/StatusBadge.svelte          # Print job status as a readable label
 │   │   ├── molecules/PageHeader.svelte       # Page title with an optional subtitle
+│   │   ├── molecules/PrintFailedForm.svelte  # Print failed with a quality reason
 │   │   ├── organisms/AppHeader.svelte        # GIFTS-4-U PRINTZ logo and the navigation
 │   │   └── organisms/PrintQueueTable.svelte  # The print queue table
+│   ├── errors.ts           # RefusedError: PRINTZ refused a request (404, 409)
 │   ├── format.ts           # formatDate(): "16 Dec 2026", in Europe/Amsterdam
 │   ├── index.ts            # Exports of src/lib, imported as #lib
+│   ├── reasons.ts          # The reasons of a print problem, per category
 │   ├── status.ts           # Label per print job status
 │   └── types.ts            # The PrintJob resource of the API
 └── routes/
     ├── +layout.svelte      # AppHeader around every page
     ├── +layout.ts          # Browser only, no server-side rendering
-    └── +page.svelte        # The Print queue page: loading, empty, error and the live table
+    └── +page.svelte        # The Print queue page: the live table and the job actions
 tests/
 ├── components/
 │   ├── atoms/PriorityBadge.test.ts           # B2B and B2C label
 │   ├── atoms/StatusBadge.test.ts             # Label of every status
 │   ├── molecules/PageHeader.test.ts          # Title as heading, optional subtitle
+│   ├── molecules/PrintFailedForm.test.ts     # Quality reasons only, a reason is required, refusals
 │   ├── organisms/AppHeader.test.ts           # Brand and the current page in the navigation
-│   └── organisms/PrintQueueTable.test.ts     # Columns, values, queue order, B2B, several products
+│   └── organisms/PrintQueueTable.test.ts     # Columns, values, queue order, B2B, the buttons per status
 ├── helpers/testData.ts     # printJob(): a PrintJob as the API returns it
-├── lib/printzApi.test.ts   # Base URL, loading the queue and the live stream
-└── routes/page.test.ts     # Table, empty state, error, live updates and overlapping loads
+├── lib/printzApi.test.ts   # Base URL, loading the queue, the live stream and the job actions
+└── routes/page.test.ts     # Table, empty state, error, live updates, advance, print failed and print again
 ```
 
 Style components with Tailwind classes, not `<style>` blocks. The prototype colours and fonts from `@theme` in `app.css` are available as classes such as `bg-page`, `text-ink`, `text-muted`, `bg-yellow` and `font-display`.
