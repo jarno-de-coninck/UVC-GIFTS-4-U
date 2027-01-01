@@ -1,5 +1,5 @@
 import { RefusedError } from '../errors.js';
-import type { PrintJob, ScenarioResult } from '../types.js';
+import type { MachineState, PrintJob, ScenarioResult } from '../types.js';
 
 /** Gateway prefix of printz-service (products/api-specification.md). */
 export const DEFAULT_PRINTZ_API_BASE = '/api/printz';
@@ -97,5 +97,28 @@ export async function simulateMachineBreakdown(
     reason,
     delay_hours: delayHours
   });
+  return res.json();
+}
+
+/**
+ * Whether the printer works or is broken down (`GET /machine`). While it is broken down, no job can start or finish
+ * printing until the repair is confirmed (US-PZ-09 AC3).
+ *
+ * @throws When the API answers with an error status or cannot be reached.
+ */
+export async function fetchMachineState(base = getPrintzApiBase()): Promise<MachineState> {
+  const res = await fetch(`${base}/machine`);
+  if (!res.ok) throw new Error(`Could not load the state of the printer (${res.status})`);
+  return res.json();
+}
+
+/**
+ * Confirms the repair after a machine breakdown, so printing continues (US-PZ-09 AC3, `POST /machine/repair`).
+ * The jobs keep the new dates of the breakdown.
+ *
+ * @throws {RefusedError} When the printer is not broken down (409).
+ */
+export async function confirmMachineRepair(base = getPrintzApiBase()): Promise<MachineState> {
+  const res = await post(`${base}/machine/repair`, 'Could not confirm the repair');
   return res.json();
 }

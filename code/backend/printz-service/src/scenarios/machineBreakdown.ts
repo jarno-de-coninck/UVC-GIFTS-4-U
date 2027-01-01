@@ -52,6 +52,9 @@ export async function simulateMachineBreakdown(
   now = new Date(),
 ): Promise<ScenarioResult> {
   const jobs = await db.$transaction(async (tx) => {
+    // Saved even when no job is affected: the printer is down until the repair is confirmed (US-PZ-09 AC3)
+    await tx.machineBreakdown.create({ data: { reason, delayHours, brokeDownAt: now } });
+
     const affected = await tx.printJob.findMany({
       where: { status: { in: ['QUEUED', 'PRINTING'] } },
       orderBy: { createdAt: 'asc' },

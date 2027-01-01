@@ -12,12 +12,15 @@ import type { PrintJobWithItems } from './printJobResource.js';
 import { parcelFor } from './skuDimensions.js';
 import { parcelToShip, transportRequestedData } from './transportRequest.js';
 import { nextStatus, type AdvancedStatus } from './printJobStatus.js';
+import { isMachineBrokenDown } from '../scenarios/machineRepair.js';
 
 /** What happened to an advance, so the caller can answer each case differently. */
 export type AdvanceResult =
   | { outcome: 'NOT_FOUND' }
   /** The job is in a status that cannot be advanced (yet); `status` is that status. */
   | { outcome: 'CANNOT_ADVANCE'; status: PrintJobStatus }
+  /** The printer is broken down, so the job cannot start or finish printing until the repair is confirmed (US-PZ-09 AC3). */
+  | { outcome: 'MACHINE_BROKEN_DOWN' }
   | { outcome: 'ADVANCED'; job: PrintJobWithItems };
 
 /** One event a step writes to the outbox: its type and its whole `data`. */
@@ -71,6 +74,9 @@ const STEPS: Readonly<Record<AdvancedStatus, (job: PrintJobWithItems, now: Date)
   }),
 };
 
+/** The steps that need the print machine: starting and finishing a print. Packing a printed job does not. */
+const NEEDS_MACHINE: ReadonlySet<AdvancedStatus> = new Set(['PRINTING', 'PRINTED']);
+
 /** True when the error is Prisma's "record to update not found" (P2025). */
 const isRecordNotFound = (error: unknown) =>
   error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025';
@@ -95,9 +101,12 @@ const isRecordNotFound = (error: unknown) =>
  *   When a second request moved it in between, as with a double click, this
  *   request fails and its event is rolled back.
  *
+ * While the printer is broken down a job cannot start or finish printing
+ * (US-PZ-09 AC3); a printed job can still be packed.
+ *
  * @param db - Prisma client of the PRINTZ database.
  * @param printJobId - The print job to advance.
- * @returns `ADVANCED` with the job and its items, `NOT_FOUND` or `CANNOT_ADVANCE`.
+ * @returns `ADVANCED` with the job and its items, `NOT_FOUND`, `CANNOT_ADVANCE` or `MACHINE_BROKEN_DOWN`.
  */
 export async function advancePrintJob(db: PrismaClient, printJobId: string): Promise<AdvanceResult> {
   const job = await db.printJob.findUnique({ where: { printJobId }, include: { items: true } });
@@ -105,6 +114,7 @@ export async function advancePrintJob(db: PrismaClient, printJobId: string): Pro
 
   const status = nextStatus(job.status);
   if (!status) return { outcome: 'CANNOT_ADVANCE', status: job.status };
+  if (NEEDS_MACHINE.has(status) && (await isMachineBrokenDown(db))) return { outcome: 'MACHINE_BROKEN_DOWN' };
 
   const now = new Date();
   const step = STEPS[status](job, now);

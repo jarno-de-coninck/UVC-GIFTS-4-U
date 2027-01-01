@@ -31,3 +31,9 @@ export type PrintJob = {
 
 /** The ScenarioResult of the API: the orders that got an exception. */
 export type ScenarioResult = { affected_order_ids: string[] };
+
+/** The printer while it is broken down: why, since when and when the repair is expected (ISO 8601 timestamps). */
+export type BrokenDownMachine = { status: 'BROKEN_DOWN'; reason: string; broke_down_at: string; expected_repair_at: string };
+
+/** The MachineState of the API: is the printer working, or broken down until the repair is confirmed. */
+export type MachineState = { status: 'WORKING' } | BrokenDownMachine;

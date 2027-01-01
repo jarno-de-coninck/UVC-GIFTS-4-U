@@ -48,6 +48,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  await prisma.machineBreakdown.deleteMany();
   await prisma.outboxEvent.deleteMany();
   await prisma.printException.deleteMany();
   await prisma.printJobItem.deleteMany();
@@ -102,6 +103,16 @@ describe('simulateMachineBreakdown saves the breakdown (US-PZ-09 AC1)', () => {
       expect(await prisma.outboxEvent.count()).toBe(0);
     },
   );
+});
+
+describe('simulateMachineBreakdown stops the printer until the repair (US-PZ-09 AC3)', () => {
+  it('saves the breakdown with its reason, repair time and moment, not repaired yet', async () => {
+    await simulateMachineBreakdown(prisma, breakdown, NOW);
+
+    expect(await prisma.machineBreakdown.findMany()).toEqual([
+      expect.objectContaining({ reason: breakdown.reason, delayHours: 24, brokeDownAt: NOW, repairedAt: null }),
+    ]);
+  });
 });
 
 describe('simulateMachineBreakdown publishes a delay per job (US-PZ-09 AC2)', () => {
@@ -161,6 +172,7 @@ describe('simulateMachineBreakdown publishes a delay per job (US-PZ-09 AC2)', ()
     }
 
     expect(await prisma.printException.count()).toBe(0);
+    expect(await prisma.machineBreakdown.count()).toBe(0);
     expect((await findJob()).expectedReadyDate).toEqual(READY_DATE);
     expect(await prisma.outboxEvent.count()).toBe(0);
   });

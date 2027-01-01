@@ -145,3 +145,17 @@ model OutboxEvent {
 
   @@map("outbox_event")
 }
+
+// A breakdown of the print machine (US-PZ-09). While one is not repaired, no job can start or finish printing
+model MachineBreakdown {
+  breakdownId String    @id @default(uuid()) @map("breakdown_id")
+  reason      String
+  // The expected repair time the tester filled in
+  delayHours  Int       @map("delay_hours")
+  brokeDownAt DateTime  @map("broke_down_at")
+  // Set when the repair is confirmed (US-PZ-09 AC3)
+  repairedAt  DateTime? @map("repaired_at")
+
+  @@index([repairedAt])
+  @@map("machine_breakdown")
+}

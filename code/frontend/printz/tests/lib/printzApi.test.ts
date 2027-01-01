@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   advancePrintJob,
+  confirmMachineRepair,
+  fetchMachineState,
   fetchPrintQueue,
   getPrintzApiBase,
   printAgain,
@@ -163,5 +165,54 @@ describe('simulateMachineBreakdown', () => {
     await expect(simulateMachineBreakdown('The printer is jammed', 2)).rejects.toEqual(
       new Error('Could not save the machine breakdown (502)')
     );
+  });
+});
+
+describe('fetchMachineState', () => {
+  const BASE = 'http://localhost:3000/api/printz';
+
+  it('US-PZ-09 AC3: reads GET /machine', async () => {
+    const machine = {
+      status: 'BROKEN_DOWN',
+      reason: 'The print head broke down',
+      broke_down_at: '2026-12-15T09:00:00.000Z',
+      expected_repair_at: '2026-12-16T09:00:00.000Z'
+    };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(machine)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(fetchMachineState(BASE)).resolves.toEqual(machine);
+    expect(fetchMock).toHaveBeenCalledWith(`${BASE}/machine`);
+  });
+
+  it('throws when PRINTZ is down', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 502 })));
+
+    await expect(fetchMachineState()).rejects.toEqual(new Error('Could not load the state of the printer (502)'));
+  });
+});
+
+describe('confirmMachineRepair', () => {
+  const BASE = 'http://localhost:3000/api/printz';
+
+  it('US-PZ-09 AC3: sends POST /machine/repair and returns the working printer', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ status: 'WORKING' })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(confirmMachineRepair(BASE)).resolves.toEqual({ status: 'WORKING' });
+    expect(fetchMock).toHaveBeenCalledWith(`${BASE}/machine/repair`, { method: 'POST' });
+  });
+
+  it("throws a RefusedError with the API's message when the printer is not broken down", async () => {
+    const message = 'The printer is not broken down, so there is no repair to confirm';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { code: 'CONFLICT', message } }), { status: 409 })));
+
+    await expect(confirmMachineRepair()).rejects.toEqual(new RefusedError(message));
+  });
+
+  it('throws a plain error when PRINTZ is down', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 502 })));
+
+    await expect(confirmMachineRepair()).rejects.toEqual(new Error('Could not confirm the repair (502)'));
   });
 });
