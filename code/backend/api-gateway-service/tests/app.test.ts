@@ -23,6 +23,7 @@ let app: Express;
 beforeAll(async () => {
   // The route modules read their target URL at import time, so set it before importing the app
   process.env.HK_EXPORT_SERVICE_URL = await closedPortUrl();
+  process.env.PRINTZ_SERVICE_URL = await closedPortUrl();
   ({ app } = await import('../src/app.js'));
 });
 
@@ -60,5 +61,12 @@ describe('upstream service is down', () => {
 
     expect(res.status).toBe(502);
     expect(res.body).toEqual({ error: { code: 'UNAVAILABLE', message: 'hk-export-service is unavailable' } });
+  });
+
+  it('names printz-service when /api/printz cannot reach it', async () => {
+    const res = await request(app).get('/api/printz/print-jobs');
+
+    expect(res.status).toBe(502);
+    expect(res.body).toEqual({ error: { code: 'UNAVAILABLE', message: 'printz-service is unavailable' } });
   });
 });
