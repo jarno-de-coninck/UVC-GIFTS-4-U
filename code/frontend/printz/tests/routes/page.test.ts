@@ -10,6 +10,8 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
 import {
   advancePrintJob,
+  confirmMachineRepair,
+  fetchMachineState,
   fetchPrintQueue,
   printAgain,
   reportPrintFailed,
@@ -25,6 +27,8 @@ const live = vi.hoisted(() => ({ sendUpdate: () => {}, close: vi.fn() }));
 vi.mock('../../src/lib/api/printzApi.js', () => ({
   fetchPrintQueue: vi.fn(),
   advancePrintJob: vi.fn(),
+  fetchMachineState: vi.fn(),
+  confirmMachineRepair: vi.fn(),
   reportPrintFailed: vi.fn(),
   printAgain: vi.fn(),
   simulateMachineBreakdown: vi.fn(),
@@ -43,6 +47,9 @@ describe('print queue page', () => {
     vi.mocked(reportPrintFailed).mockReset();
     vi.mocked(printAgain).mockReset();
     vi.mocked(simulateMachineBreakdown).mockReset();
+    vi.mocked(confirmMachineRepair).mockReset();
+    // The printer works, unless a test breaks it down
+    vi.mocked(fetchMachineState).mockReset().mockResolvedValue({ status: 'WORKING' });
     live.close.mockClear();
   });
 
@@ -281,6 +288,81 @@ describe('print queue page', () => {
 
       expect(screen.getAllByRole('form')).toHaveLength(1);
       expect(screen.getByRole('form', { name: 'Machine breakdown' })).toBeInTheDocument();
+    });
+  });
+  describe('repair after a machine breakdown (US-PZ-09 AC3)', () => {
+    const brokenDown = {
+      status: 'BROKEN_DOWN',
+      reason: 'The print head broke down',
+      broke_down_at: '2026-12-15T09:00:00.000Z',
+      expected_repair_at: '2026-12-16T09:00:00.000Z'
+    } as const;
+
+    it('shows that the printer is broken down instead of the Machine breakdown button', async () => {
+      vi.mocked(fetchPrintQueue).mockResolvedValue([printJob()]);
+      vi.mocked(fetchMachineState).mockResolvedValue(brokenDown);
+      render(Page);
+
+      expect(await screen.findByRole('region', { name: 'The printer is broken down' })).toHaveTextContent(
+        'The print head broke down. Repair expected on 16 Dec 2026 at 10:00:00.'
+      );
+      expect(screen.queryByRole('button', { name: 'Machine breakdown' })).not.toBeInTheDocument();
+    });
+
+    it('shows the banner right after the breakdown was reported', async () => {
+      vi.mocked(fetchPrintQueue).mockResolvedValue([printJob()]);
+      vi.mocked(fetchMachineState).mockResolvedValueOnce({ status: 'WORKING' }).mockResolvedValue(brokenDown);
+      vi.mocked(simulateMachineBreakdown).mockResolvedValue({ affected_order_ids: [] });
+      render(Page);
+
+      await fireEvent.click(await screen.findByRole('button', { name: 'Machine breakdown' }));
+      await fireEvent.change(screen.getByRole('combobox', { name: 'Reason' }), { target: { value: 'The print head broke down' } });
+      await fireEvent.input(screen.getByRole('spinbutton', { name: 'Expected repair time (hours)' }), { target: { value: '24' } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Report breakdown' }));
+
+      expect(await screen.findByRole('button', { name: 'Confirm repair' })).toBeInTheDocument();
+    });
+
+    it('confirms the repair, removes the banner, keeps the new dates and says printing continues', async () => {
+      vi.mocked(fetchPrintQueue).mockResolvedValue([printJob({ expected_ready_date: '2026-12-17T10:00:00.000Z' })]);
+      vi.mocked(fetchMachineState).mockResolvedValueOnce(brokenDown).mockResolvedValue({ status: 'WORKING' });
+      vi.mocked(confirmMachineRepair).mockResolvedValue({ status: 'WORKING' });
+      render(Page);
+
+      await fireEvent.click(await screen.findByRole('button', { name: 'Confirm repair' }));
+
+      expect(confirmMachineRepair).toHaveBeenCalledTimes(1);
+      expect(await screen.findByRole('status')).toHaveTextContent(/^Repair confirmed at \d{2}:\d{2}:\d{2}\. Printing continues\.$/);
+      expect(screen.queryByRole('region', { name: 'The printer is broken down' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Machine breakdown' })).toBeInTheDocument();
+      expect(screen.getByText('17 Dec 2026')).toBeInTheDocument();
+    });
+
+    it('shows why the repair was refused and the printer as it is now', async () => {
+      const message = 'The printer is not broken down, so there is no repair to confirm';
+      vi.mocked(fetchPrintQueue).mockResolvedValue([printJob()]);
+      vi.mocked(fetchMachineState).mockResolvedValueOnce(brokenDown).mockResolvedValue({ status: 'WORKING' });
+      vi.mocked(confirmMachineRepair).mockRejectedValue(new RefusedError(message));
+      render(Page);
+
+      await fireEvent.click(await screen.findByRole('button', { name: 'Confirm repair' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(message);
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'The printer is broken down' })).not.toBeInTheDocument());
+    });
+
+    it('keeps the banner and asks to check the API when the repair could not be sent', async () => {
+      vi.mocked(fetchPrintQueue).mockResolvedValue([printJob()]);
+      vi.mocked(fetchMachineState).mockResolvedValue(brokenDown);
+      vi.mocked(confirmMachineRepair).mockRejectedValue(new TypeError('Failed to fetch'));
+      render(Page);
+
+      await fireEvent.click(await screen.findByRole('button', { name: 'Confirm repair' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'The repair could not be confirmed. Check that the PRINTZ API is running and try again.'
+      );
+      expect(screen.getByRole('button', { name: 'Confirm repair' })).toBeEnabled();
     });
   });
 });

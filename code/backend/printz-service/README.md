@@ -71,6 +71,7 @@ src/
 │   └── transportRequest.ts # The transport.requested to DHL, which jobs are shipped together, and PRINTZ's address
 ├── scenarios/
 │   ├── machineBreakdown.ts # Delays every job on the machine and writes a print.delayed per job to the outbox
+│   ├── machineRepair.ts   # Whether the printer is broken down, and confirming its repair
 │   └── printFailed.ts      # Makes a printing job FAILED and writes a print.failed to the outbox
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
@@ -110,6 +111,7 @@ tests/
 │   └── transportRequest.test.ts # The transport request: contract, addresses and priority
 ├── scenarios/
 │   ├── machineBreakdown.test.ts # Which jobs are delayed, the print.delayed events and the rollback
+│   ├── machineRepair.test.ts # The state of the printer and confirming the repair
 │   └── printFailed.test.ts # Which jobs can fail, the print.failed event, two requests at once and the rollback
 ├── lib/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
@@ -309,6 +311,7 @@ PRINTZ has its own SQLite database (US-PZ-15), managed with Prisma. No other ser
 | `print_job_item` | The order lines of a print job: SKU, quantity and personalisation, one row per item in `print.requested`. The key is `print_job_id` + `order_item_id`, because a reprint is a new print job for the same order item |
 | `print_exception` | Simulated machine breakdowns and failed prints per print job, with the reason, problem dimension and, for a delay, the revised ready date |
 | `blanks_delivery` | Every delivery of blanks at PRINTZ (`shipment.delivered`, leg `WAREHOUSE_TO_PRINTZ`), by `tracking_number`, with the print job it queued. `print_job_id` is empty while the delivery waits for its print order |
+| `machine_breakdown` | Every simulated breakdown of the printer, with the reason, the expected repair time (`delay_hours`) and when it broke down. `repaired_at` is empty until the repair is confirmed; while one is empty the printer is broken down |
 | `daily_capacity` | How many jobs PRINTZ can print on a day. A print job's `scheduled_date` points to one of these days |
 | `outbox_event` | Events waiting to be published to RabbitMQ (outbox pattern), so none are lost when the broker is down. `published_at` is empty while an event is pending |
 
@@ -331,9 +334,11 @@ The seed only creates days that don't have a capacity yet. A capacity that was a
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "printz-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while PRINTZ is (re)connecting to RabbitMQ |
 | `GET` | `/print-jobs` | One page of the print queue: the print jobs as `PrintJob`s, B2B (`is_priority`) first, then in order of arrival. The first `QUEUED` job is the next one to print (US-PZ-04). `?page=1&page_size=25` (the defaults) returns `{ "data": [...], "page": 1, "page_size": 25, "total": 140 }`, `400` `VALIDATION_FAILED` when `page` or `page_size` is not a positive whole number |
 | `GET` | `/print-jobs/:printJobId` | One print job as a `PrintJob`. `404` `NOT_FOUND` for an unknown id |
-| `POST` | `/print-jobs/:printJobId/advance` | Moves the job one step to its next status, writes the event of that step to the outbox in the same transaction and returns the job, see [Status flow](#status-flow). `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` when the job cannot be advanced |
+| `POST` | `/print-jobs/:printJobId/advance` | Moves the job one step to its next status, writes the event of that step to the outbox in the same transaction and returns the job, see [Status flow](#status-flow). `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` when the job cannot be advanced, or cannot start or finish printing because the printer is broken down |
 | `POST` | `/print-jobs/:printJobId/print-again` | Puts a `FAILED` job back in the queue, see [Failed print](#failed-print). `200` with the job as a `PrintJob` in status `QUEUED`, `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that did not fail |
 | `POST` | `/scenarios/machine-breakdown` | Simulates a machine breakdown, see [Machine breakdown](#machine-breakdown). Body `{ "reason": string, "delay_hours": int >= 1 }`. `202` with `{ "affected_order_ids": [...] }`, `400` `VALIDATION_FAILED` for an invalid body |
+| `GET` | `/machine` | Whether the printer works, see [Machine breakdown](#machine-breakdown). `200` with `{ "status": "WORKING" }` or `{ "status": "BROKEN_DOWN", "reason": string, "broke_down_at": date, "expected_repair_at": date }` |
+| `POST` | `/machine/repair` | Confirms the repair of the printer, see [Machine breakdown](#machine-breakdown). `200` with `{ "status": "WORKING" }`, `409` `CONFLICT` when the printer is not broken down |
 | `POST` | `/print-jobs/{print_job_id}/scenarios/print-failed` | Simulates a failed print, see [Failed print](#failed-print). Body `{ "reason": string }`. `202` with `{ "affected_order_ids": [order_id] }`, `404` `NOT_FOUND` for an unknown job, `409` `CONFLICT` when the job is not printing, `400` `VALIDATION_FAILED` for an invalid body |
 
 The endpoints follow the PRINTZ section of [products/api-specification.md](../../../products/api-specification.md#printz). A print job is returned as a `PrintJob`: the `print_job` columns in `snake_case`, the `ship_to_*` columns as one `ship_to` address and `items` with each order line's `personalisation_*` columns as one `personalisation` object, the same shapes as in `print.requested`. Dates are ISO 8601 in UTC; `scheduled_date` and `completed_at` are `null` until they are set:
@@ -435,7 +440,20 @@ curl -X POST localhost:4004/scenarios/machine-breakdown -H 'Content-Type: applic
 # 202 { "affected_order_ids": ["8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e"] }
 ```
 
-The button on the queue page follows with the frontend (#171); confirming the repair is AC3.
+The breakdown itself is saved in `machine_breakdown`, also when no job was affected. Until the repair is confirmed the printer is broken down: advancing a `QUEUED` or `PRINTING` job gives `409`, because starting and finishing a print needs the printer. A `PRINTED` job can still be packed. `GET /machine` shows the state of the printer, with the reason and the expected repair (the moment it broke down plus `delay_hours`):
+
+```bash
+curl localhost:4004/machine
+# 200 { "status": "BROKEN_DOWN", "reason": "Print head of printer 2 broke down",
+#       "broke_down_at": "2026-12-15T09:00:00.000Z", "expected_repair_at": "2026-12-16T09:00:00.000Z" }
+```
+
+`POST /machine/repair` confirms the repair (AC3, `src/scenarios/machineRepair.ts`): every open breakdown gets `repaired_at`, so printing continues. The jobs keep the new expected ready dates of the breakdown, so the queue shows the new dates. No event is sent: the Control Tower already got a `print.delayed` with the new date per job, and sees printing continue through `print.started` and `print.completed`. When the printer is not broken down, the repair gives `409`.
+
+```bash
+curl -X POST localhost:4004/machine/repair
+# 200 { "status": "WORKING" }
+```
 
 ### Failed print
 

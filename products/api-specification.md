@@ -226,6 +226,8 @@ The stock itself can't be changed through the API. It only changes through messa
 | POST | `/print-jobs/{print_job_id}/print-again` | Put a failed job back in the queue | 200 PrintJob | Must Have |
 | POST | `/scenarios/machine-breakdown` | Simulate a machine breakdown | 202 ScenarioResult | Must Have |
 | POST | `/print-jobs/{print_job_id}/scenarios/print-failed` | Simulate a failed print | 202 ScenarioResult | Must Have |
+| GET | `/machine` | Whether the printer works or is broken down | 200 MachineState | Must Have |
+| POST | `/machine/repair` | Confirm the repair after a machine breakdown, so printing continues | 200 MachineState | Must Have |
 | GET | `/capacity` | Capacity per day | 200 DailyCapacity[] | Could Have |
 | PUT | `/capacity/{capacity_date}` | Set the capacity of a day | 200 DailyCapacity | Could Have |
 
@@ -235,6 +237,7 @@ The stock itself can't be changed through the API. It only changes through messa
 |---|---|---|
 | PrintJob | `PRINT_JOB` | The `personalisation_*` columns are returned as one `personalisation` object. `status` is `WAITING_FOR_BLANKS`, `QUEUED`, `PRINTING`, `PRINTED`, `READY_TO_SHIP` or `FAILED` (after a failed print, until it is printed again). |
 | ScenarioResult | | `affected_order_ids` (uuid[]): the orders that got an exception |
+| MachineState | `MACHINE_BREAKDOWN` | `status` is `WORKING` or `BROKEN_DOWN`. When broken down also `reason`, `broke_down_at` and `expected_repair_at` (`broke_down_at` + `delay_hours`) of the latest breakdown that is not repaired |
 | DailyCapacity | `DAILY_CAPACITY` | Adds `planned_jobs` |
 
 ### Request bodies
@@ -263,10 +266,12 @@ The stock itself can't be changed through the API. It only changes through messa
 | Endpoint | Status | When |
 |---|---|---|
 | `POST /print-jobs/{print_job_id}/advance` | 409 | Job is waiting for blanks, already ready to ship, or failed (it goes back to the queue with print-again) |
+| `POST /print-jobs/{print_job_id}/advance` | 409 | The printer is broken down and the job is queued or printing: it cannot start or finish printing until the repair is confirmed |
 | `POST /print-jobs/{print_job_id}/print-again` | 404 | Job does not exist |
 | `POST /print-jobs/{print_job_id}/print-again` | 409 | Job did not fail |
 | `POST /print-jobs/{print_job_id}/scenarios/print-failed` | 404 | Job does not exist |
 | `POST /print-jobs/{print_job_id}/scenarios/print-failed` | 409 | Job is not printing |
+| `POST /machine/repair` | 409 | The printer is not broken down |
 
 ## DHL
 

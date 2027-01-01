@@ -2,10 +2,13 @@
   import { onMount } from 'svelte';
   import PageHeader from '#lib/components/molecules/PageHeader.svelte';
   import MachineBreakdownForm from '#lib/components/molecules/MachineBreakdownForm.svelte';
+  import MachineDownBanner from '#lib/components/molecules/MachineDownBanner.svelte';
   import PrintFailedForm from '#lib/components/molecules/PrintFailedForm.svelte';
   import PrintQueueTable from '#lib/components/organisms/PrintQueueTable.svelte';
   import {
     advancePrintJob,
+    confirmMachineRepair,
+    fetchMachineState,
     fetchPrintQueue,
     printAgain,
     reportPrintFailed,
@@ -14,7 +17,7 @@
   } from '#lib/api/printzApi.js';
   import { RefusedError } from '#lib/errors.js';
   import { formatTime } from '#lib/format.js';
-  import type { PrintJob } from '#lib/types.js';
+  import type { MachineState, PrintJob } from '#lib/types.js';
 
   // null while loading, so the empty state only shows once the API answered with no jobs
   let jobs: PrintJob[] | null = $state(null);
@@ -29,13 +32,27 @@
   let breakdownOpen = $state(false);
   /** The confirmation of the last scenario, with the time it was sent (US-PZ-12 AC3). */
   let notice: string | null = $state(null);
+  /** Whether the printer works; null until the API answered (US-PZ-09 AC3). */
+  let machine: MachineState | null = $state(null);
+  let repairing = $state(false);
   /** The button that opened a form, so the focus goes back there when it closes. */
   let formOpener: HTMLElement | null = null;
 
   /** Counts the loads, so only the newest one shows its result. */
   let latestLoad = 0;
 
+  /** Loads the state of the printer. When that fails the page keeps the last state it knew. */
+  async function loadMachine() {
+    try {
+      machine = await fetchMachineState();
+    } catch {
+      // The queue shows its own error when the API is down
+    }
+  }
+
   async function load() {
+    // A breakdown in another tab also changes the jobs, so the live update loads the printer too
+    loadMachine();
     const thisLoad = ++latestLoad;
     try {
       const loaded = await fetchPrintQueue();
@@ -100,12 +117,35 @@
   /** Saves the machine breakdown (US-PZ-09 AC1) and says how many orders got later. */
   async function saveBreakdown(reason: string, delayHours: number) {
     const { affected_order_ids: orders } = await simulateMachineBreakdown(reason, delayHours);
+    // load() below also loads the printer, which now shows as broken down
     const delayed =
       orders.length === 0
         ? 'No order was delayed, because no job was queued or printing.'
         : `${orders.length} ${orders.length === 1 ? 'order is' : 'orders are'} delayed by ${delayHours} ${delayHours === 1 ? 'hour' : 'hours'}.`;
     notice = `Machine breakdown sent at ${formatTime(new Date())}. ${delayed}`;
     await load();
+  }
+
+  /** Confirms the repair (US-PZ-09 AC3): printing continues and the queue keeps the new dates of the breakdown. */
+  async function repair() {
+    repairing = true;
+    actionError = null;
+    notice = null;
+    try {
+      machine = await confirmMachineRepair();
+      notice = `Repair confirmed at ${formatTime(new Date())}. Printing continues.`;
+      await load();
+    } catch (error) {
+      if (error instanceof RefusedError) {
+        // Someone else confirmed it already: show the printer as it is now
+        actionError = error.message;
+        await loadMachine();
+      } else {
+        actionError = 'The repair could not be confirmed. Check that the PRINTZ API is running and try again.';
+      }
+    } finally {
+      repairing = false;
+    }
   }
 
   onMount(() => {
@@ -120,6 +160,10 @@
   subtitle="Print jobs from the GIFTS-4-U warehouse, B2B orders first, planned within the daily print capacity."
 />
 
+{#if machine?.status === 'BROKEN_DOWN'}
+  <MachineDownBanner {machine} {repairing} onrepair={repair} />
+{/if}
+
 {#if failed}
   <p role="alert" class="border-2 border-ink bg-yellow p-3 font-semibold">
     The print queue could not be loaded. Check that the PRINTZ API is running and try again.
@@ -127,15 +171,18 @@
 {:else if jobs?.length === 0}
   <p class="text-muted">No print jobs yet. They appear here as soon as the warehouse sends a print order.</p>
 {:else if jobs}
-  <div class="mb-4">
-    <button
-      type="button"
-      class="border-2 border-ink bg-white px-3 py-1 font-semibold shadow-[3px_3px_0_var(--color-ink)]"
-      onclick={openBreakdownForm}
-    >
-      Machine breakdown
-    </button>
-  </div>
+  <!-- While the printer is broken down the banner above shows it; a second breakdown has to wait for the repair -->
+  {#if machine?.status !== 'BROKEN_DOWN'}
+    <div class="mb-4">
+      <button
+        type="button"
+        class="border-2 border-ink bg-white px-3 py-1 font-semibold shadow-[3px_3px_0_var(--color-ink)]"
+        onclick={openBreakdownForm}
+      >
+        Machine breakdown
+      </button>
+    </div>
+  {/if}
   {#if notice}
     <p role="status" class="mb-3 border-2 border-ink bg-white p-3 font-semibold">{notice}</p>
   {/if}

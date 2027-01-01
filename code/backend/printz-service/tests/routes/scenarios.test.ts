@@ -1,5 +1,5 @@
 /**
- * Supertest tests for the scenario endpoints (US-PZ-09 and US-PZ-10).
+ * Supertest tests for the scenario and machine endpoints (US-PZ-09 and US-PZ-10).
  *
  * Mounts the router on its own Express app with a real, migrated SQLite test
  * database, so the tests prove what the API saves in the PRINTZ database.
@@ -29,6 +29,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  await prisma.machineBreakdown.deleteMany();
   await prisma.outboxEvent.deleteMany();
   await prisma.printException.deleteMany();
   await prisma.printJobItem.deleteMany();
@@ -143,5 +144,60 @@ describe('POST /print-jobs/:printJobId/scenarios/print-failed', () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
 
     await failPrint({ reason: 'The photo is printed blurry' }).expect(500);
+  });
+});
+
+describe('GET /machine (US-PZ-09 AC3)', () => {
+  it('returns WORKING when the printer never broke down', async () => {
+    const res = await request(app).get('/machine').expect(200);
+
+    expect(res.body).toEqual({ status: 'WORKING' });
+  });
+
+  it('returns BROKEN_DOWN with the reason and the expected repair after a breakdown', async () => {
+    await breakDown({ reason: 'Print head of printer 2 broke down', delay_hours: 3 }).expect(202);
+
+    const res = await request(app).get('/machine').expect(200);
+
+    expect(res.body).toMatchObject({ status: 'BROKEN_DOWN', reason: 'Print head of printer 2 broke down' });
+    const hours = (Date.parse(res.body.expected_repair_at) - Date.parse(res.body.broke_down_at)) / 3_600_000;
+    expect(hours).toBe(3);
+  });
+});
+
+describe('POST /machine/repair (US-PZ-09 AC3)', () => {
+  it('returns 200 WORKING and the printer is working again', async () => {
+    await breakDown({ reason: 'Printer 2 broke down', delay_hours: 24 }).expect(202);
+
+    const res = await request(app).post('/machine/repair').expect(200);
+
+    expect(res.body).toEqual({ status: 'WORKING' });
+    expect((await request(app).get('/machine')).body).toEqual({ status: 'WORKING' });
+  });
+
+  it('keeps the new expected ready date of the breakdown, so the queue shows the new dates', async () => {
+    await new PrintRequestConsumer(prisma).handle(printRequested());
+    await prisma.printJob.update({ where: { printJobId: PRINT_JOB_ID }, data: { status: 'QUEUED' } });
+    await breakDown({ reason: 'Printer 2 broke down', delay_hours: 24 }).expect(202);
+    const delayed = (await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } })).expectedReadyDate;
+
+    await request(app).post('/machine/repair').expect(200);
+
+    expect((await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } })).expectedReadyDate).toEqual(delayed);
+  });
+
+  it('returns 409 CONFLICT when the printer is not broken down', async () => {
+    const res = await request(app).post('/machine/repair').expect(409);
+
+    expect(res.body).toEqual({
+      error: { code: 'CONFLICT', message: 'The printer is not broken down, so there is no repair to confirm' },
+    });
+  });
+
+  it('returns 409 for a second confirmation of the same repair', async () => {
+    await breakDown({ reason: 'Printer 2 broke down', delay_hours: 24 }).expect(202);
+    await request(app).post('/machine/repair').expect(200);
+
+    await request(app).post('/machine/repair').expect(409);
   });
 });

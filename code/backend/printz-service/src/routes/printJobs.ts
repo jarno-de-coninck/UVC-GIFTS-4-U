@@ -83,7 +83,8 @@ export function createPrintJobsRouter(db: PrismaClient): Router {
   /**
    * `POST /print-jobs/:printJobId/advance` - moves the job to its next status,
    * writes the event to the outbox and returns the job. `404` for an unknown
-   * job and `409` for a job that cannot be advanced, see {@link conflictMessage}.
+   * job and `409` for a job that cannot be advanced, see {@link conflictMessage},
+   * or that cannot start or finish printing because the printer is broken down (US-PZ-09 AC3).
    */
   router.post('/print-jobs/:printJobId/advance', async (req, res, next) => {
     const { printJobId } = req.params;
@@ -98,6 +99,16 @@ export function createPrintJobsRouter(db: PrismaClient): Router {
       if (result.outcome === 'CANNOT_ADVANCE') {
         res.status(409).json({
           error: { code: 'CONFLICT', message: conflictMessage(printJobId, result.status) },
+        });
+        return;
+      }
+
+      if (result.outcome === 'MACHINE_BROKEN_DOWN') {
+        res.status(409).json({
+          error: {
+            code: 'CONFLICT',
+            message: `The printer is broken down, so print job ${printJobId} cannot be printed until the repair is confirmed`,
+          },
         });
         return;
       }

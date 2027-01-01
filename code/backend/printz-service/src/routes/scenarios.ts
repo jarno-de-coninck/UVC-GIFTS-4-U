@@ -1,6 +1,6 @@
 /**
  * The scenario endpoints of the PRINTZ API (products/api-specification.md):
- * they simulate a problem at PRINTZ for the demo.
+ * they simulate a problem at PRINTZ for the demo, and show and end a machine breakdown.
  *
  * @module routes/scenarios
  */
@@ -8,6 +8,7 @@ import { Router, type Response } from 'express';
 import type { z } from 'zod';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { MachineBreakdownRequest, simulateMachineBreakdown } from '../scenarios/machineBreakdown.js';
+import { confirmMachineRepair, getMachineState } from '../scenarios/machineRepair.js';
 import { PrintFailedRequest, simulatePrintFailed } from '../scenarios/printFailed.js';
 
 /**
@@ -25,7 +26,7 @@ function sendValidationFailed(res: Response, error: z.ZodError): void {
 }
 
 /**
- * Creates the router for `/scenarios` and `/print-jobs/{print_job_id}/scenarios`.
+ * Creates the router for `/scenarios`, `/print-jobs/{print_job_id}/scenarios` and `/machine`.
  *
  * The database is injected so tests can use their own test database.
  * Express 4 does not catch errors of async handlers, so each handler passes
@@ -40,7 +41,8 @@ export function createScenariosRouter(db: PrismaClient): Router {
    * `POST /scenarios/machine-breakdown` - delays every job the machine still
    * has to print and writes a `print.delayed` per job to the outbox (US-PZ-09).
    * `202` with the affected order ids: the events are published by the outbox
-   * relay right after. `400` for an invalid body.
+   * relay right after. `400` for an invalid body. The printer stays broken
+   * down until the repair is confirmed with `POST /machine/repair`.
    *
    * @example
    * // Request
@@ -105,6 +107,52 @@ export function createScenariosRouter(db: PrismaClient): Router {
         return;
       }
       res.status(202).json(failed.result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * `GET /machine` - whether the printer is working or broken down, with the
+   * reason and the expected repair time (US-PZ-09 AC3).
+   *
+   * @example
+   * // Response 200
+   * { "status": "BROKEN_DOWN", "reason": "Print head of printer 2 broke down",
+   *   "broke_down_at": "2026-12-15T09:00:00.000Z", "expected_repair_at": "2026-12-16T09:00:00.000Z" }
+   * // Response 200
+   * { "status": "WORKING" }
+   */
+  router.get('/machine', async (_req, res, next) => {
+    try {
+      res.json(await getMachineState(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * `POST /machine/repair` - confirms the repair, so printing continues
+   * (US-PZ-09 AC3). `200` with the state of the printer, `409` when it is not
+   * broken down.
+   *
+   * @example
+   * // Response 200
+   * { "status": "WORKING" }
+   * // Response 409
+   * { "error": { "code": "CONFLICT", "message": "The printer is not broken down, so there is no repair to confirm" } }
+   */
+  router.post('/machine/repair', async (_req, res, next) => {
+    try {
+      const repair = await confirmMachineRepair(db);
+
+      if (repair.outcome === 'NOT_BROKEN_DOWN') {
+        res.status(409).json({
+          error: { code: 'CONFLICT', message: 'The printer is not broken down, so there is no repair to confirm' },
+        });
+        return;
+      }
+      res.json(repair.machine);
     } catch (error) {
       next(error);
     }

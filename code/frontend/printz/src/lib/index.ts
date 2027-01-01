@@ -2,6 +2,8 @@ export {
   DEFAULT_PRINTZ_API_BASE,
   QUEUE_PAGE_SIZE,
   advancePrintJob,
+  confirmMachineRepair,
+  fetchMachineState,
   fetchPrintQueue,
   getPrintzApiBase,
   printAgain,

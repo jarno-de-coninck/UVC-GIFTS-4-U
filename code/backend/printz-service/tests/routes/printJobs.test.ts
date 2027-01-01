@@ -37,6 +37,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  await prisma.machineBreakdown.deleteMany();
   await prisma.outboxEvent.deleteMany();
   await prisma.printJobItem.deleteMany();
   await prisma.printJob.deleteMany();
@@ -52,6 +53,21 @@ afterAll(async () => {
 });
 
 describe('POST /print-jobs/:printJobId/advance', () => {
+  it('returns 409 CONFLICT and keeps the job QUEUED while the printer is broken down (US-PZ-09 AC3)', async () => {
+    await addPrintJob();
+    await prisma.machineBreakdown.create({ data: { reason: 'Printer 2 broke down', delayHours: 24, brokeDownAt: new Date() } });
+
+    const res = await advance().expect(409);
+
+    expect(res.body).toEqual({
+      error: {
+        code: 'CONFLICT',
+        message: `The printer is broken down, so print job ${PRINT_JOB_ID} cannot be printed until the repair is confirmed`,
+      },
+    });
+    expect((await prisma.printJob.findUniqueOrThrow({ where: { printJobId: PRINT_JOB_ID } })).status).toBe('QUEUED');
+  });
+
   it('returns 200 with the job in status PRINTING', async () => {
     await addPrintJob();
 

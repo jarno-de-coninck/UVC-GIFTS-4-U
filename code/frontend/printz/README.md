@@ -31,6 +31,8 @@ The Action column has the buttons that fit the status of a job:
 
 The **Machine breakdown** button above the table (US-PZ-09 AC1) opens a form with a reason and the expected repair time in whole hours. The reason is picked from the time reasons in `src/lib/reasons.ts` (US-PZ-11 AC1). It sends `POST /scenarios/machine-breakdown`: every queued and printing job is delayed by the repair time, and the table shows the new expected ready dates.
 
+While the printer is broken down (`GET /machine`), a yellow banner shows the reason and the expected repair time, in place of the Machine breakdown button. No job can start or finish printing until someone clicks **Confirm repair** (US-PZ-09 AC3, `POST /machine/repair`): then printing continues, the jobs keep their new dates and the page says "Repair confirmed at 14:05:32. Printing continues.".
+
 After a breakdown or a failed print the page shows a confirmation with the time it was sent, for example "Machine breakdown sent at 14:05:32. 3 orders are delayed by 24 hours." (US-PZ-12 AC3).
 
 ## Quick Start
@@ -71,6 +73,7 @@ src/
 │   │   ├── atoms/PriorityBadge.svelte        # "B2B" label, or plain "B2C"
 │   │   ├── atoms/StatusBadge.svelte          # Print job status as a readable label
 │   │   ├── molecules/MachineBreakdownForm.svelte  # Machine breakdown with a time reason and a repair time
+│   │   ├── molecules/MachineDownBanner.svelte  # The printer is broken down, with the Confirm repair button
 │   │   ├── molecules/PageHeader.svelte       # Page title with an optional subtitle
 │   │   ├── molecules/PrintFailedForm.svelte  # Print failed with a quality reason
 │   │   ├── organisms/AppHeader.svelte        # GIFTS-4-U PRINTZ logo and the navigation
@@ -90,14 +93,15 @@ tests/
 │   ├── atoms/PriorityBadge.test.ts           # B2B and B2C label
 │   ├── atoms/StatusBadge.test.ts             # Label of every status
 │   ├── molecules/MachineBreakdownForm.test.ts  # Time reasons only, a whole repair time of at least 1 hour
+│   ├── molecules/MachineDownBanner.test.ts   # Reason and repair time in Dutch time, Confirm repair
 │   ├── molecules/PageHeader.test.ts          # Title as heading, optional subtitle
 │   ├── molecules/PrintFailedForm.test.ts     # Quality reasons only, a reason is required, refusals
 │   ├── organisms/AppHeader.test.ts           # Brand and the current page in the navigation
 │   └── organisms/PrintQueueTable.test.ts     # Columns, values, queue order, B2B, the buttons per status
 ├── helpers/testData.ts     # printJob(): a PrintJob as the API returns it
 ├── lib/format.test.ts      # Date and time in the Dutch time zone
-├── lib/printzApi.test.ts   # Base URL, loading the queue, the live stream, the job actions and the breakdown
-└── routes/page.test.ts     # Table, empty state, error, live updates, the job actions, the breakdown and the confirmations
+├── lib/printzApi.test.ts   # Base URL, loading the queue, the live stream, the job actions, the breakdown and the repair
+└── routes/page.test.ts     # Table, empty state, error, live updates, the job actions, the breakdown, the repair and the confirmations
 ```
 
 Style components with Tailwind classes, not `<style>` blocks. The prototype colours and fonts from `@theme` in `app.css` are available as classes such as `bg-page`, `text-ink`, `text-muted`, `bg-yellow` and `font-display`.

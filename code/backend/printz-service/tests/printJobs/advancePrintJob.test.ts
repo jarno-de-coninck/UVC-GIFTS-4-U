@@ -1,5 +1,5 @@
 /**
- * Tests for {@link advancePrintJob} (US-PZ-02 AC1-AC4, US-PZ-03 AC1-AC3, US-PZ-13 AC1).
+ * Tests for {@link advancePrintJob} (US-PZ-02 AC1-AC4, US-PZ-03 AC1-AC3, US-PZ-09 AC3, US-PZ-13 AC1).
  *
  * Uses a real, migrated SQLite test database, so the tests prove what is
  * written to the print job and the outbox, and what a failing transaction
@@ -38,6 +38,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  await prisma.machineBreakdown.deleteMany();
   await prisma.outboxEvent.deleteMany();
   await prisma.printJobItem.deleteMany();
   await prisma.printJob.deleteMany();
@@ -458,5 +459,40 @@ describe('advancePrintJob when the job cannot be advanced', () => {
 
     expect(await findStatus()).toBe(status);
     expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+});
+
+describe('advancePrintJob while the printer is broken down (US-PZ-09 AC3)', () => {
+  const breakDown = () =>
+    prisma.machineBreakdown.create({ data: { reason: 'Printer 2 broke down', delayHours: 24, brokeDownAt: new Date() } });
+
+  // Starting and finishing a print need the printer
+  it.each(['QUEUED', 'PRINTING'] as const)('returns MACHINE_BROKEN_DOWN and changes nothing for a job that is %s', async (status) => {
+    await addPrintJob(status);
+    await breakDown();
+
+    await expect(advancePrintJob(prisma, PRINT_JOB_ID)).resolves.toEqual({ outcome: 'MACHINE_BROKEN_DOWN' });
+
+    expect(await findStatus()).toBe(status);
+    expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+
+  it('still packs a printed job, as that does not need the printer', async () => {
+    await addPrintJob('PRINTED');
+    await breakDown();
+
+    await expect(advancePrintJob(prisma, PRINT_JOB_ID)).resolves.toMatchObject({ outcome: 'ADVANCED' });
+
+    expect(await findStatus()).toBe('READY_TO_SHIP');
+  });
+
+  it('prints again once the repair is confirmed', async () => {
+    await addPrintJob();
+    await breakDown();
+    await prisma.machineBreakdown.updateMany({ data: { repairedAt: new Date() } });
+
+    await expect(advancePrintJob(prisma, PRINT_JOB_ID)).resolves.toMatchObject({ outcome: 'ADVANCED' });
+
+    expect(await findStatus()).toBe('PRINTING');
   });
 });
