@@ -1,5 +1,5 @@
 /**
- * Tests for {@link advancePrintJob} (US-PZ-02 AC1-AC4, US-PZ-03 AC1 + AC3, US-PZ-13 AC1).
+ * Tests for {@link advancePrintJob} (US-PZ-02 AC1-AC4, US-PZ-03 AC1-AC3, US-PZ-13 AC1).
  *
  * Uses a real, migrated SQLite test database, so the tests prove what is
  * written to the print job and the outbox, and what a failing transaction
@@ -314,6 +314,101 @@ describe('advancePrintJob asks DHL for transport when a job is ready to ship (US
 
     expect(await findStatus()).toBe('PRINTED');
     expect(await prisma.outboxEvent.count()).toBe(0);
+  });
+});
+
+describe('advancePrintJob with several print jobs of one order (US-PZ-03 AC2)', () => {
+  const SECOND_JOB_ID = '4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a';
+  const REPRINT_JOB_ID = '6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c';
+  const OTHER_ORDER_ID = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+
+  /** Saves another print job like the one of printRequested(), with its own id, order and reprint flag, then gives it `status`. */
+  const addJob = async (printJobId: string, status: PrintJobStatus, { orderId = ORDER_ID, isReprint = false } = {}) => {
+    const event = printRequested();
+    const data = { ...event.data, print_job_id: printJobId, order_id: orderId, is_reprint: isReprint, ...(isReprint && { action_id: '7b8c9d0e-1f2a-4b3c-9d4e-5f6a7b8c9d0e' }) };
+    await new PrintRequestConsumer(prisma).handle({ ...event, correlation_id: orderId, data });
+    await prisma.printJob.update({ where: { printJobId }, data: { status } });
+  };
+
+  /** The data of every transport.requested in the outbox. */
+  const transportRequests = async () =>
+    (await prisma.outboxEvent.findMany({ where: { eventType: 'transport.requested' } })).map((row) => JSON.parse(row.payload).data);
+
+  it('asks for no transport while another job of the order is not ready yet', async () => {
+    await addPrintJob('PRINTED');
+    await addJob(SECOND_JOB_ID, 'PRINTING');
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    expect(await findStatus()).toBe('READY_TO_SHIP');
+    expect(await transportRequests()).toEqual([]);
+    // The print event itself is still sent: the Control Tower sees the job is ready
+    expect(await prisma.outboxEvent.count({ where: { eventType: 'print.ready_to_ship' } })).toBe(1);
+  });
+
+  it('also waits for a job of the order that still waits for its blanks', async () => {
+    await addPrintJob('PRINTED');
+    await addJob(SECOND_JOB_ID, 'WAITING_FOR_BLANKS');
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    expect(await transportRequests()).toEqual([]);
+  });
+
+  it('also waits for a job of the order that failed, until it is printed again (US-PZ-10)', async () => {
+    await addPrintJob('PRINTED');
+    await addJob(SECOND_JOB_ID, 'FAILED');
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    expect(await transportRequests()).toEqual([]);
+  });
+
+  it('asks for one transport with the parcel of all jobs of the order when the last one is ready', async () => {
+    await addPrintJob('READY_TO_SHIP');
+    await addJob(SECOND_JOB_ID, 'PRINTED');
+
+    await advancePrintJob(prisma, SECOND_JOB_ID);
+
+    // Each job has 2 mugs and 1 T-shirt M: 2 × 0.87 kg and 2 × 4100 cm³
+    expect(await transportRequests()).toEqual([expect.objectContaining({ reference_id: ORDER_ID, parcel: { weight_kg: 1.74, volume_cm3: 8200 } })]);
+  });
+
+  it('does not wait for or count the jobs of another order', async () => {
+    await addPrintJob('PRINTED');
+    await addJob(SECOND_JOB_ID, 'PRINTING', { orderId: OTHER_ORDER_ID });
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    expect(await transportRequests()).toEqual([expect.objectContaining({ parcel: { weight_kg: 0.87, volume_cm3: 4100 } })]);
+  });
+
+  it('ships a reprint on its own, with only its own parcel', async () => {
+    // The original job was shipped before; the reprint is made later
+    await addPrintJob('READY_TO_SHIP');
+    await addJob(REPRINT_JOB_ID, 'PRINTED', { isReprint: true });
+
+    await advancePrintJob(prisma, REPRINT_JOB_ID);
+
+    expect(await transportRequests()).toEqual([expect.objectContaining({ reference_id: ORDER_ID, parcel: { weight_kg: 0.87, volume_cm3: 4100 } })]);
+  });
+
+  it('does not let a reprint that is not ready yet hold back the original jobs', async () => {
+    await addPrintJob('PRINTED');
+    await addJob(REPRINT_JOB_ID, 'PRINTING', { isReprint: true });
+
+    await advancePrintJob(prisma, PRINT_JOB_ID);
+
+    expect(await transportRequests()).toHaveLength(1);
+  });
+
+  it('asks for exactly one transport when the last two jobs of the order become ready at the same moment', async () => {
+    await addPrintJob('PRINTED');
+    await addJob(SECOND_JOB_ID, 'PRINTED');
+
+    await Promise.all([advancePrintJob(prisma, PRINT_JOB_ID), advancePrintJob(prisma, SECOND_JOB_ID)]);
+
+    expect(await transportRequests()).toEqual([expect.objectContaining({ parcel: { weight_kg: 1.74, volume_cm3: 8200 } })]);
   });
 });
 
