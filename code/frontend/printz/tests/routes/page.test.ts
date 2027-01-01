@@ -8,7 +8,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import Page from '../../src/routes/+page.svelte';
-import { advancePrintJob, fetchPrintQueue, printAgain, reportPrintFailed } from '../../src/lib/api/printzApi.js';
+import {
+  advancePrintJob,
+  fetchPrintQueue,
+  printAgain,
+  reportPrintFailed,
+  simulateMachineBreakdown
+} from '../../src/lib/api/printzApi.js';
 import { RefusedError } from '../../src/lib/errors.js';
 import { printJob } from '../helpers/testData.js';
 import type { PrintJob } from '../../src/lib/types.js';
@@ -21,6 +27,7 @@ vi.mock('../../src/lib/api/printzApi.js', () => ({
   advancePrintJob: vi.fn(),
   reportPrintFailed: vi.fn(),
   printAgain: vi.fn(),
+  simulateMachineBreakdown: vi.fn(),
   subscribeToPrintJobs: vi.fn((onChange: () => void) => {
     live.sendUpdate = onChange;
     return live.close;
@@ -35,6 +42,7 @@ describe('print queue page', () => {
     vi.mocked(advancePrintJob).mockReset();
     vi.mocked(reportPrintFailed).mockReset();
     vi.mocked(printAgain).mockReset();
+    vi.mocked(simulateMachineBreakdown).mockReset();
     live.close.mockClear();
   });
 
@@ -192,6 +200,8 @@ describe('print queue page', () => {
       expect(reportPrintFailed).toHaveBeenCalledWith('aaaaaaaa-1111-4111-8111-111111111111', 'The colours are wrong');
       expect(await screen.findByText('Failed')).toBeInTheDocument();
       expect(screen.queryByRole('form')).not.toBeInTheDocument();
+      // US-PZ-12 AC3: a confirmation with the time it was sent
+      expect(screen.getByRole('status')).toHaveTextContent(/^Failed print of G4U-2026-000123 sent at \d{2}:\d{2}:\d{2}\.$/);
     });
 
     it('closes the form on Cancel and puts the focus back on the button that opened it', async () => {
@@ -218,6 +228,59 @@ describe('print queue page', () => {
 
       expect(printAgain).toHaveBeenCalledWith('aaaaaaaa-1111-4111-8111-111111111111');
       expect(await screen.findByText('Queued')).toBeInTheDocument();
+    });
+  });
+
+  describe('machine breakdown (US-PZ-09 AC1)', () => {
+    /** Opens the form, fills it in and sends it. */
+    async function reportBreakdown(reason: string, hours: string) {
+      await fireEvent.click(await screen.findByRole('button', { name: 'Machine breakdown' }));
+      await fireEvent.change(screen.getByRole('combobox', { name: 'Reason' }), { target: { value: reason } });
+      await fireEvent.input(screen.getByRole('spinbutton', { name: 'Expected repair time (hours)' }), {
+        target: { value: hours }
+      });
+      await fireEvent.click(screen.getByRole('button', { name: 'Report breakdown' }));
+    }
+
+    it('saves the breakdown, shows the new date and confirms it with the time it was sent', async () => {
+      vi.mocked(fetchPrintQueue)
+        .mockResolvedValueOnce([printJob()])
+        .mockResolvedValue([printJob({ expected_ready_date: '2026-12-17T10:00:00.000Z' })]);
+      vi.mocked(simulateMachineBreakdown).mockResolvedValue({ affected_order_ids: ['8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e'] });
+      render(Page);
+
+      await reportBreakdown('The print head broke down', '24');
+
+      expect(simulateMachineBreakdown).toHaveBeenCalledWith('The print head broke down', 24);
+      expect(await screen.findByText('17 Dec 2026')).toBeInTheDocument();
+      expect(screen.queryByRole('form')).not.toBeInTheDocument();
+      // US-PZ-12 AC3
+      expect(screen.getByRole('status')).toHaveTextContent(
+        /^Machine breakdown sent at \d{2}:\d{2}:\d{2}\. 1 order is delayed by 24 hours\.$/
+      );
+    });
+
+    it('says so when no order was delayed', async () => {
+      vi.mocked(fetchPrintQueue).mockResolvedValue([printJob({ status: 'READY_TO_SHIP' })]);
+      vi.mocked(simulateMachineBreakdown).mockResolvedValue({ affected_order_ids: [] });
+      render(Page);
+
+      await reportBreakdown('The printer is jammed', '1');
+
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'No order was delayed, because no job was queued or printing.'
+      );
+    });
+
+    it('opens one form at a time', async () => {
+      vi.mocked(fetchPrintQueue).mockResolvedValue([printJob({ status: 'PRINTING' })]);
+      render(Page);
+
+      await fireEvent.click(await screen.findByRole('button', { name: /^Print failed/ }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Machine breakdown' }));
+
+      expect(screen.getAllByRole('form')).toHaveLength(1);
+      expect(screen.getByRole('form', { name: 'Machine breakdown' })).toBeInTheDocument();
     });
   });
 });

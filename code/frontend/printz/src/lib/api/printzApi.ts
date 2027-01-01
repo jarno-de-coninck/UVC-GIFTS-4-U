@@ -79,3 +79,23 @@ export async function printAgain(printJobId: string, base = getPrintzApiBase()):
   const res = await post(`${base}/print-jobs/${printJobId}/print-again`, 'Could not print the job again');
   return res.json();
 }
+
+/**
+ * Simulates a machine breakdown (US-PZ-09 AC1, `POST /scenarios/machine-breakdown`): every queued and printing job is
+ * delayed by the repair time, and the Control Tower gets a time problem for each of their orders.
+ *
+ * @param reason - Why the machine broke down, one of the time reasons.
+ * @param delayHours - The expected repair time in whole hours, at least 1.
+ * @returns The ids of the delayed orders.
+ */
+export async function simulateMachineBreakdown(
+  reason: string,
+  delayHours: number,
+  base = getPrintzApiBase()
+): Promise<ScenarioResult> {
+  const res = await post(`${base}/scenarios/machine-breakdown`, 'Could not save the machine breakdown', {
+    reason,
+    delay_hours: delayHours
+  });
+  return res.json();
+}

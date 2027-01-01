@@ -6,7 +6,9 @@ export {
   getPrintzApiBase,
   printAgain,
   reportPrintFailed,
+  simulateMachineBreakdown,
   subscribeToPrintJobs
 } from './api/printzApi.js';
 export { RefusedError } from './errors.js';
 export { REASONS, type ProblemDimension } from './reasons.js';
+export { formatDate, formatTime } from './format.js';

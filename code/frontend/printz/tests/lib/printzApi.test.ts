@@ -5,6 +5,7 @@ import {
   getPrintzApiBase,
   printAgain,
   reportPrintFailed,
+  simulateMachineBreakdown,
   subscribeToPrintJobs
 } from '../../src/lib/api/printzApi.js';
 import { RefusedError } from '../../src/lib/errors.js';
@@ -137,5 +138,30 @@ describe('the print job actions', () => {
 
     expect(error).not.toBeInstanceOf(RefusedError);
     expect(error).toEqual(new Error('Could not advance the print job (502)'));
+  });
+});
+
+describe('simulateMachineBreakdown', () => {
+  const BASE = 'http://localhost:3000/api/printz';
+
+  it('US-PZ-09 AC1: sends the reason and the repair time to POST /scenarios/machine-breakdown', async () => {
+    const result = { affected_order_ids: ['8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5f6e'] };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(result), { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(simulateMachineBreakdown('The print head broke down', 24, BASE)).resolves.toEqual(result);
+    expect(fetchMock).toHaveBeenCalledWith(`${BASE}/scenarios/machine-breakdown`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'The print head broke down', delay_hours: 24 })
+    });
+  });
+
+  it('throws a plain error when PRINTZ is down', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 502 })));
+
+    await expect(simulateMachineBreakdown('The printer is jammed', 2)).rejects.toEqual(
+      new Error('Could not save the machine breakdown (502)')
+    );
   });
 });
