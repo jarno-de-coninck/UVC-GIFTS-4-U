@@ -1,0 +1,30 @@
+import type { PrintJobStatus } from './status.js';
+
+/** One order line of a print job: the product, how many and what is printed on it (`text` for TEXT, `asset_url` for PHOTO and LOGO). */
+export type PrintJobItem = {
+  order_item_id: string;
+  sku: string;
+  quantity: number;
+  personalisation: { type: 'TEXT' | 'PHOTO' | 'LOGO'; text?: string; asset_url?: string };
+};
+
+/** The PrintJob resource of the PRINTZ API (products/api-specification.md). */
+export type PrintJob = {
+  print_job_id: string;
+  order_id: string;
+  order_number: string;
+  /** True for a B2B order: it goes before every B2C order in the queue */
+  is_priority: boolean;
+  is_reprint: boolean;
+  action_id: string | null;
+  status: PrintJobStatus;
+  ship_to: { street: string; postal_code: string; city: string; country: string };
+  /** ISO 8601 timestamp; null until the job is planned */
+  scheduled_date: string | null;
+  /** ISO 8601 timestamp, for example `2026-12-16T10:00:00.000Z` */
+  expected_ready_date: string;
+  created_at: string;
+  /** ISO 8601 timestamp; null until the job is printed */
+  completed_at: string | null;
+  items: PrintJobItem[];
+};
