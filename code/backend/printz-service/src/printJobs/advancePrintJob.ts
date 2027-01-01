@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client.js';
 import type { PrintJobStatus, PrismaClient } from '../generated/prisma/client.js';
+import { notifyPrintJobsChanged } from '../lib/live.js';
 import { RoutingKey } from '../messaging/topology.js';
 import type { PrintJobWithItems } from './printJobResource.js';
 import { parcelFor } from './skuDimensions.js';
@@ -150,6 +151,7 @@ export async function advancePrintJob(db: PrismaClient, printJobId: string): Pro
     });
 
     console.log(`Print job ${printJobId} is now ${status} (order ${job.orderNumber})`);
+    notifyPrintJobsChanged();
     return { outcome: 'ADVANCED', job: updated };
   } catch (error) {
     if (!isRecordNotFound(error)) throw error;

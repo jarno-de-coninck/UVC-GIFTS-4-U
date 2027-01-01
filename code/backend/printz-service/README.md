@@ -76,6 +76,7 @@ src/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
 │   ├── rabbitmq.ts             # The shared connection and sender; on connect declares the topology, opens the sender and starts consuming
 │   ├── prisma.ts               # The shared Prisma client for the PRINTZ database
+│   ├── live.ts                 # Live updates for the print queue page (Server-Sent Events)
 │   └── pagination.ts           # Reads page and page_size of a list request; the Page format of every list
 └── messaging/
     ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
@@ -96,6 +97,7 @@ tests/
 │   ├── PrintRequestConsumer.test.ts # Saving and rejecting print orders, duplicates, blanks that arrived first and acks, on a real test database
 │   └── ShipmentConsumer.test.ts     # Queueing a print job when its blanks arrive, before or after its print order, other legs, duplicates and acks
 ├── helpers/
+│   ├── connection.ts       # A fake open page, for the live update tests
 │   ├── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file, and can make outbox writes fail
 │   └── fakeChannel.ts      # A fake RabbitMQ channel, so tests can deliver messages without RabbitMQ
 ├── routes/
@@ -114,6 +116,8 @@ tests/
 ├── lib/
 │   ├── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
 │   ├── prisma.test.ts      # Tests that the migrations create the tables from the PRINTZ ERD
+│   ├── live.test.ts        # The event stream and its message, with fake connections
+│   ├── liveNotifications.test.ts # Every change of a print job reaches the open pages, a refused request does not
 │   └── ownDatabase.test.ts # Tests that PRINTZ only uses its own database
 ├── messaging/
 │   ├── topology.test.ts    # Declare tests with a mocked channel
@@ -330,6 +334,7 @@ The seed only creates days that don't have a capacity yet. A capacity that was a
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "printz-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while PRINTZ is (re)connecting to RabbitMQ |
 | `GET` | `/print-jobs` | One page of the print queue: the print jobs as `PrintJob`s, B2B (`is_priority`) first, then in order of arrival. The first `QUEUED` job is the next one to print (US-PZ-04). `?page=1&page_size=25` (the defaults) returns `{ "data": [...], "page": 1, "page_size": 25, "total": 140 }`, `400` `VALIDATION_FAILED` when `page` or `page_size` is not a positive whole number |
+| `GET` | `/print-jobs/stream` | Live updates of the print queue, see [Live updates](#live-updates). Keeps the connection open as `text/event-stream` |
 | `GET` | `/print-jobs/:printJobId` | One print job as a `PrintJob`. `404` `NOT_FOUND` for an unknown id |
 | `POST` | `/print-jobs/:printJobId/advance` | Moves the job one step to its next status, writes the event of that step to the outbox in the same transaction and returns the job, see [Status flow](#status-flow). `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` when the job cannot be advanced |
 | `POST` | `/print-jobs/:printJobId/print-again` | Puts a `FAILED` job back in the queue, see [Failed print](#failed-print). `200` with the job as a `PrintJob` in status `QUEUED`, `404` `NOT_FOUND` for an unknown id, `409` `CONFLICT` for a job that did not fail |
@@ -460,6 +465,21 @@ curl -X POST localhost:4004/print-jobs/3f2a8c1e-9b4d-4e7f-a6c5-2d1b0e9f8a7c/prin
 ```
 
 The "Print failed" and "Print again" buttons on the queue page follow with the frontend (#171).
+
+### Live updates
+
+`GET /print-jobs/stream` is a Server-Sent Events stream for the print queue page (US-PZ-08 AC3, `src/lib/live.ts`). Every open page subscribes; every saved change of a print job sends all of them one message:
+
+```text
+data: print-jobs-changed
+```
+
+The page then reloads `GET /print-jobs`, so the message carries no data and a dropped connection loses nothing: the browser reconnects by itself. The message is sent after the transaction is committed, at every place that changes a print job: a new print order, blanks that queue a job, an advance, a machine breakdown, a failed print and print again. A duplicate, a refused request or a breakdown with no job on the machine changes nothing and sends nothing.
+
+```bash
+curl -N localhost:4004/print-jobs/stream
+# data: print-jobs-changed
+```
 
 ---
 

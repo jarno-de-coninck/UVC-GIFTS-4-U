@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
+import { notifyPrintJobsChanged } from '../lib/live.js';
 import { PrintRequestedEvent } from '../messaging/incomingSchemas.js';
 import { RoutingKey } from '../messaging/topology.js';
 
@@ -173,5 +174,6 @@ export class PrintRequestConsumer {
     console.log(
       `Print job ${data.print_job_id} saved as ${status} (order ${data.order_number}, ${data.items.length} item(s)${data.is_reprint ? ', reprint' : ''})`,
     );
+    notifyPrintJobsChanged();
   }
 }

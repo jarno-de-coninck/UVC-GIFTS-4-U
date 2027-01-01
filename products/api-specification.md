@@ -221,6 +221,7 @@ The stock itself can't be changed through the API. It only changes through messa
 | Method | Path | Description | Success | Priority |
 |---|---|---|---|---|
 | GET | `/print-jobs` | Print queue, B2B first | 200 PrintJob[] | Should Have |
+| GET | `/print-jobs/stream` | Live updates of the print queue (Server-Sent Events) | 200 `text/event-stream` | Should Have |
 | GET | `/print-jobs/{print_job_id}` | One print job | 200 PrintJob | Should Have |
 | POST | `/print-jobs/{print_job_id}/advance` | Move the job to the next status and send the event | 200 PrintJob | Must Have |
 | POST | `/print-jobs/{print_job_id}/print-again` | Put a failed job back in the queue | 200 PrintJob | Must Have |
@@ -228,6 +229,14 @@ The stock itself can't be changed through the API. It only changes through messa
 | POST | `/print-jobs/{print_job_id}/scenarios/print-failed` | Simulate a failed print | 202 ScenarioResult | Must Have |
 | GET | `/capacity` | Capacity per day | 200 DailyCapacity[] | Could Have |
 | PUT | `/capacity/{capacity_date}` | Set the capacity of a day | 200 DailyCapacity | Could Have |
+
+`GET /print-jobs/stream` keeps the connection open and is not JSON. Every time a print job is saved or changes (new print order, blanks arrived, advanced, delayed by a breakdown, failed, printed again), it sends one message that only says something changed:
+
+```text
+data: print-jobs-changed
+```
+
+The frontend then reloads `GET /print-jobs`. The message has no data, so a dropped connection loses nothing: the browser reconnects by itself (US-PZ-08 AC3).
 
 ### Resources
 
