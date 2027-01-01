@@ -65,7 +65,8 @@ src/
 │   ├── controlTower.ts     # /api/control-tower → control-tower-service
 │   ├── webshop.ts          # /api/webshop → webshop-service
 │   ├── hkExport.ts         # /api/hk-export → hk-export-service
-│   └── dhl.ts              # /api/dhl → dhl-service
+│   ├── dhl.ts              # /api/dhl → dhl-service
+│   └── printz.ts           # /api/printz → printz-service
 └── validation/
     └── schemas.ts          # Placeholder for gateway-level request validation
 
@@ -98,6 +99,7 @@ Every proxy removes its own prefix before it forwards the request, so `/api/dhl/
 | `/api/webshop` | `webshop-service` | `WEBSHOP_SERVICE_URL` | No |
 | `/api/hk-export` | `hk-export-service` | `HK_EXPORT_SERVICE_URL` | No |
 | `/api/dhl` | `dhl-service` | `DHL_SERVICE_URL` | No |
+| `/api/printz` | `printz-service` | `PRINTZ_SERVICE_URL` | No |
 | `/health` | handled locally, reports gateway status and configured upstreams | | No |
 
 This is a pass-through proxy — it doesn't re-implement each route, it just forwards matching paths (any method) to the upstream service and streams back its response, including error responses. Each upstream service is the source of truth for its own request validation and business logic.
@@ -159,6 +161,7 @@ CONTROL_TOWER_SERVICE_URL=http://localhost:4007
 WEBSHOP_SERVICE_URL=http://localhost:4002
 HK_EXPORT_SERVICE_URL=http://localhost:4006
 DHL_SERVICE_URL=http://localhost:4005
+PRINTZ_SERVICE_URL=http://localhost:4004
 ```
 
 | Variable | Description | Default if unset |
@@ -170,6 +173,7 @@ DHL_SERVICE_URL=http://localhost:4005
 | `WEBSHOP_SERVICE_URL` | Base URL of `webshop-service` | `http://localhost:4002` |
 | `HK_EXPORT_SERVICE_URL` | Base URL of `hk-export-service` | `http://localhost:4006` |
 | `DHL_SERVICE_URL` | Base URL of `dhl-service` | `http://localhost:4005` |
+| `PRINTZ_SERVICE_URL` | Base URL of `printz-service` | `http://localhost:4004` |
 
 When you add a new variable, add it to `.env.example` too (with a safe placeholder value, never a real secret) so others know it exists.
 

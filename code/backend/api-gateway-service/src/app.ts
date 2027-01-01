@@ -14,6 +14,7 @@ import { controlTowerProxy } from './routes/controlTower.js';
 import { hkExportProxy } from './routes/hkExport.js';
 import { dhlProxy } from './routes/dhl.js';
 import { webshopProxy } from './routes/webshop.js';
+import { printzProxy } from './routes/printz.js';
 import { errorHandler } from './middleware/errorHandling.js';
 
 const NODE_ENV = process.env.NODE_ENV || 'development';
@@ -35,6 +36,7 @@ app.get('/health', (_req, res) => {
       webshopService: process.env.WEBSHOP_SERVICE_URL || 'http://localhost:4002',
       hkExportService: process.env.HK_EXPORT_SERVICE_URL || 'http://localhost:4006',
       dhlService: process.env.DHL_SERVICE_URL || 'http://localhost:4005',
+      printzService: process.env.PRINTZ_SERVICE_URL || 'http://localhost:4004',
     },
   });
 });
@@ -44,6 +46,7 @@ app.use(controlTowerProxy);
 app.use(hkExportProxy);
 app.use(dhlProxy);
 app.use(webshopProxy);
+app.use(printzProxy);
 
 // No proxy matched: answer in the error format of products/api-specification.md
 app.use((req, res) => {

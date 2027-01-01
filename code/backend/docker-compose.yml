@@ -25,6 +25,7 @@ services:
       WEBSHOP_SERVICE_URL: http://webshop-service:4002
       HK_EXPORT_SERVICE_URL: http://hk-export-service:4006
       DHL_SERVICE_URL: http://dhl-service:4005
+      PRINTZ_SERVICE_URL: http://printz-service:4004
     depends_on:
       - control-tower-service
       - webshop-service
