@@ -3,11 +3,13 @@ export {
   QUEUE_PAGE_SIZE,
   advancePrintJob,
   confirmMachineRepair,
+  fetchCapacity,
   fetchMachineState,
   fetchPrintQueue,
   getPrintzApiBase,
   printAgain,
   reportPrintFailed,
+  setCapacity,
   simulateMachineBreakdown,
   subscribeToPrintJobs
 } from './api/printzApi.js';

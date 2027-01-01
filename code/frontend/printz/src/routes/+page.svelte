@@ -4,20 +4,23 @@
   import MachineBreakdownForm from '#lib/components/molecules/MachineBreakdownForm.svelte';
   import MachineDownBanner from '#lib/components/molecules/MachineDownBanner.svelte';
   import PrintFailedForm from '#lib/components/molecules/PrintFailedForm.svelte';
+  import DailyCapacityPanel from '#lib/components/organisms/DailyCapacityPanel.svelte';
   import PrintQueueTable from '#lib/components/organisms/PrintQueueTable.svelte';
   import {
     advancePrintJob,
     confirmMachineRepair,
+    fetchCapacity,
     fetchMachineState,
     fetchPrintQueue,
     printAgain,
     reportPrintFailed,
+    setCapacity,
     simulateMachineBreakdown,
     subscribeToPrintJobs
   } from '#lib/api/printzApi.js';
   import { RefusedError } from '#lib/errors.js';
   import { formatTime } from '#lib/format.js';
-  import type { MachineState, PrintJob } from '#lib/types.js';
+  import type { DailyCapacity, MachineState, PrintJob } from '#lib/types.js';
 
   // null while loading, so the empty state only shows once the API answered with no jobs
   let jobs: PrintJob[] | null = $state(null);
@@ -35,6 +38,8 @@
   /** Whether the printer works; null until the API answered (US-PZ-09 AC3). */
   let machine: MachineState | null = $state(null);
   let repairing = $state(false);
+  /** The daily capacity from today on; null until the API answered (US-PZ-06). */
+  let capacity: DailyCapacity[] | null = $state(null);
   /** The button that opened a form, so the focus goes back there when it closes. */
   let formOpener: HTMLElement | null = null;
 
@@ -50,9 +55,20 @@
     }
   }
 
+  /** Loads the daily capacity. When that fails the page keeps the last days it knew. */
+  async function loadCapacity() {
+    try {
+      capacity = await fetchCapacity();
+    } catch {
+      // The queue shows its own error when the API is down
+    }
+  }
+
   async function load() {
     // A breakdown in another tab also changes the jobs, so the live update loads the printer too
     loadMachine();
+    // A new print job is planned on a day, so the planned jobs per day change with the queue (US-PZ-06 AC2)
+    loadCapacity();
     const thisLoad = ++latestLoad;
     try {
       const loaded = await fetchPrintQueue();
@@ -148,6 +164,12 @@
     }
   }
 
+  /** Sets the capacity of one day (US-PZ-06 AC1) and loads the days again, so the table shows it. */
+  async function saveCapacity(capacityDate: string, maxJobsPerDay: number) {
+    await setCapacity(capacityDate, maxJobsPerDay);
+    await loadCapacity();
+  }
+
   onMount(() => {
     load();
     // The API sends a message after every change of a print job, so the table reloads without a page reload (US-PZ-08 AC3)
@@ -200,3 +222,5 @@
   {/if}
   <PrintQueueTable {jobs} {busy} onadvance={advance} onfail={openFailForm} onprintagain={again} />
 {/if}
+
+<DailyCapacityPanel days={capacity} send={saveCapacity} />

@@ -12,6 +12,7 @@ import {
   seedDailyCapacity,
 } from '../../prisma/seed.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { DEFAULT_MAX_JOBS_PER_DAY as PLANNING_DEFAULT } from '../../src/capacity/dailyCapacity.js';
 
 let prisma: PrismaClient;
 
@@ -32,6 +33,12 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await prisma.$disconnect();
+});
+
+describe('DEFAULT_MAX_JOBS_PER_DAY', () => {
+  it('is the same default as when a print job is planned on a day without a capacity (US-PZ-06)', () => {
+    expect(DEFAULT_MAX_JOBS_PER_DAY).toBe(PLANNING_DEFAULT);
+  });
 });
 
 describe('defaultCapacityDates', () => {

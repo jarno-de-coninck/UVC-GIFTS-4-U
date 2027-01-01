@@ -51,16 +51,19 @@ On every start, `entrypoint.sh` runs `prisma migrate deploy` before the server s
 
 ```text
 src/
-├── app.ts                  # Express app with /health, the print job routes and the scenario routes, kept separate so tests can import it
+├── app.ts                  # Express app with /health, the print job, scenario and capacity routes, kept separate so tests can import it
 ├── server.ts               # Loads .env, starts the HTTP server, connects to RabbitMQ and starts the outbox relay
 ├── generated/prisma/       # Generated Prisma client (git-ignored, created by npm install)
 ├── consumers/
-│   ├── PrintRequestConsumer.ts # Validates print.requested messages and saves them as print jobs with their order lines, queued when their blanks are already there
+│   ├── PrintRequestConsumer.ts # Validates print.requested messages and saves them as print jobs with their order lines, planned on a free day, queued when their blanks are already there
 │   ├── ShipmentConsumer.ts     # Saves every delivery of blanks (shipment.delivered) and queues the print job it is for
 │   └── index.ts                # The consumer instances, wired to the PRINTZ database
 ├── routes/
 │   ├── printJobs.ts        # The /print-jobs endpoints; they only write to the database
-│   └── scenarios.ts        # The scenario endpoints; they only write to the database
+│   ├── scenarios.ts        # The scenario endpoints; they only write to the database
+│   └── capacity.ts         # The /capacity endpoints: the capacity per day
+├── capacity/
+│   └── dailyCapacity.ts    # Showing and setting the capacity per day, and the first day with room for a new print job
 ├── printJobs/
 │   ├── advancePrintJob.ts  # Moves a print job to its next status and writes the event to the outbox in one transaction
 │   ├── printAgain.ts       # Puts a FAILED print job back in the queue
@@ -101,7 +104,10 @@ tests/
 │   └── fakeChannel.ts      # A fake RabbitMQ channel, so tests can deliver messages without RabbitMQ
 ├── routes/
 │   ├── printJobs.test.ts   # Supertest tests for the /print-jobs endpoints on a real test database
-│   └── scenarios.test.ts   # Supertest tests for the scenario endpoints on a real test database
+│   ├── scenarios.test.ts   # Supertest tests for the scenario endpoints on a real test database
+│   └── capacity.test.ts    # Supertest tests for the /capacity endpoints on a real test database
+├── capacity/
+│   └── dailyCapacity.test.ts # Planning on the first free day, full and closed days, and showing and setting the capacity
 ├── printJobs/
 │   ├── advancePrintJob.test.ts # Status changes, their events in the outbox, two requests at once, and the rollback when the outbox write fails
 │   ├── printAgain.test.ts  # A failed job back in the queue, every other status refused, two requests at once
@@ -205,7 +211,7 @@ PRINTZ consumes `print.requested` from its queue `printz.print-requests` (US-PZ-
 
 `PrintRequestConsumer` first checks every message against `PrintRequestedEvent` in [src/messaging/incomingSchemas.ts](src/messaging/incomingSchemas.ts), the contract from the API Message Design. For a valid message it saves, in one transaction:
 
-- a `print_job` with status `WAITING_FOR_BLANKS`, `is_priority` (B2B first), `is_reprint`, `action_id`, the delivery address `ship_to` (for the transport to the customer later) and `required_ready_date` as `expected_ready_date`
+- a `print_job` with status `WAITING_FOR_BLANKS`, `is_priority` (B2B first), `is_reprint`, `action_id`, the delivery address `ship_to` (for the transport to the customer later), `required_ready_date` as `expected_ready_date` and the first day with free capacity as `scheduled_date`, see [Daily capacity](#daily-capacity)
 - a `print_job_item` for every order line, with its SKU, quantity and personalisation
 
 The job is not `QUEUED` yet: PRINTZ can only print it once DHL has delivered the blanks (`shipment.delivered`, leg `WAREHOUSE_TO_PRINTZ`), as the API Message Design describes, see [Receiving the blanks](#receiving-the-blanks).
@@ -340,8 +346,10 @@ The seed only creates days that don't have a capacity yet. A capacity that was a
 | `GET` | `/machine` | Whether the printer works, see [Machine breakdown](#machine-breakdown). `200` with `{ "status": "WORKING" }` or `{ "status": "BROKEN_DOWN", "reason": string, "broke_down_at": date, "expected_repair_at": date }` |
 | `POST` | `/machine/repair` | Confirms the repair of the printer, see [Machine breakdown](#machine-breakdown). `200` with `{ "status": "WORKING" }`, `409` `CONFLICT` when the printer is not broken down |
 | `POST` | `/print-jobs/{print_job_id}/scenarios/print-failed` | Simulates a failed print, see [Failed print](#failed-print). Body `{ "reason": string }`. `202` with `{ "affected_order_ids": [order_id] }`, `404` `NOT_FOUND` for an unknown job, `409` `CONFLICT` when the job is not printing, `400` `VALIDATION_FAILED` for an invalid body |
+| `GET` | `/capacity` | The capacity of today and the coming days, earliest first, see [Daily capacity](#daily-capacity). `200` with `[{ "capacity_date": "YYYY-MM-DD", "max_jobs_per_day": int, "planned_jobs": int, "updated_at": date }]` |
+| `PUT` | `/capacity/{capacity_date}` | Sets the capacity of one day, see [Daily capacity](#daily-capacity). Body `{ "max_jobs_per_day": int >= 0 }`. `200` with the day, `400` `VALIDATION_FAILED` for a date that is not `YYYY-MM-DD` or an invalid body |
 
-The endpoints follow the PRINTZ section of [products/api-specification.md](../../../products/api-specification.md#printz). A print job is returned as a `PrintJob`: the `print_job` columns in `snake_case`, the `ship_to_*` columns as one `ship_to` address and `items` with each order line's `personalisation_*` columns as one `personalisation` object, the same shapes as in `print.requested`. Dates are ISO 8601 in UTC; `scheduled_date` and `completed_at` are `null` until they are set:
+The endpoints follow the PRINTZ section of [products/api-specification.md](../../../products/api-specification.md#printz). A print job is returned as a `PrintJob`: the `print_job` columns in `snake_case`, the `ship_to_*` columns as one `ship_to` address and `items` with each order line's `personalisation_*` columns as one `personalisation` object, the same shapes as in `print.requested`. Dates are ISO 8601 in UTC; `completed_at` is `null` until the job is ready to ship, and `scheduled_date` is the day the job is planned on (midnight UTC), `null` only when no day had room:
 
 ```json
 {
@@ -353,7 +361,7 @@ The endpoints follow the PRINTZ section of [products/api-specification.md](../..
   "action_id": null,
   "status": "PRINTING",
   "ship_to": { "street": "Edisonweg 4", "postal_code": "4382 NW", "city": "Vlissingen", "country": "NL" },
-  "scheduled_date": null,
+  "scheduled_date": "2026-12-15T00:00:00.000Z",
   "expected_ready_date": "2026-12-16T00:00:00.000Z",
   "created_at": "2026-12-16T09:00:00.000Z",
   "completed_at": null,
@@ -423,6 +431,19 @@ Its `data`:
 | `parcel` | The weight and volume of all jobs that are shipped together |
 | `is_priority` | The job's `is_priority`: `true` for a B2B priority order (AC3) |
 | `requested_pickup_date` | The moment the job was packed: DHL may pick it up right away |
+
+### Daily capacity
+
+PRINTZ can only print a limited number of jobs per day (US-PZ-06). `daily_capacity` has one row per day with its `max_jobs_per_day`, and `PUT /capacity/{capacity_date}` sets it from the frontend (AC1). A capacity of `0` means PRINTZ prints nothing that day.
+
+```bash
+curl -X PUT localhost:4004/capacity/2026-12-15 -H 'Content-Type: application/json' -d '{ "max_jobs_per_day": 20 }'
+# 200 { "capacity_date": "2026-12-15", "max_jobs_per_day": 20, "planned_jobs": 12, "updated_at": "2026-12-10T09:05:00.000Z" }
+```
+
+Every new print job, a reprint too, is planned on the first day from today that has fewer planned jobs than its capacity (AC2, `findScheduledDate()` in `src/capacity/dailyCapacity.ts`). That day becomes its `scheduled_date`, in the same transaction that saves the job, so two print orders never take the last place of a day twice. A day without a capacity gets the default of 50, the same as the [seed](#seed), because `scheduled_date` has to point to a `daily_capacity` row. When no day within a year has room, the job is saved without a `scheduled_date`.
+
+Lowering the capacity of a day does not move the jobs that are already planned on it: `planned_jobs` can then be higher than `max_jobs_per_day`, and only new jobs go to a later day. The `expected_ready_date` stays the `required_ready_date` of the print order. Telling the Control Tower that a job is planned after that date (AC3) needs a new exception type in the shared message design first, so it is not built yet.
 
 ### Machine breakdown
 

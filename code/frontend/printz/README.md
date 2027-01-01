@@ -2,7 +2,7 @@
 
 The PRINTZ frontend for GIFTS-4-U, for the PRINTZ employees who print the personalised products. It is a SvelteKit (Svelte 5, TypeScript) single-page app (PZ-TR001, US-PZ-07), styled with Tailwind CSS v4 like the HK Export and Control Tower frontends. It only talks to `printz-service` through the API gateway (`/api/printz`).
 
-The app has one page, "Print queue" (US-PZ-08). It shows every print job in a table in queue order, B2B orders first with a "B2B" label, and the table updates by itself when a job changes.
+The app has one page, "Print queue" (US-PZ-08). It shows every print job in a table in queue order, B2B orders first with a "B2B" label, and the table updates by itself when a job changes. Below the queue it shows the daily print capacity (US-PZ-06).
 
 ## Print queue
 
@@ -34,6 +34,12 @@ The **Machine breakdown** button above the table (US-PZ-09 AC1) opens a form wit
 While the printer is broken down (`GET /machine`), a yellow banner shows the reason and the expected repair time, in place of the Machine breakdown button. No job can start or finish printing until someone clicks **Confirm repair** (US-PZ-09 AC3, `POST /machine/repair`): then printing continues, the jobs keep their new dates and the page says "Repair confirmed at 14:05:32. Printing continues.".
 
 After a breakdown or a failed print the page shows a confirmation with the time it was sent, for example "Machine breakdown sent at 14:05:32. 3 orders are delayed by 24 hours." (US-PZ-12 AC3).
+
+## Daily capacity
+
+Below the queue, the **Daily capacity** section (US-PZ-06) shows every day from today on that has a capacity (`GET /capacity`): how many print jobs are planned on it, how many fit on it and how much room is left. A day without room shows as **Full**.
+
+The form above the table sets how many print jobs fit on a day (AC1, `PUT /capacity/{capacity_date}`): a day and a whole number of 0 or more. With 0 no new job is planned on that day. A lower capacity doesn't move jobs that are already planned. A new print job is planned by `printz-service` on the first day from today that still has room (AC2), so the section loads the days again after every live update of the queue.
 
 ## Quick Start
 
@@ -77,6 +83,7 @@ src/
 │   │   ├── molecules/PageHeader.svelte       # Page title with an optional subtitle
 │   │   ├── molecules/PrintFailedForm.svelte  # Print failed with a quality reason
 │   │   ├── organisms/AppHeader.svelte        # GIFTS-4-U PRINTZ logo and the navigation
+│   │   ├── organisms/DailyCapacityPanel.svelte  # The daily capacity per day and the form to set it
 │   │   └── organisms/PrintQueueTable.svelte  # The print queue table
 │   ├── errors.ts           # RefusedError: PRINTZ refused a request (404, 409)
 │   ├── format.ts           # formatDate() "16 Dec 2026" and formatTime() "14:05:32", in Europe/Amsterdam
@@ -97,6 +104,7 @@ tests/
 │   ├── molecules/PageHeader.test.ts          # Title as heading, optional subtitle
 │   ├── molecules/PrintFailedForm.test.ts     # Quality reasons only, a reason is required, refusals
 │   ├── organisms/AppHeader.test.ts           # Brand and the current page in the navigation
+│   ├── organisms/DailyCapacityPanel.test.ts  # Planned, capacity and room per day, Full, the capacity form
 │   └── organisms/PrintQueueTable.test.ts     # Columns, values, queue order, B2B, the buttons per status
 ├── helpers/testData.ts     # printJob(): a PrintJob as the API returns it
 ├── lib/format.test.ts      # Date and time in the Dutch time zone
