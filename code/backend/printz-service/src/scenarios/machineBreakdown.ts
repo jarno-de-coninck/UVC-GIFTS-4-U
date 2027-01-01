@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { notifyPrintJobsChanged } from '../lib/live.js';
 import { RoutingKey } from '../messaging/topology.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -103,5 +104,7 @@ export async function simulateMachineBreakdown(
   console.log(
     `Machine breakdown (${reason}): ${jobs.length} print job(s) of ${affectedOrderIds.length} order(s) delayed by ${delayHours} hour(s)`,
   );
+  // Nothing on the machine means nothing changed in the queue
+  if (jobs.length > 0) notifyPrintJobsChanged();
   return { affected_order_ids: affectedOrderIds };
 }

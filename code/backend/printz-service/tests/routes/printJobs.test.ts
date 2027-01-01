@@ -51,6 +51,16 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
+describe('GET /print-jobs/stream', () => {
+  it('answers with the live stream, not as a print job id (US-PZ-08 AC3)', async () => {
+    // A HEAD request ends as soon as the headers are in, so the open stream doesn't keep the test waiting
+    const res = await request(app).head('/print-jobs/stream');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('text/event-stream');
+  });
+});
+
 describe('POST /print-jobs/:printJobId/advance', () => {
   it('returns 200 with the job in status PRINTING', async () => {
     await addPrintJob();

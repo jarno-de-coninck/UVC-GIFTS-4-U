@@ -5,6 +5,7 @@
  * @module printJobs/printAgain
  */
 import type { PrintJobStatus, PrismaClient } from '../generated/prisma/client.js';
+import { notifyPrintJobsChanged } from '../lib/live.js';
 import type { PrintJobWithItems } from './printJobResource.js';
 
 /** What happened, so the route can pick the response. */
@@ -48,6 +49,7 @@ export async function printAgain(db: PrismaClient, printJobId: string): Promise<
 
   if (result.outcome === 'QUEUED') {
     console.log(`Print job ${printJobId} is back in the queue to be printed again (order ${result.job.orderNumber})`);
+    notifyPrintJobsChanged();
   }
   return result;
 }

@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import type { PrintJobStatus } from '../generated/prisma/enums.js';
+import { notifyPrintJobsChanged } from '../lib/live.js';
 import { RoutingKey } from '../messaging/topology.js';
 import type { ScenarioResult } from './machineBreakdown.js';
 
@@ -95,6 +96,7 @@ export async function simulatePrintFailed(
 
   if (result.outcome === 'FAILED') {
     console.log(`Print job ${printJobId} failed (${reason}): print.failed written to the outbox`);
+    notifyPrintJobsChanged();
   }
   return result;
 }

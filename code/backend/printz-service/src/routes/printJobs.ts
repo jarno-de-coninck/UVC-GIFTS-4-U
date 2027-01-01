@@ -5,6 +5,7 @@
  */
 import { Router } from 'express';
 import type { PrintJobStatus, PrismaClient } from '../generated/prisma/client.js';
+import { subscribe } from '../lib/live.js';
 import { PaginationQuery } from '../lib/pagination.js';
 import { advancePrintJob } from '../printJobs/advancePrintJob.js';
 import { printAgain } from '../printJobs/printAgain.js';
@@ -63,6 +64,13 @@ export function createPrintJobsRouter(db: PrismaClient): Router {
       next(error);
     }
   });
+
+  /**
+   * `GET /print-jobs/stream` - Server-Sent Events: one message
+   * `print-jobs-changed` every time a print job changed (US-PZ-08 AC3).
+   * Must stay above `/print-jobs/:printJobId`, or "stream" is read as a print job id.
+   */
+  router.get('/print-jobs/stream', (_req, res) => subscribe(res));
 
   /** `GET /print-jobs/:printJobId` - one print job, `404` for an unknown job. */
   router.get('/print-jobs/:printJobId', async (req, res, next) => {

@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { notifyPrintJobsChanged } from '../lib/live.js';
 import { ShipmentDeliveredEvent } from '../messaging/incomingSchemas.js';
 
 /**
@@ -88,6 +89,7 @@ export class ShipmentConsumer {
       console.log(`${blanks} delivered before their print order: saved until it arrives`);
     } else {
       console.log(`${blanks} delivered: print job ${outcome.printJobId} queued`);
+      notifyPrintJobsChanged();
     }
   }
 }
