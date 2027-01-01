@@ -90,7 +90,8 @@ describe('POST /print-jobs/:printJobId/advance', () => {
       action_id: null,
       status: 'PRINTING',
       ship_to: { street: 'Edisonweg 4', postal_code: '4382 NW', city: 'Vlissingen', country: 'NL' },
-      scheduled_date: null,
+      // Planned on the first day with free capacity (US-PZ-06 AC2): midnight UTC of today
+      scheduled_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/),
       expected_ready_date: '2026-12-16T00:00:00.000Z',
       created_at: expect.any(String),
       completed_at: null,

@@ -37,3 +37,15 @@ export type BrokenDownMachine = { status: 'BROKEN_DOWN'; reason: string; broke_d
 
 /** The MachineState of the API: is the printer working, or broken down until the repair is confirmed. */
 export type MachineState = { status: 'WORKING' } | BrokenDownMachine;
+
+/**
+ * The DailyCapacity resource of the API (US-PZ-06): how many print jobs fit on one day, and how many are planned on it.
+ * A new print job is planned on the first day from today that still has room (US-PZ-06 AC2).
+ */
+export type DailyCapacity = {
+  /** The day as `YYYY-MM-DD` */
+  capacity_date: string;
+  max_jobs_per_day: number;
+  planned_jobs: number;
+  updated_at: string;
+};

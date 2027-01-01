@@ -2,11 +2,13 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   advancePrintJob,
   confirmMachineRepair,
+  fetchCapacity,
   fetchMachineState,
   fetchPrintQueue,
   getPrintzApiBase,
   printAgain,
   reportPrintFailed,
+  setCapacity,
   simulateMachineBreakdown,
   subscribeToPrintJobs
 } from '../../src/lib/api/printzApi.js';
@@ -214,5 +216,44 @@ describe('confirmMachineRepair', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 502 })));
 
     await expect(confirmMachineRepair()).rejects.toEqual(new Error('Could not confirm the repair (502)'));
+  });
+});
+
+describe('fetchCapacity', () => {
+  const capacity = { capacity_date: '2026-12-10', max_jobs_per_day: 50, planned_jobs: 3, updated_at: '2026-12-10T08:00:00.000Z' };
+
+  it('US-PZ-06 AC1: reads GET /capacity and returns its data', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [capacity] })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(fetchCapacity('http://localhost:3000/api/printz')).resolves.toEqual([capacity]);
+    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/api/printz/capacity');
+  });
+
+  it('throws when the API answers with an error status', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 503 })));
+
+    await expect(fetchCapacity()).rejects.toThrow('Could not load the daily capacity (503)');
+  });
+});
+
+describe('setCapacity', () => {
+  it('US-PZ-06 AC1: sends PUT /capacity/{capacity_date} with the capacity and returns the day', async () => {
+    const saved = { capacity_date: '2026-12-24', max_jobs_per_day: 10, planned_jobs: 0, updated_at: '2026-12-10T08:00:00.000Z' };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(saved)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(setCapacity('2026-12-24', 10, 'http://localhost:3000/api/printz')).resolves.toEqual(saved);
+    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3000/api/printz/capacity/2026-12-24', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ max_jobs_per_day: 10 })
+    });
+  });
+
+  it('throws when the API refuses the capacity', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 400 })));
+
+    await expect(setCapacity('2026-12-24', -1)).rejects.toThrow('Could not save the daily capacity (400)');
   });
 });

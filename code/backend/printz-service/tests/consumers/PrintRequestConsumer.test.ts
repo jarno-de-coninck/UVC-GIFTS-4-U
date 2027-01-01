@@ -1,5 +1,5 @@
 /**
- * Tests for {@link PrintRequestConsumer} (US-PZ-01 AC1 + AC2 + AC3, US-PZ-05 AC3).
+ * Tests for {@link PrintRequestConsumer} (US-PZ-01 AC1 + AC2 + AC3, US-PZ-05 AC3, US-PZ-06 AC2).
  *
  * Uses a real, migrated SQLite test database, so the tests prove the print
  * job really ends up in the PRINTZ database.
@@ -15,6 +15,7 @@ import { fakeChannel, message } from '../helpers/fakeChannel.js';
 import { EVENT_ID, ORDER_ID, PRINT_JOB_ID, printRequested, shipmentDelivered } from '../messaging/fixtures.js';
 import { ShipmentConsumer } from '../../src/consumers/ShipmentConsumer.js';
 import { PrintzEvent } from '../../src/messaging/schemas.js';
+import { startOfUtcDay } from '../../src/capacity/dailyCapacity.js';
 
 const ACTION_ID = 'c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f';
 /** A reprint of the order of printRequested(). */
@@ -45,6 +46,7 @@ beforeEach(async () => {
   await prisma.blanksDelivery.deleteMany();
   await prisma.printJobItem.deleteMany();
   await prisma.printJob.deleteMany();
+  await prisma.dailyCapacity.deleteMany();
   jest.spyOn(console, 'log').mockImplementation(() => {});
 });
 
@@ -365,5 +367,39 @@ describe('PrintRequestConsumer behind the queue', () => {
     expect(fake.channel.ack).toHaveBeenCalledWith(invalid);
     expect(fake.channel.nack).not.toHaveBeenCalled();
     expect(await prisma.printJob.count()).toBe(0);
+  });
+});
+
+describe('PrintRequestConsumer planning (US-PZ-06 AC2)', () => {
+  const MS_PER_DAY = 24 * 60 * 60 * 1000;
+  const today = () => startOfUtcDay(new Date());
+  const tomorrow = () => new Date(today().getTime() + MS_PER_DAY);
+
+  it('plans a new print job today when today has free capacity', async () => {
+    await consumer.handle(printRequested());
+
+    expect((await findPrintJob())?.scheduledDate).toEqual(today());
+  });
+
+  it('plans a new print job on the next day with free capacity when today is full', async () => {
+    await prisma.dailyCapacity.create({ data: { capacityDate: today(), maxJobsPerDay: 1 } });
+    // An earlier print job of the same order fills today
+    await consumer.handle(withData({ print_job_id: REPRINT_JOB_ID }));
+
+    await consumer.handle(printRequested());
+
+    expect((await findPrintJob(REPRINT_JOB_ID))?.scheduledDate).toEqual(today());
+    expect((await findPrintJob())?.scheduledDate).toEqual(tomorrow());
+  });
+
+  it('keeps the expected ready date of the print order', async () => {
+    await prisma.dailyCapacity.create({ data: { capacityDate: today(), maxJobsPerDay: 0 } });
+
+    await consumer.handle(printRequested());
+
+    expect(await findPrintJob()).toMatchObject({
+      scheduledDate: tomorrow(),
+      expectedReadyDate: new Date('2026-12-16T00:00:00Z'),
+    });
   });
 });

@@ -16,7 +16,14 @@ import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 
-/** How many print jobs PRINTZ can handle on a day, unless set otherwise. */
+/**
+ * How many print jobs PRINTZ can handle on a day, unless set otherwise.
+ *
+ * The same as `DEFAULT_MAX_JOBS_PER_DAY` in src/capacity/dailyCapacity.ts, which
+ * a new print job uses for a day without a capacity (US-PZ-06). It is not
+ * imported from there, because the Docker image only ships `src/generated` for
+ * the seed; tests/prisma/seed.test.ts checks the two are equal.
+ */
 export const DEFAULT_MAX_JOBS_PER_DAY = 50;
 
 /** How many days get a default capacity: today and the 30 days after it. */

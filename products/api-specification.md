@@ -238,7 +238,7 @@ The stock itself can't be changed through the API. It only changes through messa
 | PrintJob | `PRINT_JOB` | The `personalisation_*` columns are returned as one `personalisation` object. `status` is `WAITING_FOR_BLANKS`, `QUEUED`, `PRINTING`, `PRINTED`, `READY_TO_SHIP` or `FAILED` (after a failed print, until it is printed again). |
 | ScenarioResult | | `affected_order_ids` (uuid[]): the orders that got an exception |
 | MachineState | `MACHINE_BREAKDOWN` | `status` is `WORKING` or `BROKEN_DOWN`. When broken down also `reason`, `broke_down_at` and `expected_repair_at` (`broke_down_at` + `delay_hours`) of the latest breakdown that is not repaired |
-| DailyCapacity | `DAILY_CAPACITY` | Adds `planned_jobs` |
+| DailyCapacity | `DAILY_CAPACITY` | `capacity_date` is a date (`YYYY-MM-DD`). Adds `planned_jobs`: the number of print jobs whose `scheduled_date` is that day. `GET /capacity` returns today and later days, earliest first |
 
 ### Request bodies
 
@@ -272,6 +272,7 @@ The stock itself can't be changed through the API. It only changes through messa
 | `POST /print-jobs/{print_job_id}/scenarios/print-failed` | 404 | Job does not exist |
 | `POST /print-jobs/{print_job_id}/scenarios/print-failed` | 409 | Job is not printing |
 | `POST /machine/repair` | 409 | The printer is not broken down |
+| `PUT /capacity/{capacity_date}` | 400 | `capacity_date` is not a date as `YYYY-MM-DD` |
 
 ## DHL
 

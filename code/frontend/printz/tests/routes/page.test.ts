@@ -11,10 +11,12 @@ import Page from '../../src/routes/+page.svelte';
 import {
   advancePrintJob,
   confirmMachineRepair,
+  fetchCapacity,
   fetchMachineState,
   fetchPrintQueue,
   printAgain,
   reportPrintFailed,
+  setCapacity,
   simulateMachineBreakdown
 } from '../../src/lib/api/printzApi.js';
 import { RefusedError } from '../../src/lib/errors.js';
@@ -28,6 +30,8 @@ vi.mock('../../src/lib/api/printzApi.js', () => ({
   fetchPrintQueue: vi.fn(),
   advancePrintJob: vi.fn(),
   fetchMachineState: vi.fn(),
+  fetchCapacity: vi.fn(),
+  setCapacity: vi.fn(),
   confirmMachineRepair: vi.fn(),
   reportPrintFailed: vi.fn(),
   printAgain: vi.fn(),
@@ -50,6 +54,9 @@ describe('print queue page', () => {
     vi.mocked(confirmMachineRepair).mockReset();
     // The printer works, unless a test breaks it down
     vi.mocked(fetchMachineState).mockReset().mockResolvedValue({ status: 'WORKING' });
+    // No day has a capacity, unless a test sets one
+    vi.mocked(fetchCapacity).mockReset().mockResolvedValue([]);
+    vi.mocked(setCapacity).mockReset();
     live.close.mockClear();
   });
 
@@ -206,7 +213,7 @@ describe('print queue page', () => {
 
       expect(reportPrintFailed).toHaveBeenCalledWith('aaaaaaaa-1111-4111-8111-111111111111', 'The colours are wrong');
       expect(await screen.findByText('Failed')).toBeInTheDocument();
-      expect(screen.queryByRole('form')).not.toBeInTheDocument();
+      expect(screen.queryByRole('form', { name: /^Print failed/ })).not.toBeInTheDocument();
       // US-PZ-12 AC3: a confirmation with the time it was sent
       expect(screen.getByRole('status')).toHaveTextContent(/^Failed print of G4U-2026-000123 sent at \d{2}:\d{2}:\d{2}\.$/);
     });
@@ -220,7 +227,7 @@ describe('print queue page', () => {
       await fireEvent.click(opener);
       await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
-      expect(screen.queryByRole('form')).not.toBeInTheDocument();
+      expect(screen.queryByRole('form', { name: /^Print failed/ })).not.toBeInTheDocument();
       expect(opener).toHaveFocus();
     });
   });
@@ -260,7 +267,7 @@ describe('print queue page', () => {
 
       expect(simulateMachineBreakdown).toHaveBeenCalledWith('The print head broke down', 24);
       expect(await screen.findByText('17 Dec 2026')).toBeInTheDocument();
-      expect(screen.queryByRole('form')).not.toBeInTheDocument();
+      expect(screen.queryByRole('form', { name: 'Machine breakdown' })).not.toBeInTheDocument();
       // US-PZ-12 AC3
       expect(screen.getByRole('status')).toHaveTextContent(
         /^Machine breakdown sent at \d{2}:\d{2}:\d{2}\. 1 order is delayed by 24 hours\.$/
@@ -286,7 +293,8 @@ describe('print queue page', () => {
       await fireEvent.click(await screen.findByRole('button', { name: /^Print failed/ }));
       await fireEvent.click(screen.getByRole('button', { name: 'Machine breakdown' }));
 
-      expect(screen.getAllByRole('form')).toHaveLength(1);
+      // The form of the daily capacity is always there; of the scenario forms only one is open
+      expect(screen.getAllByRole('form').filter((form) => form.getAttribute('aria-label') !== 'Set the daily capacity')).toHaveLength(1);
       expect(screen.getByRole('form', { name: 'Machine breakdown' })).toBeInTheDocument();
     });
   });
@@ -364,5 +372,50 @@ describe('print queue page', () => {
       );
       expect(screen.getByRole('button', { name: 'Confirm repair' })).toBeEnabled();
     });
+  });
+
+  it('US-PZ-06 AC1: shows the daily capacity it loaded from the API', async () => {
+    vi.mocked(fetchPrintQueue).mockResolvedValue([]);
+    vi.mocked(fetchCapacity).mockResolvedValue([
+      { capacity_date: '2026-12-10', max_jobs_per_day: 50, planned_jobs: 1, updated_at: '2026-12-10T08:00:00.000Z' }
+    ]);
+
+    render(Page);
+
+    const panel = screen.getByRole('region', { name: 'Daily capacity' });
+    await waitFor(() => expect(panel).toHaveTextContent('49 free'));
+  });
+
+  it('US-PZ-06 AC1: saves the capacity of a day and loads the days again', async () => {
+    vi.mocked(fetchPrintQueue).mockResolvedValue([]);
+    vi.mocked(setCapacity).mockResolvedValue({
+      capacity_date: '2026-12-24',
+      max_jobs_per_day: 10,
+      planned_jobs: 0,
+      updated_at: '2026-12-10T08:00:00.000Z'
+    });
+    render(Page);
+    await screen.findByText(/No print jobs yet/);
+    vi.mocked(fetchCapacity).mockResolvedValue([
+      { capacity_date: '2026-12-24', max_jobs_per_day: 10, planned_jobs: 0, updated_at: '2026-12-10T08:00:00.000Z' }
+    ]);
+
+    await fireEvent.input(screen.getByLabelText('Day'), { target: { value: '2026-12-24' } });
+    await fireEvent.input(screen.getByRole('spinbutton', { name: 'Print jobs per day' }), { target: { value: '10' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Set capacity' }));
+
+    expect(setCapacity).toHaveBeenCalledWith('2026-12-24', 10);
+    expect(await screen.findByText('10 free')).toBeInTheDocument();
+  });
+
+  it('US-PZ-06 AC2: loads the daily capacity again on a live update, because a new job is planned on a day', async () => {
+    vi.mocked(fetchPrintQueue).mockResolvedValue([]);
+    render(Page);
+    await screen.findByText(/No print jobs yet/);
+    const loadsBefore = vi.mocked(fetchCapacity).mock.calls.length;
+
+    live.sendUpdate();
+
+    await waitFor(() => expect(vi.mocked(fetchCapacity).mock.calls.length).toBe(loadsBefore + 1));
   });
 });

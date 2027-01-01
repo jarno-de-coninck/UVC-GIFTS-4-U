@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { findScheduledDate } from '../capacity/dailyCapacity.js';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
 import { PrintRequestedEvent } from '../messaging/incomingSchemas.js';
 import { RoutingKey } from '../messaging/topology.js';
@@ -103,17 +104,20 @@ export class PrintRequestConsumer {
    * written in one transaction, so a delivery is never used for two jobs and
    * there is never a print job without its order lines.
    *
+   * The job is planned on the first day from today with free capacity
+   * (US-PZ-06 AC2), see {@link findScheduledDate}.
+   *
    * A reprint of an order without any print job in PRINTZ is refused (US-PZ-05
    * AC3): a reprint is only asked after the order was delivered, so its
    * original job must be here. It is checked in the same transaction.
    */
   private async save({ data }: PrintRequestedEvent): Promise<void> {
-    let status: 'WAITING_FOR_BLANKS' | 'QUEUED' | 'REFUSED';
+    let saved: { jobStatus: 'WAITING_FOR_BLANKS' | 'QUEUED'; scheduledDate: Date | null } | 'REFUSED';
     try {
-      status = await this.db.$transaction(async (tx) => {
+      saved = await this.db.$transaction(async (tx) => {
         if (data.is_reprint && !(await tx.printJob.findFirst({ where: { orderId: data.order_id } }))) {
           await refuseReprint(tx, data);
-          return 'REFUSED';
+          return 'REFUSED' as const;
         }
 
         // Blanks of this order that arrived before their print order (see ShipmentConsumer)
@@ -122,6 +126,8 @@ export class PrintRequestConsumer {
           orderBy: { deliveredAt: 'asc' },
         });
         const jobStatus = delivery ? 'QUEUED' : 'WAITING_FOR_BLANKS';
+        // The first day with free capacity (US-PZ-06 AC2), counted in this transaction
+        const scheduledDate = await findScheduledDate(tx);
 
         await tx.printJob.create({
           data: {
@@ -136,6 +142,7 @@ export class PrintRequestConsumer {
             shipToCity: data.ship_to.city,
             shipToCountry: data.ship_to.country,
             status: jobStatus,
+            scheduledDate,
             expectedReadyDate: new Date(data.required_ready_date),
             items: {
               create: data.items.map((item) => ({
@@ -155,7 +162,7 @@ export class PrintRequestConsumer {
             data: { printJobId: data.print_job_id },
           });
         }
-        return jobStatus;
+        return { jobStatus, scheduledDate };
       });
     } catch (error) {
       // print_job_id is the primary key: a duplicate means this print order was already saved
@@ -166,12 +173,12 @@ export class PrintRequestConsumer {
       throw error;
     }
 
-    if (status === 'REFUSED') {
+    if (saved === 'REFUSED') {
       console.error(`Refused reprint ${data.print_job_id}: PRINTZ has no print job of order ${data.order_number}, print.failed written to the outbox`);
       return;
     }
     console.log(
-      `Print job ${data.print_job_id} saved as ${status} (order ${data.order_number}, ${data.items.length} item(s)${data.is_reprint ? ', reprint' : ''})`,
+      `Print job ${data.print_job_id} saved as ${saved.jobStatus} (order ${data.order_number}, ${data.items.length} item(s)${data.is_reprint ? ', reprint' : ''}), planned on ${saved.scheduledDate?.toISOString().slice(0, 10) ?? 'no day: every day is full'}`,
     );
   }
 }

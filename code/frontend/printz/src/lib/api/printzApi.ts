@@ -1,5 +1,5 @@
 import { RefusedError } from '../errors.js';
-import type { MachineState, PrintJob, ScenarioResult } from '../types.js';
+import type { DailyCapacity, MachineState, PrintJob, ScenarioResult } from '../types.js';
 
 /** Gateway prefix of printz-service (products/api-specification.md). */
 export const DEFAULT_PRINTZ_API_BASE = '/api/printz';
@@ -120,5 +120,35 @@ export async function fetchMachineState(base = getPrintzApiBase()): Promise<Mach
  */
 export async function confirmMachineRepair(base = getPrintzApiBase()): Promise<MachineState> {
   const res = await post(`${base}/machine/repair`, 'Could not confirm the repair');
+  return res.json();
+}
+
+/**
+ * The daily print capacity from today on, day by day (US-PZ-06 AC1, `GET /capacity`). A day only shows once it has a
+ * capacity: a day that gets its first print job starts with the default capacity.
+ *
+ * @throws When the API answers with an error status or cannot be reached.
+ */
+export async function fetchCapacity(base = getPrintzApiBase()): Promise<DailyCapacity[]> {
+  const res = await fetch(`${base}/capacity`);
+  if (!res.ok) throw new Error(`Could not load the daily capacity (${res.status})`);
+  return (await res.json()).data;
+}
+
+/**
+ * Sets how many print jobs fit on one day (US-PZ-06 AC1, `PUT /capacity/{capacity_date}`). Jobs already planned on that
+ * day keep their day; only new jobs look at the new capacity.
+ *
+ * @param capacityDate - The day as `YYYY-MM-DD`.
+ * @param maxJobsPerDay - A whole number, at least 0. With 0 no new job is planned on that day.
+ * @throws When the API refuses the value or cannot be reached.
+ */
+export async function setCapacity(capacityDate: string, maxJobsPerDay: number, base = getPrintzApiBase()): Promise<DailyCapacity> {
+  const res = await fetch(`${base}/capacity/${capacityDate}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ max_jobs_per_day: maxJobsPerDay })
+  });
+  if (!res.ok) throw new Error(`Could not save the daily capacity (${res.status})`);
   return res.json();
 }
