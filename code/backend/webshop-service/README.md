@@ -1,6 +1,6 @@
 # webshop-service
 
-The service behind the GIFTS-4-U webshop. It serves the catalogue of the six products (WS-FR001) from its own database and receives the warehouse's stock changes through RabbitMQ (WS-TR003). `POST /orders` saves the order of a guest with its items and their personalisation (US-WS-05 AC4). See the Webshop section of [products/api-specification.md](../../../products/api-specification.md) for the endpoints and [products/api-message-design.md](../../../products/api-message-design.md) for the messages.
+The service behind the GIFTS-4-U webshop. It serves the catalogue of the six products (WS-FR001) from its own database and receives the warehouse's stock changes through RabbitMQ (WS-TR003). `POST /orders` saves the order of a guest with its items and their personalisation (US-WS-05 AC4) and publishes it as `order.received` (US-WS-11). See the Webshop section of [products/api-specification.md](../../../products/api-specification.md) for the endpoints and [products/api-message-design.md](../../../products/api-message-design.md) for the messages.
 
 ## Quick Start
 
@@ -57,7 +57,7 @@ src/
 │   └── index.ts                # The consumer instance, wired to the webshop database
 ├── lib/
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
-│   ├── consumerConnection.ts   # The shared connection; on connect declares the topology and starts consuming
+│   ├── consumerConnection.ts   # The shared connection; on connect declares the topology, opens the sender and starts consuming
 │   ├── prisma.ts               # The shared Prisma client for the webshop database
 │   ├── pagination.ts           # page and page_size from the query string
 │   ├── orderRequest.ts         # zod schema of the body of POST /orders
@@ -66,14 +66,17 @@ src/
 ├── messaging/
 │   ├── topology.ts         # All exchange, queue and routing key names, and declareTopology()
 │   ├── consume.ts          # Reads a queue and acks each message only after it is handled
-│   └── schemas.ts          # zod schema of the stock.level_changed event the webshop receives
+│   ├── schemas.ts          # zod schemas of stock.level_changed (received) and order.received (published)
+│   ├── OutboxRelay.ts      # Background job that publishes the messages waiting in outbox_event
+│   ├── EventPublisher.ts   # Checks a message against the contract before it is sent
+│   └── ChannelSender.ts    # Sends a message and waits until RabbitMQ confirms it
 ├── middleware/
 │   └── errorHandling.ts    # Turns errors into the error format of the API specification
 ├── routes/
 │   ├── orders.ts           # POST /orders
 │   └── products.ts         # GET /products and GET /products/:sku
 ├── services/
-│   ├── OrderService.ts     # Saves an order with its customer and items in one transaction
+│   ├── OrderService.ts     # Saves an order with its customer, items and order.received message in one transaction
 │   ├── ProductService.ts   # Reads the catalogue from the database
 │   └── index.ts            # The service instances, wired to their real dependencies
 └── types/index.ts          # Shared types
@@ -87,7 +90,7 @@ tests/
 ├── consumers/              # Stock saved, unknown SKUs and invalid messages
 ├── integration/            # Stock within 30 seconds through a real RabbitMQ, only with RABBITMQ_TEST_URL
 ├── lib/                    # Retry and reconnect with a fake broker, the migrations, the six products, the order tables and the own-database check
-├── messaging/              # Topology, consume and schema tests, and a valid example event in fixtures.ts
+├── messaging/              # Topology, consume, schema and outbox relay tests, and valid example events in fixtures.ts
 ├── routes/                 # HTTP layer of /products and /orders with a fake service
 └── services/               # The catalogue and placing orders, against a test database
 
@@ -117,7 +120,7 @@ The webshop has its own SQLite database that only this service connects to (WS-T
 | `customer_notification` | Messages to the customer about an order. `sent_at` is `NULL` until the message is sent |
 | `outbox_event` | Messages for RabbitMQ, saved together with their data. `published_at` is `NULL` until the message is sent |
 
-Only `product` is used so far. The other tables are filled by the stories for checkout, returns and notifications. The allowed values of the enum columns are in [prisma/schema.prisma](prisma/schema.prisma); SQLite stores them as text and Prisma checks them.
+`return_request` and `customer_notification` are not used yet; the stories for returns and notifications fill them. The allowed values of the enum columns are in [prisma/schema.prisma](prisma/schema.prisma); SQLite stores them as text and Prisma checks them.
 
 The columns of `product`:
 
@@ -153,6 +156,7 @@ Following the RabbitMQ setup in the API Message Design ([products/api-message-de
 | Direction | Routing key | Queue |
 | --- | --- | --- |
 | Receives from the warehouse | `stock.level_changed` | `webshop.stock-levels` (durable) |
+| Publishes, for the Warehouse and the Control Tower | `order.received` | Each receiver has its own queue |
 
 The webshop declares the exchange, its queue and the binding after every (re)connect. Declaring is safe to repeat: it only creates what is missing, so the topology comes back after RabbitMQ restarts without its data. The queue is durable, so stock changes sent while the webshop is down wait for it and are applied when it starts again.
 
@@ -246,6 +250,24 @@ The log shows `Stock of MUG-WHT-330ML-001 saved: 180 available, ... s after it c
 
 ---
 
+## Publishing orders (US-WS-11)
+
+`POST /orders` saves an `order.received` message in `outbox_event`, in the same transaction as the order: there is never an order without its message, or a message without its order. A refused order saves nothing.
+
+`OutboxRelay` looks for messages without `published_at` every 500 ms. It puts them in the envelope of the API Message Design with `producer` `WEBSHOP` and the `order_id` as `correlation_id`, checks them against `OrderReceivedEvent` in [src/messaging/schemas.ts](src/messaging/schemas.ts) and publishes them on `gifts4u.events`, oldest first. `published_at` is filled only after RabbitMQ has confirmed the message.
+
+- **RabbitMQ is down:** the messages stay in the outbox and are sent in a later round. Only the first failed round is logged.
+- **The webshop stops between sending and marking:** the message is sent again with the same `event_id`, so receivers can skip the duplicate.
+- **A message that breaks the contract** can only be a bug in the webshop. It is logged once per start, stays in the outbox and does not hold up the others.
+
+```text
+Published order.received (event_id 0e9b1c44-..., correlation_id a3b1e6d0-...)
+```
+
+`OUTBOX_RELAY_INTERVAL_MS` and `OUTBOX_RELAY_BATCH_SIZE` in `.env` change the time between rounds and the most messages per round (default 500 and 100).
+
+---
+
 ## Placing an order (US-WS-05 AC4)
 
 `POST /orders` takes the body of the API specification: `items` (`OrderLine`s without `order_item_id`), `delivery_address`, `payment_method` and `guest`. Until there are accounts (US-WS-15) only a guest can order, so `guest` is required.
@@ -263,7 +285,7 @@ The log shows `Stock of MUG-WHT-330ML-001 saved: 180 available, ... s after it c
 }
 ```
 
-The webshop saves the customer, the order and every item in one transaction, so an order is never saved half:
+The webshop saves the customer, the order, every item and the `order.received` message in one transaction, so an order is never saved half:
 
 - **Personalisation:** a `TEXT` item needs `text`, a `PHOTO` or `LOGO` item needs `asset_url`, and an item without `personalisation` is a blank product. Only the field of the type is saved in `order_item`.
 - **Price:** every item gets the price of the catalogue at that moment, so a later price change does not change the order.
@@ -273,7 +295,7 @@ The webshop saves the customer, the order and every item in one transaction, so 
 
 The answer is `201` with the Order resource: `order_id`, `order_number`, `status` (`ORDER_RECEIVED`), `is_priority`, `payment_status`, `total`, `promised_delivery_date`, `delivery_warning`, `delivery_address` and the `items` with their `order_item_id`. An invalid body or an unknown SKU gives `400 VALIDATION_FAILED` with every field that is wrong, and nothing is saved.
 
-Not yet: the simulated payment (US-WS-10, every order is `PAID` for now and `simulate_payment` is ignored), checking the address further (US-WS-08) and the `order.received` message (US-WS-11).
+Not yet: the simulated payment (US-WS-10, every order is `PAID` for now and `simulate_payment` is ignored) and checking the address further (US-WS-08).
 
 On Windows, [scripts/send-stock.ps1](scripts/send-stock.ps1) does the same in one line, with a new `event_id` every time. Run it from the root of the repository with a SKU and the available stock (`0` makes it out of stock):
 
