@@ -1,9 +1,13 @@
 import type { ErrorRequestHandler } from 'express';
-import { NotFoundError, ValidationError } from '../lib/errors.js';
+import { FileTooLargeError, NotFoundError, ValidationError } from '../lib/errors.js';
 
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof ValidationError) {
     res.status(400).json({ error: { code: 'VALIDATION_FAILED', message: err.message } });
+    return;
+  }
+  if (err instanceof FileTooLargeError) {
+    res.status(413).json({ error: { code: 'FILE_TOO_LARGE', message: err.message } });
     return;
   }
   if (err instanceof NotFoundError) {

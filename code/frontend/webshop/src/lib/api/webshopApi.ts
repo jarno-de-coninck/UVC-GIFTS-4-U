@@ -62,3 +62,27 @@ export async function fetchProduct(
 
   return (await response.json()) as Product;
 }
+
+/**
+ * Uploads a photo or logo and returns its `asset_url`, for the personalisation of a cart item.
+ *
+ * @throws With the message of the API when the file is refused, for example because it is not an image.
+ */
+export async function uploadImage(file: File, fetchFn: typeof fetch = fetch, baseUrl?: string): Promise<string> {
+  const form = new FormData();
+  form.append('file', file);
+
+  // No Content-Type: the browser adds it, with the boundary of the form
+  const response = await fetchFn(`${getWebshopApiBase(baseUrl)}/uploads`, { method: 'POST', body: form });
+  const body = (await response.json().catch(() => null)) as { asset_url?: string; error?: { message?: string } } | null;
+
+  if (!response.ok || !body?.asset_url) {
+    throw new Error(body?.error?.message ?? `Webshop API returned ${response.status}`);
+  }
+  return body.asset_url;
+}
+
+/** The address of an uploaded image. An `asset_url` is a path on the gateway, such as `/api/webshop/uploads/….png`. */
+export function getAssetSrc(assetUrl: string, baseUrl?: string): string {
+  return assetUrl.replace(/^\/api\/webshop(?=\/)/, () => getWebshopApiBase(baseUrl));
+}

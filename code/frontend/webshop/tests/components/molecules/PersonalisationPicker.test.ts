@@ -3,14 +3,14 @@ import { describe, it, expect } from 'vitest';
 import PersonalisationPicker from '../../../src/lib/components/molecules/PersonalisationPicker.svelte';
 
 describe('PersonalisationPicker', () => {
-  it('offers None and Text, with None chosen at the start', () => {
+  it('offers None, Text, Photo and Logo, with None chosen at the start', () => {
     render(PersonalisationPicker, { productName: 'Photo mug' });
 
     expect(screen.getByRole('group', { name: 'Personalise your photo mug' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'None' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Text' })).not.toBeChecked();
-    // Photo and logo come with the upload (US-WS-05 AC2)
-    expect(screen.queryByRole('radio', { name: /Photo|Logo/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Photo' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Logo' })).not.toBeChecked();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 

@@ -11,7 +11,11 @@ export const webshopProxy = createProxyMiddleware({
   pathFilter: WEBSHOP_PATHS,
   pathRewrite: { '^/api/webshop': '' },
   on: {
-    proxyReq: fixRequestBody,
+    proxyReq: (proxyReq, req) => {
+      // express.json() does not read an upload, so it is still complete: fixRequestBody would replace it with an empty form
+      if (req.headers['content-type']?.startsWith('multipart/form-data')) return;
+      fixRequestBody(proxyReq, req);
+    },
     error: (_err, _req, res) => {
       const response = res as ServerResponse;
       response.writeHead(502, { 'Content-Type': 'application/json' });

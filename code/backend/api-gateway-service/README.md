@@ -102,7 +102,7 @@ Every proxy removes its own prefix before it forwards the request, so `/api/dhl/
 
 This is a pass-through proxy — it doesn't re-implement each route, it just forwards matching paths (any method) to the upstream service and streams back its response, including error responses. Each upstream service is the source of truth for its own request validation and business logic.
 
-Because `express.json()` runs before the proxy (so `/health` and other local routes can read a JSON body), request bodies are already parsed by the time they reach the proxy. The proxy re-serializes them via `http-proxy-middleware`'s `fixRequestBody` (wired into `on.proxyReq`) — without it, write requests forwarded through the gateway would hang waiting for a body that was already consumed. Every route file in `src/routes/` needs this.
+Because `express.json()` runs before the proxy (so `/health` and other local routes can read a JSON body), request bodies are already parsed by the time they reach the proxy. The proxy re-serializes them via `http-proxy-middleware`'s `fixRequestBody` (wired into `on.proxyReq`) — without it, write requests forwarded through the gateway would hang waiting for a body that was already consumed. Every route file in `src/routes/` needs this. The exception is an upload to the webshop (`multipart/form-data`): `express.json()` does not read it, so `webshop.ts` forwards it as it is. `fixRequestBody` would replace it with an empty form.
 
 See `src/routes/` for the proxy definitions and `src/app.ts` for how they're mounted.
 
