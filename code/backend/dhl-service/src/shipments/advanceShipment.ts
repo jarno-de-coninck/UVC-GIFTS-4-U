@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient, Shipment } from '../generated/prisma/client.js';
+import { notifyShipmentsChanged } from '../lib/live.js';
 import type { DhlEvent, ShipmentBase } from '../messaging/schemas.js';
 import { RoutingKey } from '../messaging/topology.js';
 import { type ShipmentWithHistory, WITH_HISTORY } from './shipmentResource.js';
@@ -65,7 +66,8 @@ export function statusEvent(shipment: Shipment, status: AdvancedStatus, at: Date
  *
  * The new status, a SHIPMENT_EVENT with the time (US-DHL-04 AC5) and the
  * status event in the outbox are saved in one transaction (US-DHL-13 AC1).
- * The outbox relay publishes the event later.
+ * The outbox relay publishes the event later. Every open table hears that the
+ * shipment changed (US-DHL-05 AC2).
  *
  * A delivered or failed shipment is refused, and nothing is saved or
  * published then. The update only goes through while the status is still the
@@ -119,5 +121,6 @@ export async function advanceShipment(db: PrismaClient, trackingNumber: string):
   }
 
   console.log(`Shipment ${trackingNumber} advanced from ${shipment.status} to ${step.next} (${shipment.leg})`);
+  notifyShipmentsChanged();
   return { outcome: 'ADVANCED', shipment: advanced };
 }

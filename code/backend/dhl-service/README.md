@@ -57,6 +57,7 @@ src/
 │   ├── TransportRequestConsumer.ts  # Saves every transport.requested as a REGISTERED shipment plus its shipment.registered
 │   └── index.ts                     # The consumer instances, wired to the DHL database
 ├── lib/
+│   ├── live.ts                 # Live updates for the shipments table (Server-Sent Events)
 │   ├── prisma.ts               # The Prisma client for the DHL database
 │   ├── RabbitMQConnection.ts   # Connection that retries with backoff and reconnects when lost
 │   └── rabbitmq.ts             # The shared connection and sender, declare the topology, open the sender and start consuming on connect
@@ -90,6 +91,7 @@ tests/
 │   └── testDatabase.ts     # Creates a fresh, migrated SQLite file per test file
 ├── noHttpClients.test.ts   # Fails when an HTTP client is added to package.json or used in src (DHL-TR004)
 ├── lib/
+│   ├── live.test.ts                # Every open table is notified, a closed one is not
 │   ├── ownDatabase.test.ts         # DHL only uses its own database
 │   ├── prisma.test.ts              # Migrations create the DHL tables and van capacities
 │   └── RabbitMQConnection.test.ts  # Retry, reconnect and onConnect tests with a fake broker
@@ -283,6 +285,7 @@ To change the vans, add a new migration instead of editing this one. After chang
 | --- | --- | --- |
 | `GET` | `/health` | Always returns `200` while the service runs, with `{ "status": "ok", "service": "dhl-service", "environment": "development", "broker": "connected" }`. `broker` is `"disconnected"` while DHL is (re)connecting to RabbitMQ |
 | `GET` | `/shipments` | All shipments, newest first, as `{ data, page, page_size, total }`. Optional filters `leg` and `status`, and `page` (default 1) and `page_size` (default 25), like hk-export-service. An unknown leg or status or an invalid page gives `400 VALIDATION_FAILED` |
+| `GET` | `/shipments/stream` | Server-Sent Events: one message every time a shipment was saved or changed, so the DHL frontend reloads its table (US-DHL-05 AC2) |
 | `GET` | `/shipments/{tracking_number}` | One Shipment, or `404 NOT_FOUND` |
 | `POST` | `/shipments/{tracking_number}/advance` | Moves the shipment to its next status, publishes the event and returns `200` with the Shipment. `404` for an unknown tracking number, `409 CONFLICT` for a delivered or failed shipment |
 

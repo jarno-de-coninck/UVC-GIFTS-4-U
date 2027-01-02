@@ -221,6 +221,16 @@ describe('GET /shipments', () => {
   });
 });
 
+describe('GET /shipments/stream (US-DHL-05 AC2)', () => {
+  it('answers with the live stream, not as a tracking number', async () => {
+    // A HEAD request ends as soon as the headers are in, so the open stream doesn't keep the test waiting
+    const res = await request(app).head('/shipments/stream');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('text/event-stream');
+  });
+});
+
 describe('GET /shipments/:trackingNumber', () => {
   it('returns the shipment with its whole history, oldest first', async () => {
     await addShipment({
