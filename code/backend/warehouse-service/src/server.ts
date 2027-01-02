@@ -3,6 +3,7 @@ import { app } from './app.js';
 import { prisma } from './lib/prisma.js';
 import { eventPublisher, rabbitMQConnection } from './lib/rabbitmq.js';
 import { OutboxRelay } from './messaging/OutboxRelay.js';
+import { startPhysicalStoreSimulation } from './services/physicalStoreService.js';
 
 const PORT = process.env.PORT || 4003;
 const NODE_ENV = process.env.NODE_ENV || 'development';
@@ -16,3 +17,4 @@ app.listen(PORT, () => {
 
 void rabbitMQConnection.connect();
 outboxRelay.start();
+startPhysicalStoreSimulation(prisma);
