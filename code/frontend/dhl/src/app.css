@@ -1,0 +1,21 @@
+@import 'tailwindcss';
+
+/* DHL colours, available as Tailwind classes such as bg-yellow, text-red and border-red */
+@theme {
+  --color-ink: #222;
+  --color-muted: #595959;
+  --color-page: #fff;
+  --color-yellow: #ffcc00;
+  --color-red: #d40511;
+  --font-sans: Arial, Helvetica, sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-page font-sans text-ink;
+  }
+
+  h1 {
+    @apply text-3xl leading-tight font-bold;
+  }
+}
