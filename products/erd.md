@@ -18,7 +18,7 @@ Stores live order and stock read-models built from partner events, a 12-month ev
 
 ![Webshop ERD](/products/images/erd-webshop.png)
 
-Handles customers (`password_hash` nullable for guest checkout), the 6-SKU catalogue with cached stock from Warehouse events, multi-item personalised orders, returns per order item, and customer notifications. Derived values like order total or out-of-stock delivery time are calculated in the service.
+Handles customers (`password_hash` nullable for guest checkout), the catalogue of 6 products (every colour and size is its own [SKU](api-message-design.md#skus)) with cached stock from Warehouse events, multi-item personalised orders, returns per order item, and customer notifications. Derived values like order total or out-of-stock delivery time are calculated in the service.
 
 ## Warehouse
 
